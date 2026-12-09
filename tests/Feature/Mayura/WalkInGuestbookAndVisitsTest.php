@@ -1,0 +1,403 @@
+<?php
+
+namespace Tests\Feature\Mayura;
+
+use App\Enums\EducationEnum;
+use App\Enums\InstitutionTypeEnum;
+use App\Enums\OccupationEnum;
+use App\Enums\RequestChannelEnum;
+use App\Enums\RequestStatusEnum;
+use App\Enums\RoleEnum;
+use App\Enums\ServiceCategoryEnum;
+use App\Enums\VisitCategoryEnum;
+use App\Enums\VisitStatusEnum;
+use App\Enums\WaLogStatusEnum;
+use App\Enums\WaTemplateTypeEnum;
+use App\Models\RequestTrackingLog;
+use App\Models\Satker;
+use App\Models\ServiceRequest;
+use App\Models\ServiceType;
+use App\Models\Unit;
+use App\Models\User;
+use App\Models\Visit;
+use App\Models\WaNotificationLog;
+use Database\Seeders\RolePermissionSeeder;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
+use Inertia\Testing\AssertableInertia as Assert;
+use Tests\TestCase;
+
+class WalkInGuestbookAndVisitsTest extends TestCase
+{
+    use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->seed(RolePermissionSeeder::class);
+    }
+
+    public function test_public_guestbook_renders_and_records_pst_visit_with_optional_attachment(): void
+    {
+        Storage::fake('public');
+
+        $satker = Satker::factory()->create(['code' => '5271', 'slug' => 'mataram', 'name' => 'BPS Kota Mataram']);
+        $pstUnit = Unit::factory()->create(['satker_id' => $satker->id, 'code' => 'PST', 'is_pst' => true]);
+        $pstService = ServiceType::factory()->create([
+            'satker_id' => $satker->id,
+            'category' => ServiceCategoryEnum::PST,
+            'name' => 'Permintaan Data Mikro',
+            'sla_days' => 4,
+            'requires_document' => true,
+        ]);
+
+        $this->get(route('public.guestbook.create', $satker))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('public/guestbook')
+                ->where('satker.code', '5271')
+                ->where('satker.name', 'BPS Kota Mataram')
+                ->has('pstServices', 1),
+            );
+
+        $file = UploadedFile::fake()->create('surat-pengantar.pdf', 120, 'application/pdf');
+
+        $response = $this->post(route('public.guestbook.store', $satker), [
+            'phone_wa' => '081234569876',
+            'full_name' => 'Andi Wijaya',
+            'email' => 'andi@kampus.ac.id',
+            'gender' => 'L',
+            'birth_year' => 1997,
+            'institution_type' => InstitutionTypeEnum::AKADEMISI_MAHASISWA->value,
+            'institution_name' => 'Universitas Mataram',
+            'occupation' => OccupationEnum::PELAJAR_MAHASISWA->value,
+            'education' => EducationEnum::SARJANA->value,
+            'address' => 'Mataram',
+            'visit_category' => 'PST',
+            'service_type_id' => $pstService->id,
+            'purpose_detail' => 'Meminta mikrodata Sakernas 2025 Kota Mataram.',
+            'attachment' => $file,
+        ]);
+
+        $response->assertRedirect(route('public.guestbook.create', $satker))
+            ->assertSessionHas('guestbookReceipt.visit_code')
+            ->assertSessionHas('guestbookReceipt.queue_number', 'PST-001');
+
+        $visit = Visit::withoutGlobalScopes()->firstOrFail();
+        $this->assertSame($satker->id, $visit->satker_id);
+        $this->assertSame($pstUnit->id, $visit->target_unit_id);
+        $this->assertSame(VisitCategoryEnum::PST, $visit->visit_category);
+        $this->assertSame(VisitStatusEnum::MENUNGGU, $visit->status);
+        $this->assertSame('PST-001', $visit->queue_number);
+        $this->assertStringStartsWith('VIS-5271-'.now()->format('Ymd').'-001', $visit->visit_code);
+        $this->assertNotNull($visit->attachment_url);
+
+        $storedRelativePath = str_replace('/storage/', '', (string) $visit->attachment_url);
+        Storage::disk('public')->assertExists($storedRelativePath);
+
+        $this->assertSame(0, WaNotificationLog::withoutGlobalScopes()->count());
+    }
+
+    public function test_public_office_visit_queues_wa_notification_even_when_other_satker_user_is_logged_in(): void
+    {
+        config()->set('mayura.multi_satker', true);
+
+        $satkerA = Satker::factory()->create(['code' => '5271', 'slug' => 'mataram']);
+        $satkerB = Satker::factory()->create(['code' => '5201', 'slug' => 'lobar']);
+
+        $staffA = User::factory()->withRole(RoleEnum::OPERATOR)->create(['satker_id' => $satkerA->id]);
+
+        $unitB = Unit::factory()->create(['satker_id' => $satkerB->id, 'code' => 'UMUM', 'name' => 'Subbagian Umum']);
+        $employeeB = User::factory()->withRole(RoleEnum::ADMIN)->create([
+            'satker_id' => $satkerB->id,
+            'unit_id' => $unitB->id,
+            'full_name' => 'Kepala Subbagian Umum Lobar',
+            'phone_wa' => '081900001111',
+        ]);
+        $officeServiceB = ServiceType::factory()->create([
+            'satker_id' => $satkerB->id,
+            'category' => ServiceCategoryEnum::URUSAN_KANTOR,
+            'name' => 'Koordinasi Dinas',
+        ]);
+
+        // Logged in as Satker A staff, submitting Satker B's public guestbook
+        $this->actingAs($staffA)
+            ->post(route('public.guestbook.store', $satkerB), [
+                'phone_wa' => '081555666777',
+                'full_name' => 'Rina Kartika',
+                'gender' => 'P',
+                'occupation' => OccupationEnum::ASN->value,
+                'education' => EducationEnum::SARJANA->value,
+                'institution_name' => 'Bappeda Lobar',
+                'visit_category' => 'URUSAN_KANTOR',
+                'service_type_id' => $officeServiceB->id,
+                'target_unit_id' => $unitB->id,
+                'target_employee_id' => $employeeB->id,
+                'purpose_detail' => 'Koordinasi penyusunan publikasi daerah.',
+            ])
+            ->assertRedirect(route('public.guestbook.create', $satkerB));
+
+        $visit = Visit::withoutGlobalScopes()->where('satker_id', $satkerB->id)->firstOrFail();
+        $this->assertSame(VisitCategoryEnum::URUSAN_KANTOR, $visit->visit_category);
+        $this->assertSame($employeeB->id, $visit->target_employee_id);
+
+        $waLog = WaNotificationLog::withoutGlobalScopes()->firstOrFail();
+        $this->assertSame($satkerB->id, $waLog->satker_id);
+        $this->assertSame('081900001111', $waLog->recipient_phone);
+        $this->assertSame(WaTemplateTypeEnum::TAMU_DATANG, $waLog->template_type);
+        $this->assertSame(WaLogStatusEnum::SENT, $waLog->status);
+        $this->assertNotNull($waLog->sent_at);
+        $this->assertStringContainsString('Rina Kartika', $waLog->message_body);
+    }
+
+    public function test_operator_can_input_manual_visit_update_status_and_escalate_pst_to_ticket(): void
+    {
+        $satker = Satker::factory()->create(['code' => '5271', 'slug' => 'mataram']);
+        $pstUnit = Unit::factory()->create(['satker_id' => $satker->id, 'code' => 'PST', 'is_pst' => true]);
+        $pstService = ServiceType::factory()->create([
+            'satker_id' => $satker->id,
+            'category' => ServiceCategoryEnum::PST,
+            'name' => 'Permintaan Data Publikasi',
+            'sla_days' => 5,
+        ]);
+
+        $operator = User::factory()->withRole(RoleEnum::OPERATOR)->create([
+            'satker_id' => $satker->id,
+            'unit_id' => $pstUnit->id,
+        ]);
+        $viewer = User::factory()->withRole(RoleEnum::VIEWER)->create(['satker_id' => $satker->id]);
+
+        // Viewer cannot manually create visit
+        $this->actingAs($viewer)
+            ->post(route('visits.store'), [
+                'phone_wa' => '081234564321',
+                'full_name' => 'Test Viewer Block',
+                'institution_type' => InstitutionTypeEnum::UMUM->value,
+                'visit_category' => 'PST',
+                'service_type_id' => $pstService->id,
+                'purpose_detail' => 'Blocked',
+            ])
+            ->assertForbidden();
+
+        // Operator inputs manual walk-in PST visit
+        $this->actingAs($operator)
+            ->post(route('visits.store'), [
+                'phone_wa' => '081234564321',
+                'full_name' => 'Dewi Lestari',
+                'institution_type' => InstitutionTypeEnum::SWASTA->value,
+                'institution_name' => 'PT Sinar Data',
+                'visit_category' => 'PST',
+                'service_type_id' => $pstService->id,
+                'purpose_detail' => 'Permintaan data PDRB triwulanan 2020-2025.',
+            ])
+            ->assertRedirect(route('visits.index'));
+
+        $visit = Visit::withoutGlobalScopes()->firstOrFail();
+        $this->assertSame(VisitStatusEnum::MENUNGGU, $visit->status);
+
+        // Transition MENUNGGU -> DILAYANI
+        $this->actingAs($operator)
+            ->patch(route('visits.update-status', $visit), ['status' => 'DILAYANI'])
+            ->assertRedirect();
+
+        $visit->refresh();
+        $this->assertSame(VisitStatusEnum::DILAYANI, $visit->status);
+        $this->assertSame($operator->id, $visit->handled_by);
+
+        // Escalate PST visit to ServiceRequest ticket
+        $this->actingAs($operator)
+            ->post(route('visits.escalate', $visit), [
+                'subject' => 'Permintaan Data PDRB 2020-2025',
+                'description' => 'Butuh pengolahan tabel PDRB seri tahunan & triwulanan.',
+            ])
+            ->assertRedirect();
+
+        $visit->refresh();
+        $this->assertSame(VisitStatusEnum::SELESAI, $visit->status);
+        $this->assertNotNull($visit->checkout_at);
+        $this->assertNotNull($visit->linked_request_id);
+
+        $ticket = ServiceRequest::withoutGlobalScopes()->findOrFail($visit->linked_request_id);
+        $this->assertSame(RequestChannelEnum::WALK_IN_PST, $ticket->channel);
+        $this->assertSame('4321', $ticket->tracking_pin);
+        $this->assertSame(RequestStatusEnum::DIAJUKAN, $ticket->current_status);
+        $this->assertSame(now()->addDays(5)->toDateString(), $ticket->due_date?->toDateString());
+        $this->assertStringStartsWith('REQ-5271-'.now()->format('Ymd').'-001', $ticket->ticket_number);
+
+        $log = RequestTrackingLog::query()->where('request_id', $ticket->id)->firstOrFail();
+        $this->assertNull($log->status_from);
+        $this->assertSame(RequestStatusEnum::DIAJUKAN, $log->status_to);
+        $this->assertTrue($log->is_visible_to_visitor);
+
+        // Duplicate escalation must be rejected
+        $this->actingAs($operator)
+            ->post(route('visits.escalate', $visit), [])
+            ->assertSessionHasErrors('visit');
+
+        // Visits index loads cleanly with filters
+        $this->actingAs($operator)
+            ->get(route('visits.index', ['category' => 'PST', 'status' => 'SELESAI']))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('visits/index')
+                ->has('visits.data', 1)
+                ->where('visits.data.0.linked_request.ticket_number', $ticket->ticket_number),
+            );
+    }
+
+    public function test_queue_numbers_increment_per_satker_category_and_day_with_dynamic_custom_answers(): void
+    {
+        config()->set('mayura.multi_satker', true);
+
+        $satkerA = Satker::factory()->create(['code' => '5271', 'slug' => 'mataram']);
+        $satkerB = Satker::factory()->create(['code' => '5201', 'slug' => 'lobar']);
+
+        $unitA = Unit::factory()->create(['satker_id' => $satkerA->id, 'code' => 'UMUM', 'name' => 'Umum']);
+
+        $perpustakaanA = ServiceType::factory()->create([
+            'satker_id' => $satkerA->id,
+            'category' => ServiceCategoryEnum::PST,
+            'name' => 'Perpustakaan',
+            'sort_order' => 1,
+            'custom_fields' => [
+                [
+                    'key' => 'judul_publikasi',
+                    'label' => 'Judul Publikasi',
+                    'type' => 'text',
+                    'options' => [],
+                    'required' => true,
+                ],
+                [
+                    'key' => 'bentuk_layanan',
+                    'label' => 'Bentuk Layanan',
+                    'type' => 'select',
+                    'options' => ['Baca di Tempat', 'Salinan Digital'],
+                    'required' => false,
+                ],
+            ],
+        ]);
+
+        $konsultasiA = ServiceType::factory()->create([
+            'satker_id' => $satkerA->id,
+            'category' => ServiceCategoryEnum::PST,
+            'name' => 'Konsultasi Statistik',
+            'sort_order' => 2,
+        ]);
+
+        $officeServiceA = ServiceType::factory()->create([
+            'satker_id' => $satkerA->id,
+            'category' => ServiceCategoryEnum::URUSAN_KANTOR,
+            'name' => 'Koordinasi Dinas',
+            'sort_order' => 1,
+        ]);
+
+        $pstServiceB = ServiceType::factory()->create([
+            'satker_id' => $satkerB->id,
+            'category' => ServiceCategoryEnum::PST,
+            'name' => 'Perpustakaan Lobar',
+            'sort_order' => 1,
+        ]);
+
+        // Public GET orders PST services by sort_order
+        $this->get(route('public.guestbook.create', $satkerA))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('pstServices.0.name', 'Perpustakaan')
+                ->where('pstServices.1.name', 'Konsultasi Statistik')
+                ->has('occupations', count(OccupationEnum::cases()))
+                ->has('educations', count(EducationEnum::cases())),
+            );
+
+        // Missing required custom field fails validation
+        $this->post(route('public.guestbook.store', $satkerA), [
+            'phone_wa' => '081111111111',
+            'full_name' => 'Tamu Satu',
+            'gender' => 'L',
+            'occupation' => OccupationEnum::LAINNYA->value,
+            'education' => EducationEnum::SMA->value,
+            'visit_category' => 'PST',
+            'service_type_id' => $perpustakaanA->id,
+            'purpose_detail' => 'Mencari publikasi Kota Mataram Dalam Angka.',
+            'custom_answers' => [
+                'bentuk_layanan' => 'Salinan Digital',
+            ],
+        ])->assertSessionHasErrors('custom_answers.judul_publikasi');
+
+        // Invalid select option fails validation
+        $this->post(route('public.guestbook.store', $satkerA), [
+            'phone_wa' => '081111111111',
+            'full_name' => 'Tamu Satu',
+            'gender' => 'L',
+            'occupation' => OccupationEnum::LAINNYA->value,
+            'education' => EducationEnum::SMA->value,
+            'visit_category' => 'PST',
+            'service_type_id' => $perpustakaanA->id,
+            'purpose_detail' => 'Mencari publikasi Kota Mataram Dalam Angka.',
+            'custom_answers' => [
+                'judul_publikasi' => 'Kota Mataram Dalam Angka 2026',
+                'bentuk_layanan' => 'Opsi Palsu',
+            ],
+        ])->assertSessionHasErrors('custom_answers.bentuk_layanan');
+
+        // Valid PST submission #1 -> PST-001 with custom_answers
+        $this->post(route('public.guestbook.store', $satkerA), [
+            'phone_wa' => '081111111111',
+            'full_name' => 'Tamu Satu',
+            'gender' => 'L',
+            'occupation' => OccupationEnum::LAINNYA->value,
+            'education' => EducationEnum::SMA->value,
+            'visit_category' => 'PST',
+            'service_type_id' => $perpustakaanA->id,
+            'purpose_detail' => 'Mencari publikasi Kota Mataram Dalam Angka.',
+            'custom_answers' => [
+                'judul_publikasi' => 'Kota Mataram Dalam Angka 2026',
+                'bentuk_layanan' => 'Salinan Digital',
+            ],
+        ])->assertSessionHas('guestbookReceipt.queue_number', 'PST-001');
+
+        $visit1 = Visit::withoutGlobalScopes()->where('satker_id', $satkerA->id)->latest('id')->firstOrFail();
+        $this->assertSame('PST-001', $visit1->queue_number);
+        $this->assertSame([
+            'judul_publikasi' => 'Kota Mataram Dalam Angka 2026',
+            'bentuk_layanan' => 'Salinan Digital',
+        ], $visit1->custom_answers);
+
+        // Valid PST submission #2 -> PST-002
+        $this->post(route('public.guestbook.store', $satkerA), [
+            'phone_wa' => '081111111112',
+            'full_name' => 'Tamu Dua',
+            'gender' => 'P',
+            'occupation' => OccupationEnum::ASN->value,
+            'education' => EducationEnum::SARJANA->value,
+            'visit_category' => 'PST',
+            'service_type_id' => $konsultasiA->id,
+            'purpose_detail' => 'Konsultasi indeks harga konsumen.',
+        ])->assertSessionHas('guestbookReceipt.queue_number', 'PST-002');
+
+        // Valid URUSAN_KANTOR submission #1 -> KTR-001
+        $this->post(route('public.guestbook.store', $satkerA), [
+            'phone_wa' => '081111111113',
+            'full_name' => 'Tamu Kantor',
+            'gender' => 'L',
+            'occupation' => OccupationEnum::ASN->value,
+            'education' => EducationEnum::SARJANA->value,
+            'visit_category' => 'URUSAN_KANTOR',
+            'service_type_id' => $officeServiceA->id,
+            'target_unit_id' => $unitA->id,
+            'purpose_detail' => 'Antar surat dinas.',
+        ])->assertSessionHas('guestbookReceipt.queue_number', 'KTR-001');
+
+        // Satker B starts independently at PST-001
+        $this->post(route('public.guestbook.store', $satkerB), [
+            'phone_wa' => '081111111114',
+            'full_name' => 'Tamu Lobar',
+            'gender' => 'L',
+            'occupation' => OccupationEnum::LAINNYA->value,
+            'education' => EducationEnum::SMA->value,
+            'visit_category' => 'PST',
+            'service_type_id' => $pstServiceB->id,
+            'purpose_detail' => 'Butuh data Lobar.',
+        ])->assertSessionHas('guestbookReceipt.queue_number', 'PST-001');
+    }
+}

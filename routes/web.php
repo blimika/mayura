@@ -1,0 +1,250 @@
+<?php
+
+use App\Http\Controllers\AuditLogController;
+use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\DutyScheduleController;
+use App\Http\Controllers\EventController;
+use App\Http\Controllers\FeedbackController;
+use App\Http\Controllers\HomeController;
+use App\Http\Controllers\InvitationController;
+use App\Http\Controllers\InvitationVerificationController;
+use App\Http\Controllers\MasterSettingsController;
+use App\Http\Controllers\NotificationLogController;
+use App\Http\Controllers\PublicGuestbookController;
+use App\Http\Controllers\PublicQueueDisplayController;
+use App\Http\Controllers\PublicRequestController;
+use App\Http\Controllers\PublicShortcutController;
+use App\Http\Controllers\PublicTrackingController;
+use App\Http\Controllers\ReportController;
+use App\Http\Controllers\SatkerContextController;
+use App\Http\Controllers\SatkerController;
+use App\Http\Controllers\ServiceRequestController;
+use App\Http\Controllers\ServiceTypeController;
+use App\Http\Controllers\UnitController;
+use App\Http\Controllers\UserController;
+use App\Http\Controllers\VisitController;
+use App\Http\Controllers\VisitorController;
+use Illuminate\Support\Facades\Route;
+
+Route::get('/', HomeController::class)->name('home');
+
+Route::middleware(['auth', 'verified', 'satker.context'])->group(function () {
+    Route::get('dashboard', DashboardController::class)->name('dashboard');
+
+    Route::middleware('multi.satker')->group(function () {
+        Route::post('satker-context', [SatkerContextController::class, 'update'])
+            ->name('satker-context.update');
+
+        Route::resource('satkers', SatkerController::class)->except(['create', 'show', 'edit']);
+    });
+    Route::resource('units', UnitController::class)->except(['create', 'show', 'edit']);
+    Route::resource('service-types', ServiceTypeController::class)->except(['create', 'show', 'edit']);
+    Route::get('users/import-template', [UserController::class, 'downloadTemplate'])
+        ->name('users.import-template');
+    Route::post('users/import', [UserController::class, 'import'])
+        ->name('users.import');
+    Route::resource('users', UserController::class)->except(['create', 'show', 'edit']);
+    Route::get('master-settings', [MasterSettingsController::class, 'edit'])
+        ->name('master-settings.edit');
+    Route::patch('master-settings', [MasterSettingsController::class, 'update'])
+        ->name('master-settings.update');
+    Route::post('master-settings/test-wa', [MasterSettingsController::class, 'testWhatsApp'])
+        ->name('master-settings.test-wa');
+
+    Route::prefix('dashboard')->group(function () {
+        Route::get('visitors/lookup', [VisitorController::class, 'internalLookup'])
+            ->name('visitors.lookup');
+        Route::get('visitors', [VisitorController::class, 'index'])
+            ->name('visitors.index');
+        Route::get('visitors/{visitor}', [VisitorController::class, 'show'])
+            ->name('visitors.show');
+        Route::put('visitors/{visitor}', [VisitorController::class, 'update'])
+            ->name('visitors.update');
+
+        Route::get('visits', [VisitController::class, 'index'])
+            ->name('visits.index');
+        Route::post('visits', [VisitController::class, 'store'])
+            ->name('visits.store');
+        Route::patch('visits/{visit}/status', [VisitController::class, 'updateStatus'])
+            ->name('visits.update-status');
+        Route::patch('visits/{visit}/follow-up', [VisitController::class, 'updateFollowUp'])
+            ->whereNumber('visit')
+            ->name('visits.update-follow-up');
+        Route::post('visits/{visit}/recall', [VisitController::class, 'recall'])
+            ->whereNumber('visit')
+            ->name('visits.recall');
+        Route::post('visits/{visit}/remind-feedback', [VisitController::class, 'remindFeedback'])
+            ->whereNumber('visit')
+            ->name('visits.remind-feedback');
+        Route::post('visits/{visit}/escalate', [VisitController::class, 'escalate'])
+            ->name('visits.escalate');
+
+        Route::get('duty-schedules', [DutyScheduleController::class, 'index'])
+            ->name('duty-schedules.index');
+        Route::get('duty-schedules/import-template', [DutyScheduleController::class, 'downloadTemplate'])
+            ->name('duty-schedules.import-template');
+        Route::post('duty-schedules/import', [DutyScheduleController::class, 'import'])
+            ->name('duty-schedules.import');
+        Route::post('duty-schedules', [DutyScheduleController::class, 'store'])
+            ->name('duty-schedules.store');
+        Route::delete('duty-schedules/{dutyDate}', [DutyScheduleController::class, 'destroy'])
+            ->where('dutyDate', '\d{4}-\d{2}-\d{2}')
+            ->name('duty-schedules.destroy');
+        Route::post('duty-schedules/{dutyDate}/notify', [DutyScheduleController::class, 'notify'])
+            ->where('dutyDate', '\d{4}-\d{2}-\d{2}')
+            ->name('duty-schedules.notify');
+
+        Route::get('events', [EventController::class, 'index'])
+            ->name('events.index');
+        Route::post('events', [EventController::class, 'store'])
+            ->name('events.store');
+        Route::get('events/{event}', [EventController::class, 'show'])
+            ->whereNumber('event')
+            ->name('events.show');
+        Route::put('events/{event}', [EventController::class, 'update'])
+            ->whereNumber('event')
+            ->name('events.update');
+        Route::delete('events/{event}', [EventController::class, 'destroy'])
+            ->whereNumber('event')
+            ->name('events.destroy');
+        Route::get('events/{event}/attendance-pdf', [EventController::class, 'attendancePdf'])
+            ->whereNumber('event')
+            ->name('events.attendance-pdf');
+        Route::post('events/{event}/complete', [EventController::class, 'complete'])
+            ->whereNumber('event')
+            ->name('events.complete');
+        Route::post('events/{event}/verify', [InvitationVerificationController::class, 'verifyForEvent'])
+            ->whereNumber('event')
+            ->name('events.verify');
+
+        Route::post('events/{event}/requirements', [EventController::class, 'storeRequirement'])
+            ->whereNumber('event')
+            ->name('events.requirements.store');
+        Route::post('events/{event}/requirements/{requirement}/upload', [EventController::class, 'uploadRequirement'])
+            ->whereNumber('event')
+            ->whereNumber('requirement')
+            ->name('events.requirements.upload');
+        Route::get('events/{event}/requirements/{requirement}/download', [EventController::class, 'downloadRequirement'])
+            ->whereNumber('event')
+            ->whereNumber('requirement')
+            ->name('events.requirements.download');
+        Route::delete('events/{event}/requirements/{requirement}/file', [EventController::class, 'deleteRequirementFile'])
+            ->whereNumber('event')
+            ->whereNumber('requirement')
+            ->name('events.requirements.delete-file');
+        Route::delete('events/{event}/requirements/{requirement}', [EventController::class, 'destroyRequirement'])
+            ->whereNumber('event')
+            ->whereNumber('requirement')
+            ->name('events.requirements.destroy');
+
+        Route::post('events/{event}/invitations', [InvitationController::class, 'store'])
+            ->whereNumber('event')
+            ->name('events.invitations.store');
+        Route::post('events/{event}/invitations/import', [InvitationController::class, 'import'])
+            ->whereNumber('event')
+            ->name('events.invitations.import');
+        Route::post('events/{event}/invitations/queue-wa-all', [InvitationController::class, 'queueAllWa'])
+            ->whereNumber('event')
+            ->name('events.invitations.queue-wa-all');
+
+        Route::get('invitations/verify', [InvitationVerificationController::class, 'index'])
+            ->name('invitations.verify');
+        Route::post('invitations/verify', [InvitationVerificationController::class, 'store'])
+            ->name('invitations.verify.store');
+        Route::get('invitations/import-template', [InvitationController::class, 'downloadTemplate'])
+            ->name('invitations.import-template');
+
+        Route::get('invitations/{invitation}/qr', [InvitationController::class, 'qr'])
+            ->whereNumber('invitation')
+            ->name('invitations.qr');
+        Route::post('invitations/{invitation}/queue-wa', [InvitationController::class, 'queueWa'])
+            ->whereNumber('invitation')
+            ->name('invitations.queue-wa');
+        Route::delete('invitations/{invitation}', [InvitationController::class, 'destroy'])
+            ->whereNumber('invitation')
+            ->name('invitations.destroy');
+
+        Route::get('requests', [ServiceRequestController::class, 'index'])
+            ->name('requests.index');
+        Route::get('requests/{serviceRequest}', [ServiceRequestController::class, 'show'])
+            ->whereNumber('serviceRequest')
+            ->name('requests.show');
+        Route::patch('requests/{serviceRequest}/assign', [ServiceRequestController::class, 'assign'])
+            ->whereNumber('serviceRequest')
+            ->name('requests.assign');
+        Route::post('requests/{serviceRequest}/status', [ServiceRequestController::class, 'updateStatus'])
+            ->whereNumber('serviceRequest')
+            ->name('requests.update-status');
+        Route::get('requests/{serviceRequest}/files/{type}', [ServiceRequestController::class, 'downloadFile'])
+            ->whereNumber('serviceRequest')
+            ->whereIn('type', ['attachment', 'result'])
+            ->name('requests.file');
+
+        Route::get('notifications', [NotificationLogController::class, 'index'])
+            ->name('notifications.index');
+        Route::post('notifications/{waNotificationLog}/retry', [NotificationLogController::class, 'retry'])
+            ->whereNumber('waNotificationLog')
+            ->name('notifications.retry');
+
+        Route::get('audit-logs', [AuditLogController::class, 'index'])
+            ->name('audit-logs.index');
+
+        Route::get('reports', [ReportController::class, 'index'])
+            ->name('reports.index');
+        Route::get('reports/export', [ReportController::class, 'export'])
+            ->name('reports.export');
+    });
+});
+
+Route::get('display-antrian', [PublicShortcutController::class, 'queueDisplay'])
+    ->name('public.shortcut.queue-display');
+Route::get('buku-tamu', [PublicShortcutController::class, 'guestbook'])
+    ->name('public.shortcut.guestbook');
+Route::get('permintaan', [PublicShortcutController::class, 'requests'])
+    ->name('public.shortcut.requests');
+Route::get('lacak', [PublicShortcutController::class, 'tracking'])
+    ->name('public.shortcut.tracking');
+Route::get('survei', [PublicShortcutController::class, 'feedback'])
+    ->name('public.shortcut.feedback');
+
+Route::prefix('{satker:slug}')->middleware('satker.public')->group(function () {
+    Route::get('api/visitors/lookup', [VisitorController::class, 'lookup'])
+        ->middleware('throttle:60,1')
+        ->name('public.visitors.lookup');
+
+    Route::get('display-antrian', [PublicQueueDisplayController::class, 'show'])
+        ->name('public.queue-display.show');
+    Route::get('api/queue-status', [PublicQueueDisplayController::class, 'status'])
+        ->middleware('throttle:120,1')
+        ->name('public.queue-display.status');
+
+    Route::get('buku-tamu', [PublicGuestbookController::class, 'create'])
+        ->name('public.guestbook.create');
+    Route::post('buku-tamu', [PublicGuestbookController::class, 'store'])
+        ->name('public.guestbook.store');
+
+    Route::get('permintaan', [PublicRequestController::class, 'create'])
+        ->name('public.requests.create');
+    Route::post('permintaan', [PublicRequestController::class, 'store'])
+        ->middleware('throttle:20,1')
+        ->name('public.requests.store');
+
+    Route::get('lacak', [PublicTrackingController::class, 'index'])
+        ->name('public.tracking.index');
+    Route::post('lacak', [PublicTrackingController::class, 'lookup'])
+        ->middleware('throttle:20,1')
+        ->name('public.tracking.lookup');
+    Route::post('lacak/revisi', [PublicTrackingController::class, 'submitRevision'])
+        ->middleware('throttle:15,1')
+        ->name('public.tracking.revision');
+    Route::get('lacak/unduh', [PublicTrackingController::class, 'downloadResult'])
+        ->name('public.tracking.download');
+
+    Route::get('survei', [FeedbackController::class, 'create'])
+        ->name('public.feedback.create');
+    Route::post('survei', [FeedbackController::class, 'store'])
+        ->middleware('throttle:20,1')
+        ->name('public.feedback.store');
+});
+
+require __DIR__.'/settings.php';

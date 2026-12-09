@@ -1,0 +1,404 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Enums\RequestChannelEnum;
+use App\Enums\RequestStatusEnum;
+use App\Enums\RoleEnum;
+use App\Http\Requests\Operational\AssignServiceRequestRequest;
+use App\Http\Requests\Operational\UpdateServiceRequestStatusRequest;
+use App\Models\RequestTrackingLog;
+use App\Models\Scopes\SatkerScope;
+use App\Models\ServiceRequest;
+use App\Models\Unit;
+use App\Models\User;
+use App\Services\ServiceRequestService;
+use App\Support\SatkerContext;
+use App\Support\StoredFileDownloader;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Inertia\Inertia;
+use Inertia\Response;
+use Symfony\Component\HttpFoundation\StreamedResponse;
+
+class ServiceRequestController extends Controller
+{
+    public function index(Request $request): Response
+    {
+        $this->authorize('viewAny', ServiceRequest::class);
+
+        /** @var User $actor */
+        $actor = $request->user();
+        $multiSatker = SatkerContext::isMultiSatkerEnabled();
+        $isSuperAdmin = $actor->hasRole(RoleEnum::SUPER_ADMIN);
+        $activeSatkerId = SatkerContext::currentId();
+
+        $search = trim((string) $request->string('search'));
+        $status = $request->string('status')->toString();
+        $unitId = $request->string('unit_id')->toString();
+        $sla = $request->string('sla')->toString();
+
+        $today = now()->toDateString();
+        $tomorrow = now()->addDay()->toDateString();
+        $terminalStatuses = [
+            RequestStatusEnum::SELESAI->value,
+            RequestStatusEnum::DITOLAK->value,
+        ];
+
+        $requests = ServiceRequest::query()
+            ->with([
+                'satker:id,code,name,slug',
+                'visitor:id,full_name,phone_wa,institution_type,institution_name',
+                'serviceType:id,name,sla_days,requires_document',
+                'assignedUnit:id,code,name',
+                'assignee:id,full_name,unit_id',
+            ])
+            ->when($search !== '', function (Builder $query) use ($search): void {
+                $query->where(function (Builder $subQuery) use ($search): void {
+                    $subQuery->where('ticket_number', 'like', "%{$search}%")
+                        ->orWhere('subject', 'like', "%{$search}%")
+                        ->orWhereHas('visitor', function (Builder $visitorQuery) use ($search): void {
+                            $visitorQuery->where('full_name', 'like', "%{$search}%")
+                                ->orWhere('phone_wa', 'like', "%{$search}%")
+                                ->orWhere('institution_name', 'like', "%{$search}%");
+                        });
+                });
+            })
+            ->when(
+                in_array($status, RequestStatusEnum::values(), true),
+                fn (Builder $query) => $query->where('current_status', $status),
+            )
+            ->when($unitId === 'unassigned', fn (Builder $query) => $query->whereNull('assigned_unit_id'))
+            ->when(
+                $unitId !== '' && $unitId !== 'unassigned' && is_numeric($unitId),
+                fn (Builder $query) => $query->where('assigned_unit_id', (int) $unitId),
+            )
+            ->when($sla === 'RED', function (Builder $query) use ($terminalStatuses, $today): void {
+                $query->whereNotIn('current_status', $terminalStatuses)
+                    ->whereDate('due_date', '<', $today);
+            })
+            ->when($sla === 'YELLOW', function (Builder $query) use ($terminalStatuses, $today, $tomorrow): void {
+                $query->whereNotIn('current_status', $terminalStatuses)
+                    ->whereDate('due_date', '>=', $today)
+                    ->whereDate('due_date', '<=', $tomorrow);
+            })
+            ->when($sla === 'GREEN', function (Builder $query) use ($terminalStatuses, $tomorrow): void {
+                $query->whereNotIn('current_status', $terminalStatuses)
+                    ->where(function (Builder $sub) use ($tomorrow): void {
+                        $sub->whereNull('due_date')
+                            ->orWhereDate('due_date', '>', $tomorrow);
+                    });
+            })
+            ->orderByDesc('created_at')
+            ->orderByDesc('id')
+            ->paginate(15)
+            ->withQueryString()
+            ->through(fn (ServiceRequest $item): array => [
+                'id' => $item->id,
+                'satker_id' => $item->satker_id,
+                'ticket_number' => $item->ticket_number,
+                'channel' => $item->channel->value,
+                'subject' => $item->subject,
+                'current_status' => $item->current_status->value,
+                'current_status_label' => $item->current_status->label(),
+                'due_date' => $item->due_date?->format('Y-m-d'),
+                'completed_at' => $item->completed_at?->toIso8601String(),
+                'created_at' => $item->created_at?->toIso8601String(),
+                'result_file_url' => $item->result_file_url,
+                'sla' => $item->slaIndicator(),
+                'allowed_next_statuses' => array_map(
+                    fn (RequestStatusEnum $next): array => [
+                        'value' => $next->value,
+                        'label' => $next->label(),
+                    ],
+                    $item->current_status->allowedNextStatuses(),
+                ),
+                'can_assign' => $actor->can('assign', $item),
+                'can_update_status' => $actor->can('updateStatus', $item),
+                'satker' => $item->satker ? [
+                    'id' => $item->satker->id,
+                    'code' => $item->satker->code,
+                    'name' => $item->satker->name,
+                    'slug' => $item->satker->slug,
+                ] : null,
+                'visitor' => $item->visitor ? [
+                    'id' => $item->visitor->id,
+                    'full_name' => $item->visitor->full_name,
+                    'phone_wa' => $item->visitor->phone_wa,
+                    'institution_type' => $item->visitor->institution_type->value,
+                    'institution_name' => $item->visitor->institution_name,
+                ] : null,
+                'service_type' => $item->serviceType ? [
+                    'id' => $item->serviceType->id,
+                    'name' => $item->serviceType->name,
+                    'sla_days' => $item->serviceType->sla_days,
+                ] : null,
+                'assigned_unit' => $item->assignedUnit ? [
+                    'id' => $item->assignedUnit->id,
+                    'code' => $item->assignedUnit->code,
+                    'name' => $item->assignedUnit->name,
+                ] : null,
+                'assignee' => $item->assignee ? [
+                    'id' => $item->assignee->id,
+                    'full_name' => $item->assignee->full_name,
+                    'unit_id' => $item->assignee->unit_id,
+                ] : null,
+            ]);
+
+        $stats = [
+            'total' => ServiceRequest::query()->count(),
+            'open' => ServiceRequest::query()->whereNotIn('current_status', $terminalStatuses)->count(),
+            'slaWarning' => ServiceRequest::query()
+                ->whereNotIn('current_status', $terminalStatuses)
+                ->whereDate('due_date', '>=', $today)
+                ->whereDate('due_date', '<=', $tomorrow)
+                ->count(),
+            'slaOverdue' => ServiceRequest::query()
+                ->whereNotIn('current_status', $terminalStatuses)
+                ->whereDate('due_date', '<', $today)
+                ->count(),
+        ];
+
+        $unitsQuery = $multiSatker && $isSuperAdmin && $activeSatkerId === null
+            ? Unit::withoutGlobalScope(SatkerScope::class)
+            : Unit::query();
+
+        $employeesQuery = User::query()
+            ->where('is_active', true)
+            ->when(
+                ! $isSuperAdmin,
+                fn (Builder $q) => $q->where('satker_id', $actor->satker_id),
+                fn (Builder $q) => $activeSatkerId !== null ? $q->where('satker_id', $activeSatkerId) : $q->whereNotNull('satker_id'),
+            );
+
+        return Inertia::render('requests/index', [
+            'requests' => $requests,
+            'stats' => $stats,
+            'filters' => [
+                'search' => $search,
+                'status' => $status,
+                'unit_id' => $unitId,
+                'sla' => $sla,
+            ],
+            'statuses' => array_map(
+                fn (RequestStatusEnum $item): array => [
+                    'value' => $item->value,
+                    'label' => $item->label(),
+                ],
+                RequestStatusEnum::cases(),
+            ),
+            'channels' => array_map(
+                fn (RequestChannelEnum $item): array => [
+                    'value' => $item->value,
+                    'label' => $item->label(),
+                ],
+                RequestChannelEnum::cases(),
+            ),
+            'units' => $unitsQuery
+                ->where('is_active', true)
+                ->orderBy('name')
+                ->get(['id', 'satker_id', 'code', 'name'])
+                ->all(),
+            'employees' => $employeesQuery
+                ->orderBy('full_name')
+                ->get(['id', 'satker_id', 'unit_id', 'full_name'])
+                ->all(),
+        ]);
+    }
+
+    public function show(Request $request, ServiceRequest $serviceRequest): Response
+    {
+        $this->authorize('view', $serviceRequest);
+
+        /** @var User $actor */
+        $actor = $request->user();
+
+        $serviceRequest->load([
+            'satker:id,code,name,slug',
+            'visitor:id,full_name,phone_wa,email,institution_type,institution_name,occupation',
+            'serviceType:id,name,sla_days,requires_document',
+            'assignedUnit:id,code,name',
+            'assignee:id,full_name,unit_id',
+            'trackingLogs' => fn ($query) => $query->with('updater:id,full_name')->orderBy('id'),
+        ]);
+
+        $units = Unit::withoutGlobalScope(SatkerScope::class)
+            ->where('satker_id', $serviceRequest->satker_id)
+            ->where('is_active', true)
+            ->orderByDesc('is_pst')
+            ->orderBy('name')
+            ->get(['id', 'satker_id', 'code', 'name'])
+            ->all();
+
+        $employees = User::query()
+            ->where('satker_id', $serviceRequest->satker_id)
+            ->where('is_active', true)
+            ->orderBy('full_name')
+            ->get(['id', 'satker_id', 'unit_id', 'full_name'])
+            ->all();
+
+        return Inertia::render('requests/show', [
+            'serviceRequest' => [
+                'id' => $serviceRequest->id,
+                'satker_id' => $serviceRequest->satker_id,
+                'ticket_number' => $serviceRequest->ticket_number,
+                'tracking_pin' => $serviceRequest->tracking_pin,
+                'channel' => $serviceRequest->channel->value,
+                'subject' => $serviceRequest->subject,
+                'description' => $serviceRequest->description,
+                'attachment_url' => $serviceRequest->attachment_url,
+                'result_file_url' => $serviceRequest->result_file_url,
+                'assigned_unit_id' => $serviceRequest->assigned_unit_id,
+                'assigned_to' => $serviceRequest->assigned_to,
+                'current_status' => $serviceRequest->current_status->value,
+                'current_status_label' => $serviceRequest->current_status->label(),
+                'due_date' => $serviceRequest->due_date?->format('Y-m-d'),
+                'completed_at' => $serviceRequest->completed_at?->toIso8601String(),
+                'created_at' => $serviceRequest->created_at?->toIso8601String(),
+                'sla' => $serviceRequest->slaIndicator(),
+                'satker' => $serviceRequest->satker ? [
+                    'id' => $serviceRequest->satker->id,
+                    'code' => $serviceRequest->satker->code,
+                    'name' => $serviceRequest->satker->name,
+                    'slug' => $serviceRequest->satker->slug,
+                ] : null,
+                'visitor' => $serviceRequest->visitor ? [
+                    'id' => $serviceRequest->visitor->id,
+                    'full_name' => $serviceRequest->visitor->full_name,
+                    'phone_wa' => $serviceRequest->visitor->phone_wa,
+                    'email' => $serviceRequest->visitor->email,
+                    'institution_type' => $serviceRequest->visitor->institution_type->value,
+                    'institution_name' => $serviceRequest->visitor->institution_name,
+                    'occupation' => $serviceRequest->visitor->occupation?->value,
+                ] : null,
+                'service_type' => $serviceRequest->serviceType ? [
+                    'id' => $serviceRequest->serviceType->id,
+                    'name' => $serviceRequest->serviceType->name,
+                    'sla_days' => $serviceRequest->serviceType->sla_days,
+                    'requires_document' => $serviceRequest->serviceType->requires_document,
+                ] : null,
+                'assigned_unit' => $serviceRequest->assignedUnit ? [
+                    'id' => $serviceRequest->assignedUnit->id,
+                    'code' => $serviceRequest->assignedUnit->code,
+                    'name' => $serviceRequest->assignedUnit->name,
+                ] : null,
+                'assignee' => $serviceRequest->assignee ? [
+                    'id' => $serviceRequest->assignee->id,
+                    'full_name' => $serviceRequest->assignee->full_name,
+                    'unit_id' => $serviceRequest->assignee->unit_id,
+                ] : null,
+                'logs' => $serviceRequest->trackingLogs
+                    ->map(fn (RequestTrackingLog $log): array => [
+                        'id' => $log->id,
+                        'status_from' => $log->status_from?->value,
+                        'status_to' => $log->status_to->value,
+                        'status_to_label' => $log->status_to->label(),
+                        'public_note' => $log->public_note,
+                        'internal_note' => $log->internal_note,
+                        'is_visible_to_visitor' => $log->is_visible_to_visitor,
+                        'updater_name' => $log->updater?->full_name,
+                        'created_at' => $log->created_at?->toIso8601String(),
+                    ])
+                    ->values()
+                    ->all(),
+            ],
+            'allowedNextStatuses' => array_map(
+                fn (RequestStatusEnum $item): array => [
+                    'value' => $item->value,
+                    'label' => $item->label(),
+                ],
+                $serviceRequest->current_status->allowedNextStatuses(),
+            ),
+            'units' => $units,
+            'employees' => $employees,
+            'can' => [
+                'assign' => $actor->can('assign', $serviceRequest),
+                'update_status' => $actor->can('updateStatus', $serviceRequest),
+                'upload_result' => $actor->can('uploadResult', $serviceRequest),
+            ],
+        ]);
+    }
+
+    public function assign(
+        AssignServiceRequestRequest $request,
+        ServiceRequest $serviceRequest,
+        ServiceRequestService $serviceRequestService,
+    ): RedirectResponse {
+        $this->authorize('assign', $serviceRequest);
+
+        /** @var User $actor */
+        $actor = $request->user();
+        $validated = $request->validated();
+
+        $assignedUnitId = isset($validated['assigned_unit_id']) && is_numeric($validated['assigned_unit_id'])
+            ? (int) $validated['assigned_unit_id']
+            : null;
+        $assignedToId = isset($validated['assigned_to']) && is_numeric($validated['assigned_to'])
+            ? (int) $validated['assigned_to']
+            : null;
+
+        $serviceRequestService->assignTicket(
+            $serviceRequest,
+            $assignedUnitId,
+            $assignedToId,
+            $actor,
+            $validated['internal_note'] ?? null,
+            $validated['public_note'] ?? null,
+            $request,
+        );
+
+        return back()->with('success', "Disposisi tiket {$serviceRequest->ticket_number} berhasil diperbarui.");
+    }
+
+    public function updateStatus(
+        UpdateServiceRequestStatusRequest $request,
+        ServiceRequest $serviceRequest,
+        ServiceRequestService $serviceRequestService,
+    ): RedirectResponse {
+        $this->authorize('updateStatus', $serviceRequest);
+
+        if ($request->hasFile('result_file')) {
+            $this->authorize('uploadResult', $serviceRequest);
+        }
+
+        /** @var User $actor */
+        $actor = $request->user();
+        $newStatus = RequestStatusEnum::from((string) $request->validated('status'));
+
+        $serviceRequestService->updateStatus(
+            $serviceRequest,
+            $newStatus,
+            $actor,
+            $request->validated(),
+            $request->file('result_file'),
+            $request,
+        );
+
+        return back()->with(
+            'success',
+            "Status tiket {$serviceRequest->ticket_number} diubah menjadi {$newStatus->label()}.",
+        );
+    }
+
+    public function downloadFile(
+        Request $request,
+        ServiceRequest $serviceRequest,
+        string $type,
+    ): StreamedResponse|RedirectResponse {
+        $this->authorize('view', $serviceRequest);
+
+        $fileUrl = match ($type) {
+            'attachment' => $serviceRequest->attachment_url,
+            'result' => $serviceRequest->result_file_url,
+            default => null,
+        };
+
+        $extension = is_string($fileUrl) ? pathinfo($fileUrl, PATHINFO_EXTENSION) : '';
+        $filename = $extension !== ''
+            ? "{$type}-{$serviceRequest->ticket_number}.{$extension}"
+            : "{$type}-{$serviceRequest->ticket_number}";
+
+        return StoredFileDownloader::download($fileUrl, $filename);
+    }
+}

@@ -1,0 +1,33 @@
+<?php
+
+namespace App\Enums;
+
+enum WaTemplateTypeEnum: string
+{
+    case UNDANGAN = 'UNDANGAN';
+    case TIKET_BARU = 'TIKET_BARU';
+    case UPDATE_STATUS = 'UPDATE_STATUS';
+    case TAMU_DATANG = 'TAMU_DATANG';
+    case PENGINGAT_SURVEI = 'PENGINGAT_SURVEI';
+    case JADWAL_JAGA = 'JADWAL_JAGA';
+
+    public function label(): string
+    {
+        return match ($this) {
+            self::UNDANGAN => 'Undangan Kegiatan',
+            self::TIKET_BARU => 'Tiket Layanan Baru',
+            self::UPDATE_STATUS => 'Pembaruan Status Tiket',
+            self::TAMU_DATANG => 'Notifikasi Tamu Datang',
+            self::PENGINGAT_SURVEI => 'Pengingat Survei Kepuasan',
+            self::JADWAL_JAGA => 'Pengingat Jadwal Jaga',
+        };
+    }
+
+    /**
+     * @return list<string>
+     */
+    public static function values(): array
+    {
+        return array_column(self::cases(), 'value');
+    }
+}

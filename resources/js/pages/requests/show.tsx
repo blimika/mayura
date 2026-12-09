@@ -1,0 +1,715 @@
+import { Head, Link, useForm } from '@inertiajs/react';
+import {
+    ArrowLeft,
+    Contact,
+    Download,
+    ExternalLink,
+    Lock,
+    RefreshCw,
+    UserCog,
+} from 'lucide-react';
+import { useEffect, useState } from 'react';
+import InputError from '@/components/input-error';
+import { TrackingTimeline } from '@/components/TrackingTimeline';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import {
+    Card,
+    CardContent,
+    CardDescription,
+    CardHeader,
+    CardTitle,
+} from '@/components/ui/card';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import {
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectTrigger,
+    SelectValue,
+} from '@/components/ui/select';
+import { REQUEST_CHANNEL_LABELS } from '@/lib/service-request-badges';
+import { dashboard } from '@/routes';
+import { index as publicTrackingIndex } from '@/routes/public/tracking';
+import {
+    assign,
+    file as requestFileRoute,
+    index as requestsIndex,
+    show,
+    updateStatus,
+} from '@/routes/requests';
+import { show as showVisitor } from '@/routes/visitors';
+import type {
+    PublicEmployeeOption,
+    PublicUnitOption,
+    RequestStatus,
+    SelectOption,
+    ServiceRequestDetail,
+} from '@/types';
+
+type Props = {
+    serviceRequest: ServiceRequestDetail;
+    allowedNextStatuses: SelectOption[];
+    units: PublicUnitOption[];
+    employees: PublicEmployeeOption[];
+    can: {
+        assign: boolean;
+        update_status: boolean;
+        upload_result: boolean;
+    };
+};
+
+export default function ServiceRequestShow({
+    serviceRequest,
+    allowedNextStatuses,
+    units,
+    employees,
+    can,
+}: Props) {
+    const [resultFileKey, setResultFileKey] = useState(0);
+
+    const assignForm = useForm({
+        assigned_unit_id: serviceRequest.assigned_unit_id
+            ? String(serviceRequest.assigned_unit_id)
+            : '',
+        assigned_to: serviceRequest.assigned_to
+            ? String(serviceRequest.assigned_to)
+            : '',
+        internal_note: '',
+    });
+
+    const statusForm = useForm({
+        status: (allowedNextStatuses[0]?.value as RequestStatus | '') || '',
+        public_note: '',
+        internal_note: '',
+        is_visible_to_visitor: true,
+        result_file: null as File | null,
+    });
+
+    const firstAllowedStatus =
+        (allowedNextStatuses[0]?.value as RequestStatus | '') || '';
+
+    useEffect(() => {
+        statusForm.setData('status', firstAllowedStatus);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [serviceRequest.current_status, firstAllowedStatus]);
+
+    const filteredEmployees = assignForm.data.assigned_unit_id
+        ? employees.filter(
+              (emp) => emp.unit_id === Number(assignForm.data.assigned_unit_id),
+          )
+        : employees;
+
+    const handleAssignSubmit = (e: React.FormEvent) => {
+        e.preventDefault();
+
+        assignForm.transform((data) => ({
+            ...data,
+            assigned_unit_id: data.assigned_unit_id
+                ? Number(data.assigned_unit_id)
+                : null,
+            assigned_to: data.assigned_to ? Number(data.assigned_to) : null,
+        }));
+
+        assignForm.patch(assign.url(serviceRequest.id), {
+            preserveScroll: true,
+            onSuccess: () => assignForm.setData('internal_note', ''),
+        });
+    };
+
+    const handleStatusSubmit = (e: React.FormEvent) => {
+        e.preventDefault();
+        if (!statusForm.data.status) {
+            return;
+        }
+
+        statusForm.post(updateStatus.url(serviceRequest.id), {
+            forceFormData: true,
+            preserveScroll: true,
+            onSuccess: () => {
+                statusForm.reset('public_note', 'internal_note', 'result_file');
+                setResultFileKey((k) => k + 1);
+            },
+        });
+    };
+
+    const forcePublicVisible =
+        statusForm.data.status === 'PERLU_REVISI' ||
+        statusForm.data.status === 'DITOLAK' ||
+        statusForm.data.status === 'SELESAI';
+
+    const requiresPublicNote =
+        statusForm.data.status === 'PERLU_REVISI' ||
+        statusForm.data.status === 'DITOLAK';
+
+    const attachmentHref = serviceRequest.attachment_url
+        ? requestFileRoute.url({
+              serviceRequest: serviceRequest.id,
+              type: 'attachment',
+          })
+        : null;
+    const resultHref = serviceRequest.result_file_url
+        ? requestFileRoute.url({
+              serviceRequest: serviceRequest.id,
+              type: 'result',
+          })
+        : null;
+
+    return (
+        <>
+            <Head title={`Tiket ${serviceRequest.ticket_number}`} />
+            <div className="flex flex-1 flex-col gap-6 p-4 md:p-6">
+                <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+                    <div className="flex flex-wrap items-center gap-2">
+                        <Button variant="ghost" size="sm" asChild>
+                            <Link href={requestsIndex.url()}>
+                                <ArrowLeft className="mr-1.5 size-4" />
+                                Kembali ke Daftar Tiket
+                            </Link>
+                        </Button>
+                        <Badge variant="outline">
+                            {REQUEST_CHANNEL_LABELS[serviceRequest.channel]}
+                        </Badge>
+                    </div>
+
+                    <div className="flex flex-wrap gap-2">
+                        {resultHref && (
+                            <Button variant="outline" size="sm" asChild>
+                                <a href={resultHref}>
+                                    <Download className="mr-1.5 size-4" />
+                                    Unduh File Hasil
+                                </a>
+                            </Button>
+                        )}
+                        {serviceRequest.satker?.slug && (
+                            <Button variant="outline" size="sm" asChild>
+                                <a
+                                    href={publicTrackingIndex.url(
+                                        serviceRequest.satker.slug,
+                                        {
+                                            query: {
+                                                ticket_number:
+                                                    serviceRequest.ticket_number,
+                                            },
+                                        },
+                                    )}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                >
+                                    <ExternalLink className="mr-1.5 size-4" />
+                                    Halaman Lacak Publik
+                                </a>
+                            </Button>
+                        )}
+                    </div>
+                </div>
+
+                <div className="grid gap-6 lg:grid-cols-3">
+                    {/* Kolom Utama: Ringkasan, Stepper & Kronologi Lengkap */}
+                    <div className="lg:col-span-2">
+                        <TrackingTimeline
+                            ticket={{
+                                ...serviceRequest,
+                                visitor_name:
+                                    serviceRequest.visitor?.full_name ?? null,
+                            }}
+                            showInternalDetails={true}
+                            interactivePublic={false}
+                            attachmentDownloadHref={attachmentHref}
+                            resultDownloadHref={resultHref}
+                        />
+                    </div>
+
+                    {/* Sidebar Operasional */}
+                    <div className="space-y-6">
+                        {/* Identitas Pemohon */}
+                        <Card>
+                            <CardHeader>
+                                <CardTitle className="flex items-center gap-2 text-base">
+                                    <Contact className="size-4" />
+                                    <span>Data Pemohon</span>
+                                </CardTitle>
+                            </CardHeader>
+                            <CardContent className="space-y-3 text-sm">
+                                {serviceRequest.visitor ? (
+                                    <>
+                                        <div>
+                                            <div className="text-xs text-muted-foreground">
+                                                Nama Pemohon
+                                            </div>
+                                            <Link
+                                                href={showVisitor.url(
+                                                    serviceRequest.visitor.id,
+                                                )}
+                                                className="font-medium text-primary hover:underline"
+                                            >
+                                                {
+                                                    serviceRequest.visitor
+                                                        .full_name
+                                                }
+                                            </Link>
+                                        </div>
+                                        <div className="grid grid-cols-2 gap-2">
+                                            <div>
+                                                <div className="text-xs text-muted-foreground">
+                                                    No. WhatsApp
+                                                </div>
+                                                <div className="font-mono text-xs">
+                                                    {
+                                                        serviceRequest.visitor
+                                                            .phone_wa
+                                                    }
+                                                </div>
+                                            </div>
+                                            <div>
+                                                <div className="text-xs text-muted-foreground">
+                                                    PIN Lacak
+                                                </div>
+                                                <div className="font-mono text-xs font-bold">
+                                                    {
+                                                        serviceRequest.tracking_pin
+                                                    }
+                                                </div>
+                                            </div>
+                                        </div>
+                                        <div>
+                                            <div className="text-xs text-muted-foreground">
+                                                Instansi
+                                            </div>
+                                            <div>
+                                                {
+                                                    serviceRequest.visitor
+                                                        .institution_type
+                                                }
+                                                {serviceRequest.visitor
+                                                    .institution_name
+                                                    ? ` · ${serviceRequest.visitor.institution_name}`
+                                                    : ''}
+                                            </div>
+                                        </div>
+                                    </>
+                                ) : (
+                                    <p className="text-muted-foreground">
+                                        Data pemohon tidak tersedia.
+                                    </p>
+                                )}
+                            </CardContent>
+                        </Card>
+
+                        {/* Panel Disposisi Unit & PIC */}
+                        <Card>
+                            <CardHeader>
+                                <CardTitle className="flex items-center gap-2 text-base">
+                                    <UserCog className="size-4" />
+                                    <span>Disposisi Unit &amp; PIC</span>
+                                </CardTitle>
+                                <CardDescription>
+                                    {can.assign
+                                        ? 'Tentukan unit pemroses dan pegawai penanggung jawab.'
+                                        : 'Penugasan tiket ditetapkan oleh Admin Satker.'}
+                                </CardDescription>
+                            </CardHeader>
+                            <CardContent>
+                                {can.assign ? (
+                                    <form
+                                        onSubmit={handleAssignSubmit}
+                                        className="space-y-4"
+                                        data-test="assign-form"
+                                    >
+                                        <div className="grid gap-2">
+                                            <Label htmlFor="show-assign-unit">
+                                                Unit Kerja
+                                            </Label>
+                                            <Select
+                                                value={
+                                                    assignForm.data
+                                                        .assigned_unit_id ||
+                                                    'none'
+                                                }
+                                                onValueChange={(value) =>
+                                                    assignForm.setData(
+                                                        (prev) => ({
+                                                            ...prev,
+                                                            assigned_unit_id:
+                                                                value === 'none'
+                                                                    ? ''
+                                                                    : value,
+                                                            assigned_to: '',
+                                                        }),
+                                                    )
+                                                }
+                                            >
+                                                <SelectTrigger
+                                                    id="show-assign-unit"
+                                                    data-test="show-assign-unit"
+                                                >
+                                                    <SelectValue placeholder="Pilih unit kerja" />
+                                                </SelectTrigger>
+                                                <SelectContent>
+                                                    <SelectItem value="none">
+                                                        Belum ditentukan
+                                                    </SelectItem>
+                                                    {units.map((u) => (
+                                                        <SelectItem
+                                                            key={u.id}
+                                                            value={String(u.id)}
+                                                        >
+                                                            {u.code} · {u.name}
+                                                        </SelectItem>
+                                                    ))}
+                                                </SelectContent>
+                                            </Select>
+                                            <InputError
+                                                message={
+                                                    assignForm.errors
+                                                        .assigned_unit_id
+                                                }
+                                            />
+                                        </div>
+
+                                        <div className="grid gap-2">
+                                            <Label htmlFor="show-assign-pic">
+                                                Penanggung Jawab (PIC)
+                                            </Label>
+                                            <Select
+                                                value={
+                                                    assignForm.data
+                                                        .assigned_to || 'none'
+                                                }
+                                                onValueChange={(value) =>
+                                                    assignForm.setData(
+                                                        'assigned_to',
+                                                        value === 'none'
+                                                            ? ''
+                                                            : value,
+                                                    )
+                                                }
+                                            >
+                                                <SelectTrigger
+                                                    id="show-assign-pic"
+                                                    data-test="show-assign-pic"
+                                                >
+                                                    <SelectValue placeholder="Pilih pegawai" />
+                                                </SelectTrigger>
+                                                <SelectContent>
+                                                    <SelectItem value="none">
+                                                        Belum ditentukan
+                                                    </SelectItem>
+                                                    {filteredEmployees.map(
+                                                        (emp) => (
+                                                            <SelectItem
+                                                                key={emp.id}
+                                                                value={String(
+                                                                    emp.id,
+                                                                )}
+                                                            >
+                                                                {emp.full_name}
+                                                            </SelectItem>
+                                                        ),
+                                                    )}
+                                                </SelectContent>
+                                            </Select>
+                                            <InputError
+                                                message={
+                                                    assignForm.errors
+                                                        .assigned_to
+                                                }
+                                            />
+                                        </div>
+
+                                        <div className="grid gap-2">
+                                            <Label htmlFor="show-assign-note">
+                                                Catatan Disposisi Internal
+                                            </Label>
+                                            <textarea
+                                                id="show-assign-note"
+                                                value={
+                                                    assignForm.data
+                                                        .internal_note
+                                                }
+                                                onChange={(e) =>
+                                                    assignForm.setData(
+                                                        'internal_note',
+                                                        e.target.value,
+                                                    )
+                                                }
+                                                rows={2}
+                                                placeholder="Instruksi singkat untuk tim..."
+                                                className="flex w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm shadow-xs placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
+                                            />
+                                            <InputError
+                                                message={
+                                                    assignForm.errors
+                                                        .internal_note
+                                                }
+                                            />
+                                        </div>
+
+                                        <Button
+                                            type="submit"
+                                            className="w-full"
+                                            disabled={assignForm.processing}
+                                            data-test="submit-assign-btn"
+                                        >
+                                            {assignForm.processing
+                                                ? 'Menyimpan...'
+                                                : 'Simpan Disposisi'}
+                                        </Button>
+                                    </form>
+                                ) : (
+                                    <dl className="space-y-2 text-sm">
+                                        <div>
+                                            <dt className="text-xs text-muted-foreground">
+                                                Unit Pemroses
+                                            </dt>
+                                            <dd className="font-medium">
+                                                {serviceRequest.assigned_unit
+                                                    ? `${serviceRequest.assigned_unit.code} · ${serviceRequest.assigned_unit.name}`
+                                                    : 'Belum didisposisikan'}
+                                            </dd>
+                                        </div>
+                                        <div>
+                                            <dt className="text-xs text-muted-foreground">
+                                                PIC Bertugas
+                                            </dt>
+                                            <dd className="font-medium">
+                                                {serviceRequest.assignee
+                                                    ?.full_name ??
+                                                    'Belum ditentukan'}
+                                            </dd>
+                                        </div>
+                                    </dl>
+                                )}
+                            </CardContent>
+                        </Card>
+
+                        {/* Panel Update Status */}
+                        {can.update_status && allowedNextStatuses.length > 0 ? (
+                            <Card>
+                                <CardHeader>
+                                    <CardTitle className="flex items-center gap-2 text-base">
+                                        <RefreshCw className="size-4" />
+                                        <span>Pembaruan Status &amp; Log</span>
+                                    </CardTitle>
+                                    <CardDescription>
+                                        Pisahkan catatan untuk pemohon (
+                                        <code>public_note</code>) dan catatan
+                                        internal pegawai (
+                                        <code>internal_note</code>).
+                                    </CardDescription>
+                                </CardHeader>
+                                <CardContent>
+                                    <form
+                                        onSubmit={handleStatusSubmit}
+                                        className="space-y-4"
+                                        data-test="update-status-form"
+                                    >
+                                        <div className="grid gap-2">
+                                            <Label htmlFor="show-status-select">
+                                                Ubah Ke Status *
+                                            </Label>
+                                            <Select
+                                                value={statusForm.data.status}
+                                                onValueChange={(value) =>
+                                                    statusForm.setData(
+                                                        'status',
+                                                        value as RequestStatus,
+                                                    )
+                                                }
+                                            >
+                                                <SelectTrigger
+                                                    id="show-status-select"
+                                                    data-test="show-status-select"
+                                                >
+                                                    <SelectValue placeholder="Pilih status tujuan" />
+                                                </SelectTrigger>
+                                                <SelectContent>
+                                                    {allowedNextStatuses.map(
+                                                        (opt) => (
+                                                            <SelectItem
+                                                                key={opt.value}
+                                                                value={
+                                                                    opt.value
+                                                                }
+                                                            >
+                                                                {opt.label}
+                                                            </SelectItem>
+                                                        ),
+                                                    )}
+                                                </SelectContent>
+                                            </Select>
+                                            <InputError
+                                                message={
+                                                    statusForm.errors.status
+                                                }
+                                            />
+                                        </div>
+
+                                        <div className="grid gap-2">
+                                            <Label htmlFor="show-public-note">
+                                                Catatan Publik (Terlihat
+                                                Pemohon)
+                                                {requiresPublicNote
+                                                    ? ' * (Wajib)'
+                                                    : ''}
+                                            </Label>
+                                            <textarea
+                                                id="show-public-note"
+                                                value={
+                                                    statusForm.data.public_note
+                                                }
+                                                onChange={(e) =>
+                                                    statusForm.setData(
+                                                        'public_note',
+                                                        e.target.value,
+                                                    )
+                                                }
+                                                rows={3}
+                                                required={requiresPublicNote}
+                                                placeholder="Keterangan progres atau alasan revisi/penolakan untuk pemohon..."
+                                                className="flex w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm shadow-xs placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
+                                                data-test="show-public-note"
+                                            />
+                                            <InputError
+                                                message={
+                                                    statusForm.errors
+                                                        .public_note
+                                                }
+                                            />
+                                        </div>
+
+                                        <div className="grid gap-2">
+                                            <Label
+                                                htmlFor="show-internal-note"
+                                                className="flex items-center gap-1"
+                                            >
+                                                <Lock className="size-3.5 text-amber-600" />
+                                                <span>
+                                                    Catatan Internal Pegawai BPS
+                                                </span>
+                                            </Label>
+                                            <textarea
+                                                id="show-internal-note"
+                                                value={
+                                                    statusForm.data
+                                                        .internal_note
+                                                }
+                                                onChange={(e) =>
+                                                    statusForm.setData(
+                                                        'internal_note',
+                                                        e.target.value,
+                                                    )
+                                                }
+                                                rows={2}
+                                                placeholder="Catatan koordinasi internal (rahasia, tidak tampil di public tracing)..."
+                                                className="flex w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm shadow-xs placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
+                                                data-test="show-internal-note"
+                                            />
+                                            <InputError
+                                                message={
+                                                    statusForm.errors
+                                                        .internal_note
+                                                }
+                                            />
+                                        </div>
+
+                                        <div className="flex items-center gap-2">
+                                            <Checkbox
+                                                id="show-visible-visitor"
+                                                checked={
+                                                    forcePublicVisible ||
+                                                    statusForm.data
+                                                        .is_visible_to_visitor
+                                                }
+                                                disabled={forcePublicVisible}
+                                                onCheckedChange={(checked) =>
+                                                    statusForm.setData(
+                                                        'is_visible_to_visitor',
+                                                        Boolean(checked),
+                                                    )
+                                                }
+                                            />
+                                            <Label
+                                                htmlFor="show-visible-visitor"
+                                                className="text-xs font-normal"
+                                            >
+                                                Tampilkan entri ini ke halaman
+                                                lacak publik
+                                            </Label>
+                                        </div>
+
+                                        {can.upload_result &&
+                                            statusForm.data.status ===
+                                                'SELESAI' && (
+                                                <div className="grid gap-2 rounded-lg border border-emerald-400/60 bg-emerald-50/40 p-3 dark:bg-emerald-950/20">
+                                                    <Label htmlFor="show-result-file">
+                                                        Unggah File Hasil Data /
+                                                        Surat (maks. 10MB)
+                                                    </Label>
+                                                    <Input
+                                                        key={resultFileKey}
+                                                        id="show-result-file"
+                                                        type="file"
+                                                        accept=".pdf,.doc,.docx,.xls,.xlsx,.zip,.jpg,.jpeg,.png"
+                                                        onChange={(e) =>
+                                                            statusForm.setData(
+                                                                'result_file',
+                                                                e.target
+                                                                    .files?.[0] ??
+                                                                    null,
+                                                            )
+                                                        }
+                                                        data-test="show-result-file"
+                                                    />
+                                                    <InputError
+                                                        message={
+                                                            statusForm.errors
+                                                                .result_file
+                                                        }
+                                                    />
+                                                </div>
+                                            )}
+
+                                        <Button
+                                            type="submit"
+                                            className="w-full"
+                                            disabled={statusForm.processing}
+                                            data-test="submit-status-btn"
+                                        >
+                                            {statusForm.processing
+                                                ? 'Menyimpan...'
+                                                : 'Simpan Pembaruan Status'}
+                                        </Button>
+                                    </form>
+                                </CardContent>
+                            </Card>
+                        ) : (
+                            <Card>
+                                <CardHeader>
+                                    <CardTitle className="text-base">
+                                        Status Pembaruan
+                                    </CardTitle>
+                                    <CardDescription>
+                                        {allowedNextStatuses.length === 0
+                                            ? `Tiket berstatus final (${serviceRequest.current_status_label}).`
+                                            : 'Anda hanya memiliki akses lihat (read-only) untuk tiket ini.'}
+                                    </CardDescription>
+                                </CardHeader>
+                            </Card>
+                        )}
+                    </div>
+                </div>
+            </div>
+        </>
+    );
+}
+
+ServiceRequestShow.layout = {
+    breadcrumbs: [
+        { title: 'Dashboard', href: dashboard() },
+        { title: 'Tiket Layanan', href: requestsIndex() },
+        { title: 'Detail Tiket', href: show(1) },
+    ],
+};

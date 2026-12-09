@@ -1,0 +1,283 @@
+<?php
+
+namespace Tests\Feature\Mayura;
+
+use App\Enums\CheckinStatusEnum;
+use App\Enums\InstitutionTypeEnum;
+use App\Enums\RequestStatusEnum;
+use App\Enums\RoleEnum;
+use App\Enums\ServiceCategoryEnum;
+use App\Enums\VisitCategoryEnum;
+use App\Enums\VisitStatusEnum;
+use App\Models\Event;
+use App\Models\Feedback;
+use App\Models\Invitation;
+use App\Models\Satker;
+use App\Models\ServiceRequest;
+use App\Models\ServiceType;
+use App\Models\User;
+use App\Models\Visit;
+use App\Models\Visitor;
+use Database\Seeders\RolePermissionSeeder;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Inertia\Testing\AssertableInertia as Assert;
+use Tests\TestCase;
+
+class FeedbackAndAnalyticsDashboardTest extends TestCase
+{
+    use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->seed(RolePermissionSeeder::class);
+    }
+
+    public function test_public_satisfaction_survey_validates_completion_and_prevents_duplicates(): void
+    {
+        $satker = Satker::factory()->create(['code' => '5271', 'slug' => 'mataram']);
+        $visitor = Visitor::factory()->create(['satker_id' => $satker->id]);
+        $serviceType = ServiceType::factory()->create(['satker_id' => $satker->id, 'category' => ServiceCategoryEnum::PST]);
+
+        $waitingVisit = Visit::factory()->create([
+            'satker_id' => $satker->id,
+            'visitor_id' => $visitor->id,
+            'service_type_id' => $serviceType->id,
+            'visit_category' => VisitCategoryEnum::PST,
+            'status' => VisitStatusEnum::MENUNGGU,
+        ]);
+
+        $doneVisit = Visit::factory()->create([
+            'satker_id' => $satker->id,
+            'visitor_id' => $visitor->id,
+            'service_type_id' => $serviceType->id,
+            'visit_category' => VisitCategoryEnum::PST,
+            'status' => VisitStatusEnum::SELESAI,
+            'checkout_at' => now(),
+        ]);
+
+        $doneTicket = ServiceRequest::factory()->create([
+            'satker_id' => $satker->id,
+            'visitor_id' => $visitor->id,
+            'service_type_id' => $serviceType->id,
+            'current_status' => RequestStatusEnum::SELESAI,
+            'completed_at' => now(),
+        ]);
+
+        // Unfinished visit cannot be rated
+        $this->post(route('public.feedback.store', $satker), [
+            'visit_code' => $waitingVisit->visit_code,
+            'staff_rating' => 5,
+            'facility_rating' => 5,
+            'comment' => 'Harusnya ditolak',
+        ])->assertSessionHasErrors('visit_code');
+
+        // Missing split ratings must fail validation
+        $this->post(route('public.feedback.store', $satker), [
+            'visit_code' => $doneVisit->visit_code,
+        ])->assertSessionHasErrors(['staff_rating', 'facility_rating']);
+
+        // Completed visit can be rated once with split staff and facility ratings
+        $this->get(route('public.feedback.create', ['satker' => $satker, 'visit' => $doneVisit->visit_code]))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('public/feedback')
+                ->where('surveyTarget.is_eligible', true)
+                ->where('surveyTarget.already_submitted', false),
+            );
+
+        $this->post(route('public.feedback.store', $satker), [
+            'visit_code' => $doneVisit->visit_code,
+            'staff_rating' => 5,
+            'facility_rating' => 4,
+            'comment' => 'Petugas cepat dan ramah, ruang tunggu nyaman.',
+        ])
+            ->assertRedirect(route('public.feedback.create', ['satker' => $satker, 'visit' => $doneVisit->visit_code]))
+            ->assertSessionHas('feedbackReceipt.staff_rating', 5)
+            ->assertSessionHas('feedbackReceipt.facility_rating', 4)
+            ->assertSessionHas('feedbackReceipt.rating', 4.5);
+
+        $this->assertDatabaseHas('feedbacks', [
+            'satker_id' => $satker->id,
+            'visit_id' => $doneVisit->id,
+            'staff_rating' => 5,
+            'facility_rating' => 4,
+            'rating' => 4.5,
+        ]);
+
+        // Revisiting survey page shows existing split ratings
+        $this->get(route('public.feedback.create', ['satker' => $satker, 'visit' => $doneVisit->visit_code]))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('surveyTarget.already_submitted', true)
+                ->where('surveyTarget.existing_staff_rating', 5)
+                ->where('surveyTarget.existing_facility_rating', 4)
+                ->where('surveyTarget.existing_rating', 4.5),
+            );
+
+        // Duplicate rating on same visit rejected
+        $this->post(route('public.feedback.store', $satker), [
+            'visit_code' => $doneVisit->visit_code,
+            'staff_rating' => 4,
+            'facility_rating' => 4,
+        ])->assertSessionHasErrors('visit_code');
+
+        // Completed ticket can also be rated once
+        $this->post(route('public.feedback.store', $satker), [
+            'ticket_number' => $doneTicket->ticket_number,
+            'staff_rating' => 4,
+            'facility_rating' => 4,
+            'comment' => 'Data lengkap.',
+        ])->assertRedirect();
+
+        $this->post(route('public.feedback.store', $satker), [
+            'ticket_number' => $doneTicket->ticket_number,
+            'staff_rating' => 3,
+            'facility_rating' => 3,
+        ])->assertSessionHasErrors('ticket_number');
+    }
+
+    public function test_analytics_dashboard_computes_kpis_trends_demographics_sla_and_satker_isolation(): void
+    {
+        config()->set('mayura.multi_satker', true);
+
+        $satkerA = Satker::factory()->create(['code' => '5271', 'slug' => 'mataram']);
+        $satkerB = Satker::factory()->create(['code' => '5201', 'slug' => 'lobar']);
+
+        $viewerA = User::factory()->withRole(RoleEnum::VIEWER)->create(['satker_id' => $satkerA->id]);
+        $superAdmin = User::factory()->superAdmin()->create();
+
+        $visitorOpd = Visitor::factory()->create([
+            'satker_id' => $satkerA->id,
+            'institution_type' => InstitutionTypeEnum::OPD_PEMERINTAH,
+        ]);
+        $visitorCampus = Visitor::factory()->create([
+            'satker_id' => $satkerA->id,
+            'institution_type' => InstitutionTypeEnum::AKADEMISI_MAHASISWA,
+        ]);
+        $visitorB = Visitor::factory()->create([
+            'satker_id' => $satkerB->id,
+            'institution_type' => InstitutionTypeEnum::SWASTA,
+        ]);
+
+        $servicePstA = ServiceType::factory()->create([
+            'satker_id' => $satkerA->id,
+            'category' => ServiceCategoryEnum::PST,
+            'name' => 'Data Mikro',
+            'sla_days' => 3,
+        ]);
+
+        // Visits in Satker A
+        Visit::factory()->create([
+            'satker_id' => $satkerA->id,
+            'visitor_id' => $visitorOpd->id,
+            'visit_category' => VisitCategoryEnum::PST,
+            'status' => VisitStatusEnum::SELESAI,
+            'checkin_at' => now(),
+        ]);
+        Visit::factory()->create([
+            'satker_id' => $satkerA->id,
+            'visitor_id' => $visitorCampus->id,
+            'visit_category' => VisitCategoryEnum::URUSAN_KANTOR,
+            'status' => VisitStatusEnum::MENUNGGU,
+            'checkin_at' => now(),
+        ]);
+
+        // Isolated Visit in Satker B (must NOT appear for Viewer A)
+        Visit::factory()->create([
+            'satker_id' => $satkerB->id,
+            'visitor_id' => $visitorB->id,
+            'visit_category' => VisitCategoryEnum::PST,
+            'status' => VisitStatusEnum::SELESAI,
+            'checkin_at' => now(),
+        ]);
+
+        // Event + Checked-in Invitation in Satker A
+        $eventA = Event::factory()->create(['satker_id' => $satkerA->id, 'created_by' => $viewerA->id]);
+        Invitation::factory()->create([
+            'satker_id' => $satkerA->id,
+            'event_id' => $eventA->id,
+            'checkin_status' => CheckinStatusEnum::HADIR,
+            'checkin_at' => now(),
+        ]);
+
+        // SLA Requests in Satker A: 1 on-time, 1 late, 1 active warning (tomorrow)
+        ServiceRequest::factory()->create([
+            'satker_id' => $satkerA->id,
+            'visitor_id' => $visitorOpd->id,
+            'service_type_id' => $servicePstA->id,
+            'current_status' => RequestStatusEnum::SELESAI,
+            'due_date' => now()->addDay()->toDateString(),
+            'completed_at' => now(),
+        ]);
+        ServiceRequest::factory()->create([
+            'satker_id' => $satkerA->id,
+            'visitor_id' => $visitorCampus->id,
+            'service_type_id' => $servicePstA->id,
+            'current_status' => RequestStatusEnum::SELESAI,
+            'due_date' => now()->subDays(2)->toDateString(),
+            'completed_at' => now(),
+        ]);
+        ServiceRequest::factory()->create([
+            'satker_id' => $satkerA->id,
+            'visitor_id' => $visitorOpd->id,
+            'service_type_id' => $servicePstA->id,
+            'current_status' => RequestStatusEnum::DIPROSES,
+            'due_date' => now()->addDay()->toDateString(),
+        ]);
+
+        // Feedbacks in Satker A (ratings 5 and 3 -> avg 4.0; staff 5 & 4 -> 4.5; facility 5 & 2 -> 3.5)
+        Feedback::factory()->create([
+            'satker_id' => $satkerA->id,
+            'rating' => 5,
+            'staff_rating' => 5,
+            'facility_rating' => 5,
+        ]);
+        Feedback::factory()->create([
+            'satker_id' => $satkerA->id,
+            'rating' => 3,
+            'staff_rating' => 4,
+            'facility_rating' => 2,
+        ]);
+        Feedback::factory()->create([
+            'satker_id' => $satkerB->id,
+            'rating' => 1,
+            'staff_rating' => 1,
+            'facility_rating' => 1,
+        ]);
+
+        $this->actingAs($viewerA)
+            ->get(route('dashboard'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('dashboard')
+                ->where('stats.todayVisitsCount', 2)
+                ->where('stats.monthVisitsCount', 2)
+                ->where('stats.openRequestsCount', 1)
+                ->where('stats.slaAtRiskCount', 1)
+                ->where('stats.todayCheckedInInvitationsCount', 1)
+                ->where('stats.avgFeedbackRating', 4)
+                ->where('stats.avgStaffRating', 4.5)
+                ->where('stats.avgFacilityRating', 3.5)
+                ->where('stats.feedbacksCount', 2)
+                ->has('dailyTrends', 14)
+                ->has('monthlyTrends', 6)
+                ->where('dailyTrends.13.PST', 1)
+                ->where('dailyTrends.13.URUSAN_KANTOR', 1)
+                ->where('slaPerformance.0.completed_total', 2)
+                ->where('slaPerformance.0.on_time', 1)
+                ->where('slaPerformance.0.late', 1)
+                ->where('slaPerformance.0.on_time_rate', 50)
+                ->where('slaPerformance.0.in_progress', 1),
+            );
+
+        // Super admin global mode sees combined total across Satker A + Satker B
+        $this->actingAs($superAdmin)
+            ->get(route('dashboard'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('stats.todayVisitsCount', 3)
+                ->where('stats.feedbacksCount', 3),
+            );
+    }
+}

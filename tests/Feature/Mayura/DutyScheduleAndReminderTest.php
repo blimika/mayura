@@ -1,0 +1,196 @@
+<?php
+
+namespace Tests\Feature\Mayura;
+
+use App\Enums\DutyRoleEnum;
+use App\Enums\RoleEnum;
+use App\Enums\WaLogStatusEnum;
+use App\Enums\WaTemplateTypeEnum;
+use App\Models\DutySchedule;
+use App\Models\Satker;
+use App\Models\User;
+use App\Models\WaNotificationLog;
+use App\Services\DutyScheduleService;
+use Database\Seeders\RolePermissionSeeder;
+use Illuminate\Console\Scheduling\Schedule;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Inertia\Testing\AssertableInertia as Assert;
+use Tests\TestCase;
+
+class DutyScheduleAndReminderTest extends TestCase
+{
+    use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->seed(RolePermissionSeeder::class);
+    }
+
+    public function test_admin_manages_three_officer_roster_and_display_antrian_and_dashboard_expose_today_officers(): void
+    {
+        $satker = Satker::factory()->create(['code' => '5271', 'slug' => 'mataram', 'name' => 'BPS Kota Mataram']);
+        $admin = User::factory()->withRole(RoleEnum::ADMIN)->create(['satker_id' => $satker->id]);
+        $viewer = User::factory()->withRole(RoleEnum::VIEWER)->create(['satker_id' => $satker->id]);
+
+        $receptionist = User::factory()->withRole(RoleEnum::OPERATOR)->create([
+            'satker_id' => $satker->id,
+            'full_name' => 'Ayu Resepsionis',
+            'phone_wa' => '081234561111',
+        ]);
+        $pst1 = User::factory()->withRole(RoleEnum::OPERATOR)->create([
+            'satker_id' => $satker->id,
+            'full_name' => 'Budi PST Satu',
+            'phone_wa' => '081234562222',
+        ]);
+        $pst2 = User::factory()->withRole(RoleEnum::OPERATOR)->create([
+            'satker_id' => $satker->id,
+            'full_name' => 'Citra PST Dua',
+            'phone_wa' => '081234563333',
+        ]);
+
+        $today = now(DutyScheduleService::DEFAULT_TIMEZONE)->toDateString();
+
+        // Operator and Viewer can view schedule page, but cannot mutate
+        $this->actingAs($receptionist)
+            ->get(route('duty-schedules.index'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('duty-schedules/index')
+                ->where('canManage', false),
+            );
+        $this->actingAs($receptionist)->post(route('duty-schedules.store'), [])->assertForbidden();
+        $this->actingAs($viewer)->post(route('duty-schedules.notify', $today))->assertForbidden();
+
+        // Duplicate officer across slots is rejected
+        $this->actingAs($admin)
+            ->post(route('duty-schedules.store'), [
+                'duty_date' => $today,
+                'receptionist_user_id' => $receptionist->id,
+                'pst_officer_1_user_id' => $receptionist->id,
+                'pst_officer_2_user_id' => $pst2->id,
+            ])
+            ->assertSessionHasErrors('pst_officer_1_user_id');
+
+        // Admin saves valid 3-officer roster (1 Resepsionis + 2 Petugas PST)
+        $this->actingAs($admin)
+            ->post(route('duty-schedules.store'), [
+                'duty_date' => $today,
+                'receptionist_user_id' => $receptionist->id,
+                'pst_officer_1_user_id' => $pst1->id,
+                'pst_officer_2_user_id' => $pst2->id,
+                'notes' => 'Buka layanan tepat pukul 08.00 WITA',
+            ])
+            ->assertRedirect();
+
+        $this->assertSame(3, DutySchedule::withoutGlobalScopes()->whereDate('duty_date', $today)->count());
+        $this->assertDatabaseHas('duty_schedules', [
+            'satker_id' => $satker->id,
+            'duty_role' => DutyRoleEnum::RESEPSIONIS->value,
+            'slot_number' => 1,
+            'user_id' => $receptionist->id,
+        ]);
+        $this->assertDatabaseHas('audit_logs', [
+            'action' => 'SAVE_DUTY_SCHEDULE',
+            'entity_name' => 'duty_schedules',
+        ]);
+
+        // Public Display Antrian (Inertia + JSON polling) shows all 3 duty officers without leaking phone numbers
+        $displayResponse = $this->get(route('public.queue-display.show', $satker))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('public/display-antrian')
+                ->where('initialQueueStatus.duty_roster.receptionist.full_name', 'Ayu Resepsionis')
+                ->where('initialQueueStatus.duty_roster.pst_officers.0.full_name', 'Budi PST Satu')
+                ->where('initialQueueStatus.duty_roster.pst_officers.1.full_name', 'Citra PST Dua'),
+            );
+        $this->assertStringNotContainsString('081234561111', $displayResponse->getContent());
+
+        $this->getJson(route('public.queue-display.status', $satker))
+            ->assertOk()
+            ->assertJsonPath('duty_roster.receptionist.full_name', 'Ayu Resepsionis')
+            ->assertJsonPath('duty_roster.pst_officers.0.full_name', 'Budi PST Satu')
+            ->assertJsonPath('duty_roster.pst_officers.1.full_name', 'Citra PST Dua');
+
+        // Dashboard exposes today's duty roster
+        $this->actingAs($admin)
+            ->get(route('dashboard'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('dashboard')
+                ->where('todayDutyRoster.receptionist.full_name', 'Ayu Resepsionis')
+                ->has('todayDutyRoster.pst_officers', 2),
+            );
+
+        // Manual notify button sends 3 WhatsApp notifications and logs audit
+        $this->actingAs($admin)
+            ->post(route('duty-schedules.notify', $today))
+            ->assertRedirect();
+
+        $this->assertSame(
+            3,
+            WaNotificationLog::withoutGlobalScopes()
+                ->where('template_type', WaTemplateTypeEnum::JADWAL_JAGA->value)
+                ->where('status', WaLogStatusEnum::SENT->value)
+                ->count(),
+        );
+        $this->assertDatabaseHas('audit_logs', [
+            'action' => 'NOTIFY_DUTY_SCHEDULE',
+            'entity_name' => 'duty_schedules',
+        ]);
+
+        // Admin can delete a date's schedule
+        $this->actingAs($admin)
+            ->delete(route('duty-schedules.destroy', $today))
+            ->assertRedirect();
+
+        $this->assertSame(0, DutySchedule::withoutGlobalScopes()->whereDate('duty_date', $today)->count());
+    }
+
+    public function test_weekday_0745_scheduler_is_registered_and_notifies_only_on_weekdays(): void
+    {
+        // Verify Laravel Scheduler registers weekday 07:45 Asia/Makassar cron
+        $events = app(Schedule::class)->events();
+        $dutyEvent = collect($events)->first(
+            fn ($event): bool => str_contains((string) $event->command, 'mayura:notify-duty-roster'),
+        );
+
+        $this->assertNotNull($dutyEvent);
+        $this->assertSame('45 7 * * 1-5', $dutyEvent->expression);
+        $this->assertSame('Asia/Makassar', $dutyEvent->timezone);
+
+        $satker = Satker::factory()->create(['code' => '5271', 'slug' => 'mataram']);
+        $admin = User::factory()->withRole(RoleEnum::ADMIN)->create(['satker_id' => $satker->id]);
+        $u1 = User::factory()->withRole(RoleEnum::OPERATOR)->create(['satker_id' => $satker->id, 'phone_wa' => '081100001111']);
+        $u2 = User::factory()->withRole(RoleEnum::OPERATOR)->create(['satker_id' => $satker->id, 'phone_wa' => '081100002222']);
+        $u3 = User::factory()->withRole(RoleEnum::OPERATOR)->create(['satker_id' => $satker->id, 'phone_wa' => '081100003333']);
+
+        /** @var DutyScheduleService $service */
+        $service = app(DutyScheduleService::class);
+
+        // Monday (weekday): 2026-12-14
+        $service->saveDayRoster($satker, '2026-12-14', $u1->id, $u2->id, $u3->id, null, $admin);
+        // Saturday (weekend): 2026-12-12
+        $service->saveDayRoster($satker, '2026-12-12', $u1->id, $u2->id, $u3->id, null, $admin);
+
+        // Running on weekend without --force skips notifications
+        $this->artisan('mayura:notify-duty-roster', ['--date' => '2026-12-12'])
+            ->assertSuccessful();
+        $this->assertSame(0, WaNotificationLog::withoutGlobalScopes()->count());
+
+        // Running on weekday sends 3 WhatsApp notifications
+        $this->artisan('mayura:notify-duty-roster', ['--date' => '2026-12-14'])
+            ->assertSuccessful();
+        $this->assertSame(
+            3,
+            WaNotificationLog::withoutGlobalScopes()
+                ->where('template_type', WaTemplateTypeEnum::JADWAL_JAGA->value)
+                ->count(),
+        );
+
+        // Running again on the same weekday without --force avoids duplicate sends
+        $this->artisan('mayura:notify-duty-roster', ['--date' => '2026-12-14'])
+            ->assertSuccessful();
+        $this->assertSame(3, WaNotificationLog::withoutGlobalScopes()->count());
+    }
+}

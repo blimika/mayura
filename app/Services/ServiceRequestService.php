@@ -1,0 +1,489 @@
+<?php
+
+namespace App\Services;
+
+use App\Enums\RequestChannelEnum;
+use App\Enums\RequestStatusEnum;
+use App\Enums\WaTemplateTypeEnum;
+use App\Models\RequestTrackingLog;
+use App\Models\Satker;
+use App\Models\Scopes\SatkerScope;
+use App\Models\ServiceRequest;
+use App\Models\ServiceType;
+use App\Models\Unit;
+use App\Models\User;
+use App\Support\AuditLogger;
+use App\Support\PhoneNormalizer;
+use App\Support\SatkerContext;
+use Illuminate\Http\Request;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
+
+class ServiceRequestService
+{
+    public function __construct(
+        private readonly VisitorService $visitorService,
+        private readonly WhatsAppService $whatsAppService,
+    ) {}
+
+    /**
+     * Submit a new PST service request, log initial status, and queue TIKET_BARU WA notification.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    public function createRequest(
+        Satker $satker,
+        array $data,
+        ?UploadedFile $attachment = null,
+        RequestChannelEnum $channel = RequestChannelEnum::ONLINE,
+        ?User $actor = null,
+        ?Request $request = null,
+    ): ServiceRequest {
+        return SatkerContext::forSatker($satker->id, function () use ($satker, $data, $attachment, $channel, $actor, $request): ServiceRequest {
+            return DB::transaction(function () use ($satker, $data, $attachment, $channel, $actor, $request): ServiceRequest {
+                $visitor = $this->visitorService->upsert($satker, $data);
+
+                /** @var ServiceType $serviceType */
+                $serviceType = ServiceType::withoutGlobalScope(SatkerScope::class)
+                    ->where('satker_id', $satker->id)
+                    ->where('is_active', true)
+                    ->findOrFail((int) $data['service_type_id']);
+
+                $attachmentUrl = $attachment instanceof UploadedFile
+                    ? $this->storePublicFile($satker, $attachment, 'attachments')
+                    : null;
+
+                $ticketNumber = $this->generateAnnualPstTicketNumber($satker);
+                $trackingPin = PhoneNormalizer::lastFourDigits($visitor->phone_wa);
+                $dueDate = now()->addDays(max(1, $serviceType->sla_days));
+
+                $serviceRequest = ServiceRequest::query()->create([
+                    'satker_id' => $satker->id,
+                    'ticket_number' => $ticketNumber,
+                    'tracking_pin' => $trackingPin,
+                    'visitor_id' => $visitor->id,
+                    'channel' => $channel,
+                    'service_type_id' => $serviceType->id,
+                    'subject' => trim((string) $data['subject']),
+                    'description' => trim((string) $data['description']),
+                    'attachment_url' => $attachmentUrl,
+                    'assigned_unit_id' => null,
+                    'assigned_to' => null,
+                    'current_status' => RequestStatusEnum::DIAJUKAN,
+                    'due_date' => $dueDate->toDateString(),
+                ]);
+
+                RequestTrackingLog::query()->create([
+                    'request_id' => $serviceRequest->id,
+                    'status_from' => null,
+                    'status_to' => RequestStatusEnum::DIAJUKAN,
+                    'public_note' => 'Permintaan layanan berhasil diterima sistem.',
+                    'internal_note' => null,
+                    'is_visible_to_visitor' => true,
+                    'updated_by' => $actor?->id,
+                    'created_at' => now(),
+                ]);
+
+                $trackingUrl = route('public.tracking.index', ['satker' => $satker->slug]);
+                $messageBody = "[MAYURA {$satker->code}] Tiket Layanan Online Baru\n"
+                    ."Yth. {$visitor->full_name},\n"
+                    ."Permintaan layanan Anda telah kami terima.\n\n"
+                    ."Nomor Tiket: {$serviceRequest->ticket_number}\n"
+                    ."PIN Lacak: {$serviceRequest->tracking_pin}\n"
+                    ."Jenis Layanan: {$serviceType->name}\n"
+                    ."Subjek: {$serviceRequest->subject}\n"
+                    ."Estimasi Selesai: {$dueDate->format('d/m/Y')}\n"
+                    ."Lacak Status: {$trackingUrl}";
+
+                $this->whatsAppService->dispatch(
+                    $satker,
+                    $visitor->phone_wa,
+                    WaTemplateTypeEnum::TIKET_BARU,
+                    $messageBody,
+                );
+
+                AuditLogger::record(
+                    $request,
+                    $actor,
+                    'CREATE',
+                    'service_requests',
+                    $serviceRequest->id,
+                    $satker->id,
+                    [
+                        'ticket_number' => $serviceRequest->ticket_number,
+                        'channel' => $channel->value,
+                        'service_type_id' => $serviceType->id,
+                        'visitor_id' => $visitor->id,
+                    ],
+                );
+
+                return $serviceRequest->load(['satker', 'visitor', 'serviceType']);
+            });
+        });
+    }
+
+    /**
+     * Dispatch/assign a service request ticket to a unit and/or employee PIC.
+     */
+    public function assignTicket(
+        ServiceRequest $serviceRequest,
+        ?int $assignedUnitId,
+        ?int $assignedToId,
+        User $actor,
+        ?string $internalNote = null,
+        ?string $publicNote = null,
+        ?Request $request = null,
+    ): ServiceRequest {
+        $serviceRequest->loadMissing('satker');
+        /** @var Satker $satker */
+        $satker = $serviceRequest->satker;
+
+        return SatkerContext::forSatker($satker->id, function () use (
+            $serviceRequest,
+            $satker,
+            $assignedUnitId,
+            $assignedToId,
+            $actor,
+            $internalNote,
+            $publicNote,
+            $request,
+        ): ServiceRequest {
+            return DB::transaction(function () use (
+                $serviceRequest,
+                $satker,
+                $assignedUnitId,
+                $assignedToId,
+                $actor,
+                $internalNote,
+                $publicNote,
+                $request,
+            ): ServiceRequest {
+                $unit = $assignedUnitId !== null
+                    ? Unit::withoutGlobalScope(SatkerScope::class)->where('satker_id', $satker->id)->find($assignedUnitId)
+                    : null;
+
+                $assignee = $assignedToId !== null
+                    ? User::query()->where('satker_id', $satker->id)->find($assignedToId)
+                    : null;
+
+                $before = $serviceRequest->only(['assigned_unit_id', 'assigned_to']);
+
+                $serviceRequest->update([
+                    'assigned_unit_id' => $unit?->id,
+                    'assigned_to' => $assignee?->id,
+                ]);
+
+                $cleanPublic = $publicNote !== null && trim($publicNote) !== '' ? trim($publicNote) : null;
+                $cleanInternal = $internalNote !== null && trim($internalNote) !== '' ? trim($internalNote) : null;
+
+                $defaultInternal = sprintf(
+                    'Disposisi tiket kepada Unit: %s, PIC: %s.',
+                    $unit->name ?? 'Belum ditentukan',
+                    $assignee->full_name ?? 'Belum ditentukan',
+                );
+
+                RequestTrackingLog::query()->create([
+                    'request_id' => $serviceRequest->id,
+                    'status_from' => $serviceRequest->current_status,
+                    'status_to' => $serviceRequest->current_status,
+                    'public_note' => $cleanPublic,
+                    'internal_note' => $cleanInternal ?? $defaultInternal,
+                    'is_visible_to_visitor' => $cleanPublic !== null,
+                    'updated_by' => $actor->id,
+                    'created_at' => now(),
+                ]);
+
+                AuditLogger::record(
+                    $request,
+                    $actor,
+                    'ASSIGN',
+                    'service_requests',
+                    $serviceRequest->id,
+                    $satker->id,
+                    [
+                        'ticket_number' => $serviceRequest->ticket_number,
+                        'before' => $before,
+                        'after' => $serviceRequest->only(['assigned_unit_id', 'assigned_to']),
+                    ],
+                );
+
+                return $serviceRequest->refresh()->load(['assignedUnit', 'assignee']);
+            });
+        });
+    }
+
+    /**
+     * Update ticket workflow status, record separated public/internal notes, handle result file, and queue WA update.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    public function updateStatus(
+        ServiceRequest $serviceRequest,
+        RequestStatusEnum $newStatus,
+        User $actor,
+        array $data = [],
+        ?UploadedFile $resultFile = null,
+        ?Request $request = null,
+    ): ServiceRequest {
+        if (! $serviceRequest->current_status->canTransitionTo($newStatus)) {
+            throw ValidationException::withMessages([
+                'status' => [
+                    "Perubahan status dari {$serviceRequest->current_status->label()} ke {$newStatus->label()} tidak diperbolehkan.",
+                ],
+            ]);
+        }
+
+        $publicNote = isset($data['public_note']) ? trim((string) $data['public_note']) : '';
+        $internalNote = isset($data['internal_note']) && trim((string) $data['internal_note']) !== ''
+            ? trim((string) $data['internal_note'])
+            : null;
+
+        if (in_array($newStatus, [RequestStatusEnum::PERLU_REVISI, RequestStatusEnum::DITOLAK], true) && $publicNote === '') {
+            throw ValidationException::withMessages([
+                'public_note' => [
+                    "Catatan publik wajib diisi saat mengubah status menjadi {$newStatus->label()}.",
+                ],
+            ]);
+        }
+
+        $isVisible = array_key_exists('is_visible_to_visitor', $data)
+            ? (bool) $data['is_visible_to_visitor']
+            : true;
+
+        if (in_array($newStatus, [RequestStatusEnum::PERLU_REVISI, RequestStatusEnum::DITOLAK, RequestStatusEnum::SELESAI], true)) {
+            $isVisible = true;
+        }
+
+        $finalPublicNote = $publicNote !== ''
+            ? $publicNote
+            : "Status permintaan diperbarui menjadi {$newStatus->label()}.";
+
+        $serviceRequest->loadMissing(['satker', 'visitor', 'serviceType']);
+        /** @var Satker $satker */
+        $satker = $serviceRequest->satker;
+
+        return SatkerContext::forSatker($satker->id, function () use (
+            $serviceRequest,
+            $satker,
+            $newStatus,
+            $actor,
+            $finalPublicNote,
+            $internalNote,
+            $isVisible,
+            $resultFile,
+            $request,
+        ): ServiceRequest {
+            return DB::transaction(function () use (
+                $serviceRequest,
+                $satker,
+                $newStatus,
+                $actor,
+                $finalPublicNote,
+                $internalNote,
+                $isVisible,
+                $resultFile,
+                $request,
+            ): ServiceRequest {
+                $previousStatus = $serviceRequest->current_status;
+                $updates = [
+                    'current_status' => $newStatus,
+                ];
+
+                if ($resultFile instanceof UploadedFile) {
+                    $updates['result_file_url'] = $this->storePublicFile($satker, $resultFile, 'results');
+                }
+
+                if ($newStatus === RequestStatusEnum::SELESAI) {
+                    $updates['completed_at'] = now();
+                }
+
+                $serviceRequest->update($updates);
+
+                RequestTrackingLog::query()->create([
+                    'request_id' => $serviceRequest->id,
+                    'status_from' => $previousStatus,
+                    'status_to' => $newStatus,
+                    'public_note' => $finalPublicNote,
+                    'internal_note' => $internalNote,
+                    'is_visible_to_visitor' => $isVisible,
+                    'updated_by' => $actor->id,
+                    'created_at' => now(),
+                ]);
+
+                if ($serviceRequest->visitor !== null) {
+                    $trackingUrl = route('public.tracking.index', ['satker' => $satker->slug]);
+                    $messageBody = "[MAYURA {$satker->code}] Pembaruan Status Tiket {$serviceRequest->ticket_number}\n"
+                        ."Yth. {$serviceRequest->visitor->full_name},\n"
+                        ."Status terbaru: {$newStatus->label()}\n"
+                        .($isVisible ? "Catatan: {$finalPublicNote}\n" : '')
+                        ."Lacak & detail: {$trackingUrl}";
+
+                    $this->whatsAppService->dispatch(
+                        $satker,
+                        $serviceRequest->visitor->phone_wa,
+                        WaTemplateTypeEnum::UPDATE_STATUS,
+                        $messageBody,
+                    );
+                }
+
+                AuditLogger::record(
+                    $request,
+                    $actor,
+                    'UPDATE_STATUS',
+                    'service_requests',
+                    $serviceRequest->id,
+                    $satker->id,
+                    [
+                        'ticket_number' => $serviceRequest->ticket_number,
+                        'from' => $previousStatus->value,
+                        'to' => $newStatus->value,
+                        'has_result_file' => $resultFile instanceof UploadedFile,
+                    ],
+                );
+
+                return $serviceRequest->refresh();
+            });
+        });
+    }
+
+    /**
+     * Process visitor revision submission from public tracking page, moving status back to VERIFIKASI_BERKAS.
+     */
+    public function submitVisitorRevision(
+        ServiceRequest $serviceRequest,
+        string $revisionNote,
+        ?UploadedFile $attachment = null,
+        ?Request $request = null,
+    ): ServiceRequest {
+        if ($serviceRequest->current_status !== RequestStatusEnum::PERLU_REVISI) {
+            throw ValidationException::withMessages([
+                'ticket_number' => ['Tiket ini tidak sedang berstatus Perlu Revisi.'],
+            ]);
+        }
+
+        $cleanNote = trim($revisionNote);
+        if ($cleanNote === '' && ! $attachment instanceof UploadedFile) {
+            throw ValidationException::withMessages([
+                'revision_note' => ['Lampirkan file perbaikan atau tuliskan catatan balasan revisi.'],
+            ]);
+        }
+
+        $serviceRequest->loadMissing('satker');
+        /** @var Satker $satker */
+        $satker = $serviceRequest->satker;
+
+        return SatkerContext::forSatker($satker->id, function () use (
+            $serviceRequest,
+            $satker,
+            $cleanNote,
+            $attachment,
+            $request,
+        ): ServiceRequest {
+            return DB::transaction(function () use (
+                $serviceRequest,
+                $satker,
+                $cleanNote,
+                $attachment,
+                $request,
+            ): ServiceRequest {
+                $updates = [
+                    'current_status' => RequestStatusEnum::VERIFIKASI_BERKAS,
+                ];
+
+                if ($attachment instanceof UploadedFile) {
+                    $updates['attachment_url'] = $this->storePublicFile($satker, $attachment, 'revisions');
+                }
+
+                $serviceRequest->update($updates);
+
+                $publicMessage = $cleanNote !== ''
+                    ? $cleanNote
+                    : 'Pemohon mengunggah dokumen perbaikan.';
+
+                RequestTrackingLog::query()->create([
+                    'request_id' => $serviceRequest->id,
+                    'status_from' => RequestStatusEnum::PERLU_REVISI,
+                    'status_to' => RequestStatusEnum::VERIFIKASI_BERKAS,
+                    'public_note' => $publicMessage,
+                    'internal_note' => $attachment instanceof UploadedFile
+                        ? 'Pemohon mengunggah dokumen perbaikan via halaman lacak publik.'
+                        : 'Pemohon mengirim catatan perbaikan via halaman lacak publik.',
+                    'is_visible_to_visitor' => true,
+                    'updated_by' => null,
+                    'created_at' => now(),
+                ]);
+
+                AuditLogger::record(
+                    $request,
+                    null,
+                    'VISITOR_REVISION',
+                    'service_requests',
+                    $serviceRequest->id,
+                    $satker->id,
+                    [
+                        'ticket_number' => $serviceRequest->ticket_number,
+                        'uploaded_new_file' => $attachment instanceof UploadedFile,
+                    ],
+                );
+
+                return $serviceRequest->refresh();
+            });
+        });
+    }
+
+    /**
+     * Find a ticket matching Satker, ticket_number, and tracking_pin without global satker scope.
+     */
+    public function findByTicketAndPin(Satker $satker, string $ticketNumber, string $trackingPin): ?ServiceRequest
+    {
+        $normalizedTicket = strtoupper(trim($ticketNumber));
+        $normalizedPin = trim($trackingPin);
+
+        if ($normalizedTicket === '' || $normalizedPin === '') {
+            return null;
+        }
+
+        return ServiceRequest::withoutGlobalScope(SatkerScope::class)
+            ->with(['satker', 'visitor', 'serviceType', 'assignedUnit'])
+            ->where('satker_id', $satker->id)
+            ->where('ticket_number', $normalizedTicket)
+            ->where('tracking_pin', $normalizedPin)
+            ->first();
+    }
+
+    private function generateAnnualPstTicketNumber(Satker $satker): string
+    {
+        $prefix = sprintf('PST-%s-%s-', $satker->code, now()->format('Y'));
+
+        $latestTicket = ServiceRequest::withoutGlobalScope(SatkerScope::class)
+            ->where('satker_id', $satker->id)
+            ->where('ticket_number', 'like', $prefix.'%')
+            ->lockForUpdate()
+            ->orderByDesc('ticket_number')
+            ->value('ticket_number');
+
+        $nextNumber = 1;
+        if (is_string($latestTicket) && str_starts_with($latestTicket, $prefix)) {
+            $suffix = substr($latestTicket, strlen($prefix));
+            if (is_numeric($suffix)) {
+                $nextNumber = (int) $suffix + 1;
+            }
+        }
+
+        return $prefix.str_pad((string) $nextNumber, 5, '0', STR_PAD_LEFT);
+    }
+
+    private function storePublicFile(Satker $satker, UploadedFile $file, string $subDirectory): string
+    {
+        $storedPath = $file->store("service-requests/{$satker->code}/{$subDirectory}", 'public');
+
+        if (! is_string($storedPath)) {
+            throw ValidationException::withMessages([
+                'file' => ['Gagal menyimpan file yang diunggah.'],
+            ]);
+        }
+
+        return '/storage/'.$storedPath;
+    }
+}

@@ -1,0 +1,49 @@
+<?php
+
+namespace App\Http\Requests\Master;
+
+use App\Enums\RoleEnum;
+use App\Models\User;
+use Illuminate\Contracts\Validation\ValidationRule;
+use Illuminate\Foundation\Http\FormRequest;
+
+class UpdateMasterSettingsRequest extends FormRequest
+{
+    public function authorize(): bool
+    {
+        $actor = $this->user();
+
+        return $actor instanceof User
+            && $actor->hasAnyRole([RoleEnum::SUPER_ADMIN->value, RoleEnum::ADMIN->value]);
+    }
+
+    /**
+     * @return array<string, ValidationRule|array<mixed>|string>
+     */
+    public function rules(): array
+    {
+        return [
+            'app_name' => ['required', 'string', 'max:120'],
+            'name' => ['required', 'string', 'max:150'],
+            'address' => ['required', 'string', 'max:500'],
+            'email' => ['nullable', 'email', 'max:150'],
+            'phone' => ['nullable', 'string', 'max:30'],
+            'wa_gateway_url' => ['nullable', 'url:http,https', 'max:500'],
+            'wa_gateway_api_key' => ['nullable', 'string', 'max:500'],
+        ];
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    public function messages(): array
+    {
+        return [
+            'app_name.required' => 'Nama aplikasi wajib diisi.',
+            'name.required' => 'Nama satker wajib diisi.',
+            'address.required' => 'Alamat satker wajib diisi.',
+            'email.email' => 'Format email satker tidak valid.',
+            'wa_gateway_url.url' => 'URL WA Gateway harus berupa alamat HTTP/HTTPS yang valid.',
+        ];
+    }
+}

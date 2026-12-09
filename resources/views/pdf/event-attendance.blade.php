@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="utf-8">
+    <title>Daftar Hadir — {{ $event->event_code }}</title>
+    <style>
+        body {
+            font-family: DejaVu Sans, sans-serif;
+            font-size: 10.5px;
+            color: #1f2937;
+            margin: 24px 28px;
+        }
+        .kop {
+            border-bottom: 3px double #111827;
+            padding-bottom: 10px;
+            margin-bottom: 16px;
+            text-align: center;
+        }
+        .kop-agency {
+            font-size: 13px;
+            font-weight: bold;
+            text-transform: uppercase;
+            letter-spacing: 0.4px;
+        }
+        .kop-satker {
+            font-size: 14px;
+            font-weight: bold;
+            text-transform: uppercase;
+            margin-top: 2px;
+        }
+        .kop-contact {
+            font-size: 9.5px;
+            color: #4b5563;
+            margin-top: 3px;
+        }
+        .doc-title {
+            text-align: center;
+            font-size: 12.5px;
+            font-weight: bold;
+            text-transform: uppercase;
+            margin-bottom: 12px;
+        }
+        .meta-table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-bottom: 14px;
+        }
+        .meta-table td {
+            padding: 3px 6px;
+            vertical-align: top;
+        }
+        .meta-label {
+            width: 145px;
+            font-weight: bold;
+            color: #374151;
+        }
+        .summary-box {
+            background-color: #f3f4f6;
+            border: 1px solid #d1d5db;
+            padding: 7px 10px;
+            margin-bottom: 16px;
+            font-size: 10px;
+        }
+        .section-heading {
+            font-size: 11px;
+            font-weight: bold;
+            margin: 14px 0 6px;
+            padding: 4px 8px;
+            background-color: #e5e7eb;
+            border-left: 4px solid #111827;
+        }
+        table.data-table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-bottom: 14px;
+        }
+        table.data-table th,
+        table.data-table td {
+            border: 1px solid #9ca3af;
+            padding: 5px 6px;
+            text-align: left;
+            vertical-align: top;
+        }
+        table.data-table th {
+            background-color: #f9fafb;
+            font-size: 9.5px;
+            text-transform: uppercase;
+        }
+        .text-center {
+            text-align: center !important;
+        }
+        .mono {
+            font-family: DejaVu Sans Mono, monospace;
+            font-size: 9.5px;
+        }
+        .signature-block {
+            margin-top: 24px;
+            width: 100%;
+        }
+        .signature-right {
+            width: 45%;
+            margin-left: auto;
+            text-align: center;
+        }
+        .footer-note {
+            margin-top: 20px;
+            font-size: 9px;
+            color: #6b7280;
+            border-top: 1px solid #e5e7eb;
+            padding-top: 6px;
+        }
+    </style>
+</head>
+<body>
+    <div class="kop">
+        <div class="kop-agency">BADAN PUSAT STATISTIK</div>
+        <div class="kop-satker">{{ $satker->name }} ({{ $satker->code }})</div>
+        <div class="kop-contact">{{ $satker->address }} · Telp. {{ $satker->phone }}</div>
+    </div>
+
+    <div class="doc-title">Daftar Hadir Peserta Kegiatan (SPJ)</div>
+
+    <table class="meta-table">
+        <tr>
+            <td class="meta-label">Kode Kegiatan</td>
+            <td>: <span class="mono">{{ $event->event_code }}</span></td>
+            <td class="meta-label">Status Kegiatan</td>
+            <td>: {{ $event->status->value }}</td>
+        </tr>
+        <tr>
+            <td class="meta-label">Nama Kegiatan</td>
+            <td colspan="3">: <strong>{{ $event->title }}</strong></td>
+        </tr>
+        <tr>
+            <td class="meta-label">Tanggal &amp; Waktu</td>
+            <td>: {{ $event->event_date->format('d/m/Y') }}, {{ substr($event->start_time, 0, 5) }}@if($event->end_time) - {{ substr($event->end_time, 0, 5) }}@endif WITA</td>
+            <td class="meta-label">Unit Penyelenggara</td>
+            <td>: {{ $event->unit?->name ?? '-' }}</td>
+        </tr>
+        <tr>
+            <td class="meta-label">Lokasi</td>
+            <td colspan="3">: {{ $event->location }}</td>
+        </tr>
+    </table>
+
+    <div class="summary-box">
+        <strong>Ringkasan Kehadiran:</strong>
+        Total Undangan: {{ $attended->count() + $absent->count() }} peserta ·
+        <strong>Hadir: {{ $attended->count() }}</strong> ·
+        <strong>Belum Hadir: {{ $absent->count() }}</strong>
+    </div>
+
+    <div class="section-heading">A. Peserta Hadir ({{ $attended->count() }})</div>
+    <table class="data-table">
+        <thead>
+            <tr>
+                <th style="width: 28px;" class="text-center">No</th>
+                <th>Nama Peserta</th>
+                <th>Instansi / Unit</th>
+                <th style="width: 85px;">No. WA</th>
+                <th style="width: 72px;">Kode</th>
+                <th style="width: 85px;">Waktu Check-In</th>
+                <th style="width: 95px;">Verifikator</th>
+            </tr>
+        </thead>
+        <tbody>
+            @forelse($attended as $index => $item)
+                <tr>
+                    <td class="text-center">{{ $index + 1 }}</td>
+                    <td>{{ $item->invitee_name }}</td>
+                    <td>{{ $item->invitee_institution ?? '-' }}</td>
+                    <td class="mono">{{ $item->invitee_phone_wa }}</td>
+                    <td class="mono">{{ $item->invite_code }}</td>
+                    <td>{{ $item->checkin_at?->format('d/m/Y H:i') ?? '-' }}</td>
+                    <td>{{ $item->verifier?->full_name ?? '-' }}</td>
+                </tr>
+            @empty
+                <tr>
+                    <td colspan="7" class="text-center">Belum ada peserta yang melakukan check-in.</td>
+                </tr>
+            @endforelse
+        </tbody>
+    </table>
+
+    <div class="section-heading">B. Peserta Belum Hadir ({{ $absent->count() }})</div>
+    <table class="data-table">
+        <thead>
+            <tr>
+                <th style="width: 28px;" class="text-center">No</th>
+                <th>Nama Peserta</th>
+                <th>Instansi / Unit</th>
+                <th style="width: 90px;">No. WA</th>
+                <th style="width: 78px;">Kode Undangan</th>
+                <th style="width: 85px;">Status WA</th>
+            </tr>
+        </thead>
+        <tbody>
+            @forelse($absent as $index => $item)
+                <tr>
+                    <td class="text-center">{{ $index + 1 }}</td>
+                    <td>{{ $item->invitee_name }}</td>
+                    <td>{{ $item->invitee_institution ?? '-' }}</td>
+                    <td class="mono">{{ $item->invitee_phone_wa }}</td>
+                    <td class="mono">{{ $item->invite_code }}</td>
+                    <td>{{ $item->wa_sent_status->value }}</td>
+                </tr>
+            @empty
+                <tr>
+                    <td colspan="6" class="text-center">Seluruh peserta undangan telah hadir.</td>
+                </tr>
+            @endforelse
+        </tbody>
+    </table>
+
+    <div class="signature-block">
+        <div class="signature-right">
+            <div>Dicetak pada {{ $generatedAt->format('d/m/Y H:i') }} WITA</div>
+            <div style="margin-top: 4px;">Penanggung Jawab Kegiatan,</div>
+            <div style="height: 54px;"></div>
+            <div><strong>( ___________________________ )</strong></div>
+            <div>{{ $satker->name }}</div>
+        </div>
+    </div>
+
+    <div class="footer-note">
+        Dokumen dihasilkan otomatis oleh sistem MAYURA ({{ $satker->code }}).
+    </div>
+</body>
+</html>

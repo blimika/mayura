@@ -1,0 +1,399 @@
+import { Link, usePage } from '@inertiajs/react';
+import {
+    BookOpenCheck,
+    Building2,
+    CalendarClock,
+    CalendarDays,
+    ClipboardList,
+    Contact,
+    FileSpreadsheet,
+    History,
+    LayoutGrid,
+    MessageSquareText,
+    Network,
+    QrCode,
+    Settings,
+    ShieldCheck,
+    Ticket,
+    Users,
+} from 'lucide-react';
+import { useEffect } from 'react';
+import { toast } from 'sonner';
+import { AppContent } from '@/components/app-content';
+import AppLogo from '@/components/app-logo';
+import { AppShell } from '@/components/app-shell';
+import { Breadcrumbs } from '@/components/breadcrumbs';
+import { NavUser } from '@/components/nav-user';
+import { SatkerSwitcher } from '@/components/satker-switcher';
+import { Badge } from '@/components/ui/badge';
+import {
+    Sidebar,
+    SidebarContent,
+    SidebarFooter,
+    SidebarGroup,
+    SidebarGroupLabel,
+    SidebarHeader,
+    SidebarMenu,
+    SidebarMenuButton,
+    SidebarMenuItem,
+    SidebarTrigger,
+} from '@/components/ui/sidebar';
+import { useCurrentUrl } from '@/hooks/use-current-url';
+import { dashboard } from '@/routes';
+import { index as auditLogsIndex } from '@/routes/audit-logs';
+import { index as dutySchedulesIndex } from '@/routes/duty-schedules';
+import { index as eventsIndex } from '@/routes/events';
+import { verify as invitationsVerify } from '@/routes/invitations';
+import { edit as masterSettingsEdit } from '@/routes/master-settings';
+import { index as notificationsIndex } from '@/routes/notifications';
+import { index as reportsIndex } from '@/routes/reports';
+import { index as requestsIndex } from '@/routes/requests';
+import { index as satkersIndex } from '@/routes/satkers';
+import { index as serviceTypesIndex } from '@/routes/service-types';
+import { index as unitsIndex } from '@/routes/units';
+import { index as usersIndex } from '@/routes/users';
+import { index as visitorsIndex } from '@/routes/visitors';
+import { index as visitsIndex } from '@/routes/visits';
+import type { BreadcrumbItem, NavItem } from '@/types';
+
+type AuthenticatedLayoutProps = {
+    breadcrumbs?: BreadcrumbItem[];
+    children: React.ReactNode;
+};
+
+export function AuthenticatedLayout({
+    breadcrumbs = [],
+    children,
+}: AuthenticatedLayoutProps) {
+    const { auth, flash, satkerContext } = usePage().props;
+    const { isCurrentUrl } = useCurrentUrl();
+    const isMultiSatker = satkerContext?.multiSatker ?? false;
+
+    const roles = auth.user?.roles ?? [];
+    const permissions = auth.user?.permissions ?? [];
+
+    const hasRole = (role: string) => roles.includes(role);
+    const hasPermission = (permission: string) =>
+        permissions.includes(permission);
+    const isViewerMode =
+        hasRole('viewer') &&
+        !hasRole('super_admin') &&
+        !hasRole('admin') &&
+        !hasRole('operator');
+
+    useEffect(() => {
+        if (flash?.success) {
+            toast.success(flash.success);
+        }
+        if (flash?.error) {
+            toast.error(flash.error);
+        }
+    }, [flash?.success, flash?.error]);
+
+    const mainNavItems: NavItem[] = [
+        {
+            title: 'Dashboard',
+            href: dashboard(),
+            icon: LayoutGrid,
+        },
+    ];
+
+    const operationalNavItems: NavItem[] = [];
+
+    if (hasPermission('visits.view')) {
+        operationalNavItems.push({
+            title: 'Kunjungan Lobi',
+            href: visitsIndex(),
+            icon: BookOpenCheck,
+        });
+        operationalNavItems.push({
+            title: 'Jadwal Petugas Jaga',
+            href: dutySchedulesIndex(),
+            icon: CalendarClock,
+        });
+    }
+
+    if (hasPermission('visitors.view')) {
+        operationalNavItems.push({
+            title: 'Data Pengunjung',
+            href: visitorsIndex(),
+            icon: Contact,
+        });
+    }
+
+    if (hasPermission('events.view')) {
+        operationalNavItems.push({
+            title: 'Agenda & Undangan',
+            href: eventsIndex(),
+            icon: CalendarDays,
+        });
+    }
+
+    if (hasPermission('invitations.verify')) {
+        operationalNavItems.push({
+            title: 'Verifikasi Undangan',
+            href: invitationsVerify(),
+            icon: QrCode,
+        });
+    }
+
+    if (hasPermission('service_requests.view')) {
+        operationalNavItems.push({
+            title: 'Tiket Layanan',
+            href: requestsIndex(),
+            icon: Ticket,
+        });
+    }
+
+    if (
+        (hasRole('super_admin') || hasRole('admin') || hasRole('viewer')) &&
+        hasPermission('reports.export')
+    ) {
+        operationalNavItems.push({
+            title: 'Laporan & Ekspor',
+            href: reportsIndex(),
+            icon: FileSpreadsheet,
+        });
+    }
+
+    const monitoringNavItems: NavItem[] = [];
+
+    if (
+        (hasRole('super_admin') || hasRole('admin')) &&
+        hasPermission('wa_logs.view')
+    ) {
+        monitoringNavItems.push({
+            title: 'Log Notifikasi WA',
+            href: notificationsIndex(),
+            icon: MessageSquareText,
+        });
+    }
+
+    if (
+        (hasRole('super_admin') || hasRole('admin')) &&
+        hasPermission('audit_logs.view')
+    ) {
+        monitoringNavItems.push({
+            title: 'Audit Log',
+            href: auditLogsIndex(),
+            icon: History,
+        });
+    }
+
+    const masterNavItems: NavItem[] = [];
+
+    if (
+        isMultiSatker &&
+        hasRole('super_admin') &&
+        hasPermission('satkers.view')
+    ) {
+        masterNavItems.push({
+            title: 'Satker',
+            href: satkersIndex(),
+            icon: Building2,
+        });
+    }
+
+    if (hasPermission('units.view')) {
+        masterNavItems.push({
+            title: 'Unit Kerja',
+            href: unitsIndex(),
+            icon: Network,
+        });
+    }
+
+    if (hasPermission('service_types.view')) {
+        masterNavItems.push({
+            title: 'Jenis Layanan & SLA',
+            href: serviceTypesIndex(),
+            icon: ClipboardList,
+        });
+    }
+
+    if (
+        (hasRole('super_admin') || hasRole('admin')) &&
+        hasPermission('users.view')
+    ) {
+        masterNavItems.push({
+            title: 'Pegawai & Akses',
+            href: usersIndex(),
+            icon: Users,
+        });
+    }
+
+    if (hasRole('super_admin') || hasRole('admin')) {
+        masterNavItems.push({
+            title: 'Settings',
+            href: masterSettingsEdit(),
+            icon: Settings,
+        });
+    }
+
+    const primaryRole = roles[0] ?? 'user';
+
+    return (
+        <AppShell variant="sidebar">
+            <Sidebar collapsible="icon" variant="inset">
+                <SidebarHeader className="border-b border-sidebar-border pb-3">
+                    <SidebarMenu>
+                        <SidebarMenuItem>
+                            <SidebarMenuButton
+                                size="lg"
+                                asChild
+                                className="hover:bg-sidebar-accent/70"
+                            >
+                                <Link href={dashboard()} prefetch>
+                                    <AppLogo />
+                                </Link>
+                            </SidebarMenuButton>
+                        </SidebarMenuItem>
+                    </SidebarMenu>
+                </SidebarHeader>
+
+                <SidebarContent className="gap-3 pt-2">
+                    <SidebarGroup className="px-2 py-0">
+                        <SidebarGroupLabel className="text-[11px] font-semibold tracking-wider text-sidebar-foreground/60 uppercase">
+                            Menu Utama
+                        </SidebarGroupLabel>
+                        <SidebarMenu>
+                            {mainNavItems.map((item) => (
+                                <SidebarMenuItem key={item.title}>
+                                    <SidebarMenuButton
+                                        asChild
+                                        isActive={isCurrentUrl(item.href)}
+                                        tooltip={{ children: item.title }}
+                                        className="data-[active=true]:bg-mayura-teal data-[active=true]:font-semibold data-[active=true]:text-white data-[active=true]:shadow-xs"
+                                    >
+                                        <Link href={item.href} prefetch>
+                                            {item.icon && <item.icon />}
+                                            <span>{item.title}</span>
+                                        </Link>
+                                    </SidebarMenuButton>
+                                </SidebarMenuItem>
+                            ))}
+                        </SidebarMenu>
+                    </SidebarGroup>
+
+                    {operationalNavItems.length > 0 && (
+                        <SidebarGroup className="px-2 py-0">
+                            <SidebarGroupLabel className="text-[11px] font-semibold tracking-wider text-sidebar-foreground/60 uppercase">
+                                Operasional Layanan
+                            </SidebarGroupLabel>
+                            <SidebarMenu>
+                                {operationalNavItems.map((item) => (
+                                    <SidebarMenuItem key={item.title}>
+                                        <SidebarMenuButton
+                                            asChild
+                                            isActive={isCurrentUrl(item.href)}
+                                            tooltip={{ children: item.title }}
+                                            className="data-[active=true]:bg-mayura-teal data-[active=true]:font-semibold data-[active=true]:text-white data-[active=true]:shadow-xs"
+                                        >
+                                            <Link href={item.href} prefetch>
+                                                {item.icon && <item.icon />}
+                                                <span>{item.title}</span>
+                                            </Link>
+                                        </SidebarMenuButton>
+                                    </SidebarMenuItem>
+                                ))}
+                            </SidebarMenu>
+                        </SidebarGroup>
+                    )}
+
+                    {masterNavItems.length > 0 && (
+                        <SidebarGroup className="px-2 py-0">
+                            <SidebarGroupLabel className="text-[11px] font-semibold tracking-wider text-sidebar-foreground/60 uppercase">
+                                Master Data
+                            </SidebarGroupLabel>
+                            <SidebarMenu>
+                                {masterNavItems.map((item) => (
+                                    <SidebarMenuItem key={item.title}>
+                                        <SidebarMenuButton
+                                            asChild
+                                            isActive={isCurrentUrl(item.href)}
+                                            tooltip={{ children: item.title }}
+                                            className="data-[active=true]:bg-mayura-teal data-[active=true]:font-semibold data-[active=true]:text-white data-[active=true]:shadow-xs"
+                                        >
+                                            <Link href={item.href} prefetch>
+                                                {item.icon && <item.icon />}
+                                                <span>{item.title}</span>
+                                            </Link>
+                                        </SidebarMenuButton>
+                                    </SidebarMenuItem>
+                                ))}
+                            </SidebarMenu>
+                        </SidebarGroup>
+                    )}
+
+                    {monitoringNavItems.length > 0 && (
+                        <SidebarGroup className="px-2 py-0">
+                            <SidebarGroupLabel className="text-[11px] font-semibold tracking-wider text-sidebar-foreground/60 uppercase">
+                                Monitoring &amp; Sistem
+                            </SidebarGroupLabel>
+                            <SidebarMenu>
+                                {monitoringNavItems.map((item) => (
+                                    <SidebarMenuItem key={item.title}>
+                                        <SidebarMenuButton
+                                            asChild
+                                            isActive={isCurrentUrl(item.href)}
+                                            tooltip={{ children: item.title }}
+                                            className="data-[active=true]:bg-mayura-teal data-[active=true]:font-semibold data-[active=true]:text-white data-[active=true]:shadow-xs"
+                                        >
+                                            <Link href={item.href} prefetch>
+                                                {item.icon && <item.icon />}
+                                                <span>{item.title}</span>
+                                            </Link>
+                                        </SidebarMenuButton>
+                                    </SidebarMenuItem>
+                                ))}
+                            </SidebarMenu>
+                        </SidebarGroup>
+                    )}
+                </SidebarContent>
+
+                <SidebarFooter className="border-t border-sidebar-border pt-3">
+                    <div className="px-2 py-1 group-data-[collapsible=icon]:hidden">
+                        <Badge
+                            variant="secondary"
+                            className="flex w-full items-center justify-center gap-1.5 border border-white/15 bg-white/10 text-[11px] font-semibold text-white"
+                        >
+                            <ShieldCheck className="size-3.5 text-mayura-gold" />
+                            <span className="uppercase">
+                                {isViewerMode
+                                    ? 'Mode Pantau · Viewer'
+                                    : primaryRole}
+                            </span>
+                        </Badge>
+                    </div>
+                    <NavUser />
+                </SidebarFooter>
+            </Sidebar>
+
+            <AppContent
+                variant="sidebar"
+                className="min-w-0 overflow-x-clip bg-background"
+            >
+                <header className="sticky top-0 z-20 flex h-16 shrink-0 items-center justify-between gap-2 border-b bg-card/95 px-4 backdrop-blur-sm transition-[width,height] ease-linear group-has-data-[collapsible=icon]/sidebar-wrapper:h-12 md:px-6">
+                    <div className="flex min-w-0 items-center gap-2">
+                        <SidebarTrigger className="-ml-1" />
+                        <Breadcrumbs breadcrumbs={breadcrumbs} />
+                    </div>
+                    <div className="flex shrink-0 items-center gap-2">
+                        {isViewerMode && (
+                            <Badge
+                                variant="outline"
+                                className="hidden border-mayura-gold/40 bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-800 sm:inline-flex dark:bg-amber-950/50 dark:text-amber-200"
+                                data-test="viewer-mode-badge"
+                            >
+                                Mode Pantau
+                            </Badge>
+                        )}
+                        <SatkerSwitcher />
+                    </div>
+                </header>
+                {children}
+            </AppContent>
+        </AppShell>
+    );
+}
+
+export default AuthenticatedLayout;

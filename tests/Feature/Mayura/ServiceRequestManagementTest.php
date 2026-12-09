@@ -1,0 +1,258 @@
+<?php
+
+namespace Tests\Feature\Mayura;
+
+use App\Enums\RequestStatusEnum;
+use App\Enums\RoleEnum;
+use App\Enums\ServiceCategoryEnum;
+use App\Enums\WaLogStatusEnum;
+use App\Enums\WaTemplateTypeEnum;
+use App\Models\RequestTrackingLog;
+use App\Models\Satker;
+use App\Models\ServiceRequest;
+use App\Models\ServiceType;
+use App\Models\Unit;
+use App\Models\User;
+use App\Models\Visitor;
+use App\Models\WaNotificationLog;
+use Database\Seeders\RolePermissionSeeder;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
+use Inertia\Testing\AssertableInertia as Assert;
+use Tests\TestCase;
+
+class ServiceRequestManagementTest extends TestCase
+{
+    use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->seed(RolePermissionSeeder::class);
+    }
+
+    public function test_sla_badges_and_filters_on_internal_requests_dashboard(): void
+    {
+        $satker = Satker::factory()->create(['code' => '5271', 'slug' => 'mataram']);
+        $admin = User::factory()->withRole(RoleEnum::ADMIN)->create(['satker_id' => $satker->id]);
+        $visitor = Visitor::factory()->create(['satker_id' => $satker->id]);
+        $serviceType = ServiceType::factory()->create(['satker_id' => $satker->id, 'category' => ServiceCategoryEnum::PST]);
+
+        // GREEN (> 1 day left)
+        ServiceRequest::factory()->create([
+            'satker_id' => $satker->id,
+            'visitor_id' => $visitor->id,
+            'service_type_id' => $serviceType->id,
+            'current_status' => RequestStatusEnum::DIAJUKAN,
+            'due_date' => now()->addDays(4)->toDateString(),
+        ]);
+
+        // YELLOW (H-1)
+        ServiceRequest::factory()->create([
+            'satker_id' => $satker->id,
+            'visitor_id' => $visitor->id,
+            'service_type_id' => $serviceType->id,
+            'current_status' => RequestStatusEnum::DIPROSES,
+            'due_date' => now()->addDay()->toDateString(),
+        ]);
+
+        // RED (Overdue while open)
+        ServiceRequest::factory()->create([
+            'satker_id' => $satker->id,
+            'visitor_id' => $visitor->id,
+            'service_type_id' => $serviceType->id,
+            'current_status' => RequestStatusEnum::VERIFIKASI_BERKAS,
+            'due_date' => now()->subDays(2)->toDateString(),
+        ]);
+
+        // DONE (past due_date but already SELESAI => NOT overdue)
+        ServiceRequest::factory()->create([
+            'satker_id' => $satker->id,
+            'visitor_id' => $visitor->id,
+            'service_type_id' => $serviceType->id,
+            'current_status' => RequestStatusEnum::SELESAI,
+            'due_date' => now()->subDays(3)->toDateString(),
+            'completed_at' => now(),
+        ]);
+
+        $this->actingAs($admin)
+            ->get(route('requests.index'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('requests/index')
+                ->where('stats.total', 4)
+                ->where('stats.open', 3)
+                ->where('stats.slaWarning', 1)
+                ->where('stats.slaOverdue', 1),
+            );
+
+        $this->actingAs($admin)
+            ->get(route('requests.index', ['sla' => 'RED']))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->has('requests.data', 1)
+                ->where('requests.data.0.sla.level', 'RED'),
+            );
+
+        $this->actingAs($admin)
+            ->get(route('requests.index', ['sla' => 'YELLOW']))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->has('requests.data', 1)
+                ->where('requests.data.0.sla.level', 'YELLOW'),
+            );
+
+        $this->actingAs($admin)
+            ->get(route('requests.index', ['sla' => 'GREEN']))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->has('requests.data', 1)
+                ->where('requests.data.0.sla.level', 'GREEN'),
+            );
+    }
+
+    public function test_role_permissions_disposition_status_workflow_wa_logs_and_cross_satker_isolation(): void
+    {
+        config()->set('mayura.multi_satker', true);
+        Storage::fake('public');
+
+        $satkerA = Satker::factory()->create(['code' => '5271', 'slug' => 'mataram']);
+        $satkerB = Satker::factory()->create(['code' => '5201', 'slug' => 'lobar']);
+
+        $unitPstA = Unit::factory()->create(['satker_id' => $satkerA->id, 'code' => 'PST', 'is_pst' => true]);
+        $unitIpdsA = Unit::factory()->create(['satker_id' => $satkerA->id, 'code' => 'IPDS', 'is_pst' => false]);
+
+        $adminA = User::factory()->withRole(RoleEnum::ADMIN)->create(['satker_id' => $satkerA->id, 'unit_id' => $unitPstA->id]);
+        $operatorPstA = User::factory()->withRole(RoleEnum::OPERATOR)->create(['satker_id' => $satkerA->id, 'unit_id' => $unitPstA->id]);
+        $operatorIpdsA = User::factory()->withRole(RoleEnum::OPERATOR)->create(['satker_id' => $satkerA->id, 'unit_id' => $unitIpdsA->id]);
+        $viewerA = User::factory()->withRole(RoleEnum::VIEWER)->create(['satker_id' => $satkerA->id]);
+        $adminB = User::factory()->withRole(RoleEnum::ADMIN)->create(['satker_id' => $satkerB->id]);
+
+        $visitorA = Visitor::factory()->create(['satker_id' => $satkerA->id, 'phone_wa' => '081900008899']);
+        $serviceTypeA = ServiceType::factory()->create(['satker_id' => $satkerA->id, 'category' => ServiceCategoryEnum::PST]);
+
+        $ticket = ServiceRequest::factory()->create([
+            'satker_id' => $satkerA->id,
+            'visitor_id' => $visitorA->id,
+            'service_type_id' => $serviceTypeA->id,
+            'current_status' => RequestStatusEnum::DIAJUKAN,
+        ]);
+
+        // Cross-satker admin cannot view or modify Satker A ticket
+        $this->actingAs($adminB)->get(route('requests.show', $ticket))->assertNotFound();
+
+        // Viewer is read-only
+        $this->actingAs($viewerA)->get(route('requests.show', $ticket))->assertOk();
+        $this->actingAs($viewerA)
+            ->patch(route('requests.assign', $ticket), ['assigned_unit_id' => $unitIpdsA->id])
+            ->assertForbidden();
+        $this->actingAs($viewerA)
+            ->post(route('requests.update-status', $ticket), ['status' => 'VERIFIKASI_BERKAS'])
+            ->assertForbidden();
+
+        // Operator cannot assign/dispatch tickets
+        $this->actingAs($operatorPstA)
+            ->patch(route('requests.assign', $ticket), ['assigned_unit_id' => $unitIpdsA->id])
+            ->assertForbidden();
+
+        // Operator can verify unassigned incoming ticket: DIAJUKAN -> VERIFIKASI_BERKAS
+        $this->actingAs($operatorPstA)
+            ->post(route('requests.update-status', $ticket), [
+                'status' => RequestStatusEnum::VERIFIKASI_BERKAS->value,
+                'public_note' => 'Berkas awal sedang diperiksa petugas PST.',
+                'internal_note' => 'Dokumen lengkap, siap didisposisi ke IPDS.',
+            ])
+            ->assertRedirect();
+
+        $ticket->refresh();
+        $this->assertSame(RequestStatusEnum::VERIFIKASI_BERKAS, $ticket->current_status);
+
+        // Admin disposes ticket to Unit IPDS + PIC Operator IPDS
+        $this->actingAs($adminA)
+            ->patch(route('requests.assign', $ticket), [
+                'assigned_unit_id' => $unitIpdsA->id,
+                'assigned_to' => $operatorIpdsA->id,
+                'internal_note' => 'Mohon diolah oleh tim IPDS.',
+            ])
+            ->assertRedirect();
+
+        $ticket->refresh();
+        $this->assertSame($unitIpdsA->id, $ticket->assigned_unit_id);
+        $this->assertSame($operatorIpdsA->id, $ticket->assigned_to);
+
+        // Operator PST (not assigned unit/PIC anymore) is now forbidden from updating
+        $this->actingAs($operatorPstA)
+            ->post(route('requests.update-status', $ticket), [
+                'status' => RequestStatusEnum::DIPROSES->value,
+            ])
+            ->assertForbidden();
+
+        // Assigned PIC (Operator IPDS) must supply public_note when requesting revision
+        $this->actingAs($operatorIpdsA)
+            ->post(route('requests.update-status', $ticket), [
+                'status' => RequestStatusEnum::PERLU_REVISI->value,
+                'public_note' => '',
+            ])
+            ->assertSessionHasErrors('public_note');
+
+        // Assigned PIC advances: VERIFIKASI_BERKAS -> DIPROSES -> MENUNGGU_PERSETUJUAN -> SELESAI (with result file)
+        $this->actingAs($operatorIpdsA)
+            ->post(route('requests.update-status', $ticket), [
+                'status' => RequestStatusEnum::DIPROSES->value,
+                'public_note' => 'Permintaan data sedang diolah oleh tim teknis.',
+                'internal_note' => 'Query mikrodata Susenas sedang dijalankan.',
+            ])
+            ->assertRedirect();
+
+        $this->actingAs($operatorIpdsA)
+            ->post(route('requests.update-status', $ticket), [
+                'status' => RequestStatusEnum::MENUNGGU_PERSETUJUAN->value,
+                'public_note' => 'Hasil olahan menunggu verifikasi pimpinan.',
+                'internal_note' => 'Draft tabel sudah siap diperiksa Kasi.',
+            ])
+            ->assertRedirect();
+
+        $resultFile = UploadedFile::fake()->create('data-hasil-susenas.xlsx', 320, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+
+        $this->actingAs($adminA)
+            ->post(route('requests.update-status', $ticket), [
+                'status' => RequestStatusEnum::SELESAI->value,
+                'public_note' => 'Dokumen hasil layanan telah selesai dan siap diunduh.',
+                'internal_note' => 'Disetujui & diarsipkan.',
+                'result_file' => $resultFile,
+            ])
+            ->assertRedirect();
+
+        $ticket->refresh();
+        $this->assertSame(RequestStatusEnum::SELESAI, $ticket->current_status);
+        $this->assertNotNull($ticket->completed_at);
+        $this->assertNotNull($ticket->result_file_url);
+        Storage::disk('public')->assertExists(str_replace('/storage/', '', (string) $ticket->result_file_url));
+
+        // Terminal status cannot transition again
+        $this->actingAs($adminA)
+            ->post(route('requests.update-status', $ticket), [
+                'status' => RequestStatusEnum::DIPROSES->value,
+                'public_note' => 'Invalid rollback',
+            ])
+            ->assertSessionHasErrors('status');
+
+        // Verify internal logs preserve separation and WA UPDATE_STATUS logs were queued per status update (4 status changes)
+        $latestLog = RequestTrackingLog::query()->where('request_id', $ticket->id)->latest('id')->firstOrFail();
+        $this->assertSame('Dokumen hasil layanan telah selesai dan siap diunduh.', $latestLog->public_note);
+        $this->assertSame('Disetujui & diarsipkan.', $latestLog->internal_note);
+
+        $waUpdates = WaNotificationLog::withoutGlobalScopes()
+            ->where('template_type', WaTemplateTypeEnum::UPDATE_STATUS)
+            ->where('status', WaLogStatusEnum::SENT)
+            ->get();
+        $this->assertCount(4, $waUpdates);
+
+        // Internal download endpoint works for authorized satker staff
+        $this->actingAs($viewerA)
+            ->get(route('requests.file', ['serviceRequest' => $ticket->id, 'type' => 'result']))
+            ->assertOk()
+            ->assertDownload("result-{$ticket->ticket_number}.xlsx");
+    }
+}
