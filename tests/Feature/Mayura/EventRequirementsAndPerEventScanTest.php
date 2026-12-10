@@ -9,6 +9,7 @@ use App\Enums\RoleEnum;
 use App\Models\AuditLog;
 use App\Models\Event;
 use App\Models\EventRequirement;
+use App\Models\EventRequirementFile;
 use App\Models\Invitation;
 use App\Models\Satker;
 use App\Models\User;
@@ -252,5 +253,163 @@ class EventRequirementsAndPerEventScanTest extends TestCase
             ->postJson(route('events.verify', $eventB), ['code' => $invB->invite_code])
             ->assertStatus(422)
             ->assertJsonPath('outcome', 'EVENT_INACTIVE');
+    }
+
+    public function test_photo_documentation_requirement_supports_link_pdf_and_multiple_image_files(): void
+    {
+        Storage::fake('local');
+
+        $satker = Satker::factory()->create(['code' => '5271', 'slug' => 'mataram', 'name' => 'BPS Kota Mataram']);
+        $operator = User::factory()->withRole(RoleEnum::OPERATOR)->create(['satker_id' => $satker->id]);
+        $viewer = User::factory()->withRole(RoleEnum::VIEWER)->create(['satker_id' => $satker->id]);
+
+        $event = Event::factory()->create([
+            'satker_id' => $satker->id,
+            'event_code' => 'EVT-5271-2026-020',
+            'title' => 'Workshop Publikasi Statistik',
+            'event_date' => now()->toDateString(),
+            'status' => EventStatusEnum::COMPLETED,
+            'created_by' => $operator->id,
+        ]);
+
+        // 1. Add Dokumentasi Foto requirement
+        $this->actingAs($operator)
+            ->post(route('events.requirements.store', $event), [
+                'title' => 'Dokumentasi Foto / Laporan',
+                'category' => 'DOKUMENTASI',
+                'stage' => EventRequirementStageEnum::POST_EVENT->value,
+                'is_required' => false,
+            ])
+            ->assertRedirect();
+
+        $docReq = EventRequirement::withoutGlobalScopes()
+            ->where('event_id', $event->id)
+            ->where('category', 'DOKUMENTASI')
+            ->firstOrFail();
+
+        $this->assertTrue($docReq->isDocumentation());
+        $this->assertFalse($docReq->isUploaded());
+
+        // 2. Save external link only -> marks requirement uploaded
+        $this->actingAs($operator)
+            ->post(route('events.requirements.upload', [$event, $docReq]), [
+                'external_url' => 'https://drive.google.com/drive/folders/album-workshop-2026',
+                'notes' => 'Album Google Drive utama',
+            ])
+            ->assertRedirect();
+
+        $docReq->refresh();
+        $this->assertTrue($docReq->isUploaded());
+        $this->assertSame('https://drive.google.com/drive/folders/album-workshop-2026', $docReq->external_url);
+
+        // 3. Upload multiple files at once (JPG, PNG, WEBP, and PDF) alongside the link
+        $photo1 = UploadedFile::fake()->image('pembukaan.jpg', 300, 200);
+        $photo2 = UploadedFile::fake()->image('sesi-diskusi.png', 300, 200);
+        $photo3 = UploadedFile::fake()->createWithContent('foto-bersama.webp', "RIFF\x1a\x00\x00\x00WEBPVP8 ");
+        $pdfDoc = UploadedFile::fake()->create('kompilasi-dokumentasi.pdf', 120, 'application/pdf');
+
+        $this->actingAs($operator)
+            ->post(route('events.requirements.upload', [$event, $docReq]), [
+                'external_url' => 'https://drive.google.com/drive/folders/album-workshop-2026',
+                'files' => [$photo1, $photo2, $photo3, $pdfDoc],
+            ])
+            ->assertRedirect();
+
+        $docReq->refresh()->load('files');
+        $this->assertCount(4, $docReq->files);
+        foreach ($docReq->files as $storedFile) {
+            Storage::disk('local')->assertExists($storedFile->file_path);
+        }
+
+        // 4. Appending another photo keeps previous 4 files (now 5 total)
+        $photo4 = UploadedFile::fake()->image('penutupan.jpg', 300, 200);
+        $this->actingAs($operator)
+            ->post(route('events.requirements.upload', [$event, $docReq]), [
+                'external_url' => 'https://drive.google.com/drive/folders/album-workshop-2026',
+                'files' => [$photo4],
+            ])
+            ->assertRedirect();
+
+        $docReq->refresh()->load('files');
+        $this->assertCount(5, $docReq->files);
+
+        // 5. Disallowed file extension (e.g. .docx) on Dokumentasi Foto is rejected
+        $invalidDoc = UploadedFile::fake()->create('invalid.docx', 50, 'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
+        $this->actingAs($operator)
+            ->post(route('events.requirements.upload', [$event, $docReq]), [
+                'files' => [$invalidDoc],
+            ])
+            ->assertSessionHasErrors('files.0');
+
+        // 6. Viewer can view props, inline-preview image, and download PDF, but cannot delete files
+        /** @var EventRequirementFile $firstImage */
+        $firstImage = $docReq->files->firstOrFail();
+        $this->actingAs($viewer)
+            ->get(route('events.show', $event))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('events/show')
+                ->where('event.requirements.0.is_documentation', true)
+                ->where('event.requirements.0.external_url', 'https://drive.google.com/drive/folders/album-workshop-2026')
+                ->has('event.requirements.0.files', 5),
+            );
+
+        $this->actingAs($viewer)
+            ->get(route('events.requirements.files.download', [$event, $docReq, $firstImage, 'inline' => 1]))
+            ->assertOk();
+
+        $this->actingAs($viewer)
+            ->delete(route('events.requirements.files.destroy', [$event, $docReq, $firstImage]))
+            ->assertForbidden();
+
+        // 7. Operator can remove a single individual photo while preserving remaining 4 files and link
+        $removedPath = $firstImage->file_path;
+        $this->actingAs($operator)
+            ->delete(route('events.requirements.files.destroy', [$event, $docReq, $firstImage]))
+            ->assertRedirect();
+
+        Storage::disk('local')->assertMissing($removedPath);
+        $docReq->refresh()->load('files');
+        $this->assertCount(4, $docReq->files);
+        $this->assertTrue($docReq->isUploaded());
+        $this->assertSame('https://drive.google.com/drive/folders/album-workshop-2026', $docReq->external_url);
+
+        // 8. Complete Event modal also accepts multi_files and links for POST_EVENT documentation
+        $activeEvent = Event::factory()->create([
+            'satker_id' => $satker->id,
+            'event_code' => 'EVT-5271-2026-021',
+            'title' => 'Rakor Evaluasi Triwulan',
+            'event_date' => now()->toDateString(),
+            'status' => EventStatusEnum::ACTIVE,
+            'created_by' => $operator->id,
+        ]);
+
+        $postDocReq = EventRequirement::query()->create([
+            'satker_id' => $satker->id,
+            'event_id' => $activeEvent->id,
+            'title' => 'Dokumentasi Foto / Laporan',
+            'category' => 'DOKUMENTASI',
+            'stage' => EventRequirementStageEnum::POST_EVENT,
+            'is_required' => false,
+            'sort_order' => 0,
+        ]);
+
+        $this->actingAs($operator)
+            ->post(route('events.complete', $activeEvent), [
+                'links' => [
+                    $postDocReq->id => 'https://drive.google.com/drive/folders/rakor-tw',
+                ],
+                'multi_files' => [
+                    $postDocReq->id => [
+                        UploadedFile::fake()->image('rakor-1.jpg', 200, 200),
+                        UploadedFile::fake()->image('rakor-2.png', 200, 200),
+                    ],
+                ],
+            ])
+            ->assertRedirect();
+
+        $postDocReq->refresh()->load('files');
+        $this->assertSame('https://drive.google.com/drive/folders/rakor-tw', $postDocReq->external_url);
+        $this->assertCount(2, $postDocReq->files);
     }
 }

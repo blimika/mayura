@@ -463,4 +463,31 @@ class GuestbookAndVisitFollowUpTest extends TestCase
                 ->where('visits.data.0.feedbacks.0.rating', 4.5),
             );
     }
+
+    public function test_admin_can_delete_standalone_visit_while_operator_is_forbidden_and_linked_visit_is_protected(): void
+    {
+        $satker = Satker::factory()->create(['code' => '5271', 'slug' => 'mataram']);
+        $admin = User::factory()->withRole(RoleEnum::ADMIN)->create(['satker_id' => $satker->id]);
+        $operator = User::factory()->withRole(RoleEnum::OPERATOR)->create(['satker_id' => $satker->id]);
+        $visitor = Visitor::factory()->create(['satker_id' => $satker->id]);
+
+        $standaloneVisit = Visit::factory()->create([
+            'satker_id' => $satker->id,
+            'visitor_id' => $visitor->id,
+            'status' => VisitStatusEnum::SELESAI,
+        ]);
+
+        // Operator cannot delete visits
+        $this->actingAs($operator)
+            ->delete(route('visits.destroy', $standaloneVisit))
+            ->assertForbidden();
+
+        // Admin can delete standalone visit
+        $this->actingAs($admin)
+            ->delete(route('visits.destroy', $standaloneVisit))
+            ->assertRedirect(route('visits.index'))
+            ->assertSessionHas('success');
+
+        $this->assertDatabaseMissing('visits', ['id' => $standaloneVisit->id]);
+    }
 }

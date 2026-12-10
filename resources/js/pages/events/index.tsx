@@ -49,6 +49,7 @@ import {
     update,
 } from '@/routes/events';
 import type {
+    EventInvitationMode,
     EventItem,
     EventRequirementStage,
     EventStatus,
@@ -86,8 +87,18 @@ type RequirementDraft = {
     stage: EventRequirementStage;
     is_required: boolean;
     notes: string;
+    external_url: string;
     file: File | null;
+    files: File[];
     existing_filename: string | null;
+    existing_files_count: number;
+};
+
+type InstitutionQuotaDraft = {
+    key: string;
+    id: number | null;
+    institution_name: string;
+    quota: string;
 };
 
 type EventFormState = {
@@ -99,6 +110,10 @@ type EventFormState = {
     end_time: string;
     location: string;
     unit_id: string;
+    max_participants: string;
+    invitation_mode: EventInvitationMode;
+    lock_institutions: boolean;
+    institution_quotas: InstitutionQuotaDraft[];
     status: EventStatus;
     requirements: RequirementDraft[];
 };
@@ -165,8 +180,11 @@ const buildDefaultRequirements = (): RequirementDraft[] =>
         stage: preset.stage,
         is_required: preset.is_required,
         notes: '',
+        external_url: '',
         file: null,
+        files: [],
         existing_filename: null,
+        existing_files_count: 0,
     }));
 
 const eventStatusVariant = (
@@ -240,6 +258,10 @@ export default function EventsIndex({
         end_time: '12:00',
         location: '',
         unit_id: 'none',
+        max_participants: '',
+        invitation_mode: 'DIRECT',
+        lock_institutions: true,
+        institution_quotas: [],
         status: 'ACTIVE',
         requirements: buildDefaultRequirements(),
     });
@@ -296,8 +318,11 @@ export default function EventsIndex({
             stage: req.stage,
             is_required: req.is_required,
             notes: req.notes ?? '',
+            external_url: req.external_url ?? '',
             file: null,
+            files: [],
             existing_filename: req.original_filename,
+            existing_files_count: req.files?.length ?? 0,
         }));
 
         setFormData({
@@ -309,6 +334,19 @@ export default function EventsIndex({
             end_time: item.end_time ?? '',
             location: item.location,
             unit_id: item.unit_id ? String(item.unit_id) : 'none',
+            max_participants:
+                item.max_participants !== null &&
+                item.max_participants !== undefined
+                    ? String(item.max_participants)
+                    : '',
+            invitation_mode: item.invitation_mode ?? 'DIRECT',
+            lock_institutions: item.lock_institutions ?? true,
+            institution_quotas: (item.institution_quotas ?? []).map((q) => ({
+                key: `iq-${q.id}`,
+                id: q.id,
+                institution_name: q.institution_name,
+                quota: String(q.quota),
+            })),
             status: item.status,
             requirements: mappedRequirements,
         });
@@ -339,8 +377,11 @@ export default function EventsIndex({
                         stage: preset.stage,
                         is_required: preset.is_required,
                         notes: '',
+                        external_url: '',
                         file: null,
+                        files: [],
                         existing_filename: null,
+                        existing_files_count: 0,
                     },
                 ],
             };
@@ -360,8 +401,11 @@ export default function EventsIndex({
                     stage: 'PRE_EVENT',
                     is_required: true,
                     notes: '',
+                    external_url: '',
                     file: null,
+                    files: [],
                     existing_filename: null,
+                    existing_files_count: 0,
                 },
             ],
         }));
@@ -410,7 +454,27 @@ export default function EventsIndex({
         if (formData.unit_id !== 'none') {
             fd.append('unit_id', formData.unit_id);
         }
+        if (formData.max_participants.trim() !== '') {
+            fd.append('max_participants', formData.max_participants.trim());
+        }
+        fd.append('invitation_mode', formData.invitation_mode);
+        fd.append('lock_institutions', formData.lock_institutions ? '1' : '0');
         fd.append('status', formData.status);
+
+        formData.institution_quotas.forEach((q, idx) => {
+            if (q.institution_name.trim() === '') return;
+            if (q.id !== null) {
+                fd.append(`institution_quotas[${idx}][id]`, String(q.id));
+            }
+            fd.append(
+                `institution_quotas[${idx}][institution_name]`,
+                q.institution_name.trim(),
+            );
+            fd.append(
+                `institution_quotas[${idx}][quota]`,
+                String(Math.max(1, Number(q.quota) || 1)),
+            );
+        });
 
         formData.requirements.forEach((req, idx) => {
             if (req.id !== null) {
@@ -427,8 +491,19 @@ export default function EventsIndex({
 
             const allowFileNow =
                 req.stage !== 'POST_EVENT' || formData.status === 'COMPLETED';
-            if (allowFileNow && req.file) {
-                fd.append(`requirements[${idx}][file]`, req.file);
+            if (allowFileNow) {
+                if (req.external_url.trim() !== '') {
+                    fd.append(
+                        `requirements[${idx}][external_url]`,
+                        req.external_url.trim(),
+                    );
+                }
+                if (req.file) {
+                    fd.append(`requirements[${idx}][file]`, req.file);
+                }
+                req.files.forEach((file) => {
+                    fd.append(`requirements[${idx}][files][]`, file);
+                });
             }
         });
 
@@ -1075,6 +1150,252 @@ export default function EventsIndex({
                                     <InputError message={formErrors.status} />
                                 </div>
                             </div>
+
+                            {/* Pengaturan Kuota Peserta & Tipe Undangan */}
+                            <div className="space-y-3 rounded-xl border bg-muted/25 p-3.5">
+                                <p className="text-xs font-semibold tracking-wide text-mayura-navy uppercase dark:text-teal-300">
+                                    Kuota Peserta &amp; Tipe Undangan
+                                </p>
+                                <div className="grid gap-4 sm:grid-cols-2">
+                                    <div className="grid gap-1.5">
+                                        <Label htmlFor="ev-max-participants">
+                                            Jumlah Maksimal Peserta Undangan
+                                        </Label>
+                                        <Input
+                                            id="ev-max-participants"
+                                            type="number"
+                                            min={1}
+                                            value={formData.max_participants}
+                                            onChange={(e) =>
+                                                setFormData((prev) => ({
+                                                    ...prev,
+                                                    max_participants:
+                                                        e.target.value,
+                                                }))
+                                            }
+                                            placeholder="Kosongkan jika tidak dibatasi"
+                                            data-test="input-event-max-participants"
+                                        />
+                                        <InputError
+                                            message={
+                                                formErrors.max_participants
+                                            }
+                                        />
+                                    </div>
+
+                                    <div className="grid gap-1.5">
+                                        <Label htmlFor="ev-invitation-mode">
+                                            Tipe Undangan
+                                        </Label>
+                                        <Select
+                                            value={formData.invitation_mode}
+                                            onValueChange={(value) =>
+                                                setFormData((prev) => ({
+                                                    ...prev,
+                                                    invitation_mode:
+                                                        value as EventInvitationMode,
+                                                }))
+                                            }
+                                        >
+                                            <SelectTrigger
+                                                id="ev-invitation-mode"
+                                                data-test="select-invitation-mode"
+                                            >
+                                                <SelectValue />
+                                            </SelectTrigger>
+                                            <SelectContent>
+                                                <SelectItem value="DIRECT">
+                                                    Tanpa Perlu Konfirmasi
+                                                </SelectItem>
+                                                <SelectItem value="CONFIRMATION">
+                                                    Butuh Konfirmasi Kehadiran
+                                                </SelectItem>
+                                            </SelectContent>
+                                        </Select>
+                                        <InputError
+                                            message={formErrors.invitation_mode}
+                                        />
+                                    </div>
+                                </div>
+
+                                {formData.invitation_mode ===
+                                    'CONFIRMATION' && (
+                                    <div className="space-y-3 border-t pt-3">
+                                        <label className="flex items-center gap-2 text-xs">
+                                            <Checkbox
+                                                checked={
+                                                    formData.lock_institutions
+                                                }
+                                                onCheckedChange={(checked) =>
+                                                    setFormData((prev) => ({
+                                                        ...prev,
+                                                        lock_institutions:
+                                                            checked === true,
+                                                    }))
+                                                }
+                                            />
+                                            <span>
+                                                <strong>
+                                                    Kunci Daftar Instansi
+                                                </strong>{' '}
+                                                — peserta hanya dapat memilih
+                                                instansi di bawah sesuai
+                                                kuotanya (bisa dibuka nanti di
+                                                halaman detail event).
+                                            </span>
+                                        </label>
+
+                                        <div className="space-y-2">
+                                            <div className="flex items-center justify-between">
+                                                <span className="text-xs font-medium">
+                                                    Kuota Undangan per Instansi
+                                                </span>
+                                                <Button
+                                                    type="button"
+                                                    size="sm"
+                                                    variant="outline"
+                                                    className="h-7 px-2 text-xs"
+                                                    onClick={() =>
+                                                        setFormData((prev) => ({
+                                                            ...prev,
+                                                            institution_quotas:
+                                                                [
+                                                                    ...prev.institution_quotas,
+                                                                    {
+                                                                        key: makeDraftKey(),
+                                                                        id: null,
+                                                                        institution_name:
+                                                                            '',
+                                                                        quota: '2',
+                                                                    },
+                                                                ],
+                                                        }))
+                                                    }
+                                                >
+                                                    <Plus className="mr-1 size-3" />
+                                                    Tambah Instansi
+                                                </Button>
+                                            </div>
+
+                                            {formData.institution_quotas
+                                                .length === 0 ? (
+                                                <p className="text-xs text-muted-foreground">
+                                                    Tambahkan daftar instansi
+                                                    dan jumlah kuota masing-masing
+                                                    (bisa juga ditambahkan nanti
+                                                    di halaman detail event).
+                                                </p>
+                                            ) : (
+                                                <div className="space-y-1.5">
+                                                    {formData.institution_quotas.map(
+                                                        (q) => (
+                                                            <div
+                                                                key={q.key}
+                                                                className="flex items-center gap-2"
+                                                            >
+                                                                <Input
+                                                                    value={
+                                                                        q.institution_name
+                                                                    }
+                                                                    onChange={(
+                                                                        e,
+                                                                    ) =>
+                                                                        setFormData(
+                                                                            (
+                                                                                prev,
+                                                                            ) => ({
+                                                                                ...prev,
+                                                                                institution_quotas:
+                                                                                    prev.institution_quotas.map(
+                                                                                        (
+                                                                                            item,
+                                                                                        ) =>
+                                                                                            item.key ===
+                                                                                            q.key
+                                                                                                ? {
+                                                                                                      ...item,
+                                                                                                      institution_name:
+                                                                                                          e
+                                                                                                              .target
+                                                                                                              .value,
+                                                                                                  }
+                                                                                                : item,
+                                                                                    ),
+                                                                            }),
+                                                                        )
+                                                                    }
+                                                                    placeholder="Nama Instansi / OPD"
+                                                                    className="h-8 flex-1 text-xs"
+                                                                />
+                                                                <Input
+                                                                    type="number"
+                                                                    min={1}
+                                                                    value={
+                                                                        q.quota
+                                                                    }
+                                                                    onChange={(
+                                                                        e,
+                                                                    ) =>
+                                                                        setFormData(
+                                                                            (
+                                                                                prev,
+                                                                            ) => ({
+                                                                                ...prev,
+                                                                                institution_quotas:
+                                                                                    prev.institution_quotas.map(
+                                                                                        (
+                                                                                            item,
+                                                                                        ) =>
+                                                                                            item.key ===
+                                                                                            q.key
+                                                                                                ? {
+                                                                                                      ...item,
+                                                                                                      quota: e
+                                                                                                          .target
+                                                                                                          .value,
+                                                                                                  }
+                                                                                                : item,
+                                                                                    ),
+                                                                            }),
+                                                                        )
+                                                                    }
+                                                                    className="h-8 w-20 font-mono text-xs"
+                                                                    title="Kuota peserta"
+                                                                />
+                                                                <Button
+                                                                    type="button"
+                                                                    size="icon"
+                                                                    variant="ghost"
+                                                                    className="size-8 text-destructive"
+                                                                    onClick={() =>
+                                                                        setFormData(
+                                                                            (
+                                                                                prev,
+                                                                            ) => ({
+                                                                                ...prev,
+                                                                                institution_quotas:
+                                                                                    prev.institution_quotas.filter(
+                                                                                        (
+                                                                                            item,
+                                                                                        ) =>
+                                                                                            item.key !==
+                                                                                            q.key,
+                                                                                    ),
+                                                                            }),
+                                                                        )
+                                                                    }
+                                                                >
+                                                                    <Trash2 className="size-3.5" />
+                                                                </Button>
+                                                            </div>
+                                                        ),
+                                                    )}
+                                                </div>
+                                            )}
+                                        </div>
+                                    </div>
+                                )}
+                            </div>
                         </div>
 
                         {/* Bagian 2: Kelengkapan & Dokumen Event (Dinamis) */}
@@ -1158,6 +1479,14 @@ export default function EventsIndex({
                                         const isPostEventLocked =
                                             req.stage === 'POST_EVENT' &&
                                             formData.status !== 'COMPLETED';
+                                        const isDocRow =
+                                            req.category === 'DOKUMENTASI' ||
+                                            req.title
+                                                .toLowerCase()
+                                                .includes('dokumentasi') ||
+                                            req.title
+                                                .toLowerCase()
+                                                .includes('foto');
 
                                         return (
                                             <div
@@ -1254,6 +1583,59 @@ export default function EventsIndex({
                                                             Diunggah saat event
                                                             dinyatakan Selesai
                                                         </span>
+                                                    ) : isDocRow ? (
+                                                        <div className="flex flex-1 flex-col gap-1.5 sm:max-w-sm">
+                                                            <Input
+                                                                type="url"
+                                                                value={
+                                                                    req.external_url
+                                                                }
+                                                                onChange={(e) =>
+                                                                    updateRequirementField(
+                                                                        req.key,
+                                                                        'external_url',
+                                                                        e.target
+                                                                            .value,
+                                                                    )
+                                                                }
+                                                                placeholder="Link dokumentasi (opsional)"
+                                                                className="h-8 text-xs"
+                                                            />
+                                                            <div className="flex items-center gap-2">
+                                                                <Input
+                                                                    type="file"
+                                                                    multiple
+                                                                    accept=".pdf,.jpg,.jpeg,.png,.webp"
+                                                                    className="h-8 text-xs"
+                                                                    onChange={(
+                                                                        e,
+                                                                    ) =>
+                                                                        updateRequirementField(
+                                                                            req.key,
+                                                                            'files',
+                                                                            Array.from(
+                                                                                e
+                                                                                    .target
+                                                                                    .files ??
+                                                                                    [],
+                                                                            ),
+                                                                        )
+                                                                    }
+                                                                />
+                                                            </div>
+                                                            {(req.files.length >
+                                                                0 ||
+                                                                req.existing_files_count >
+                                                                    0) && (
+                                                                <span className="text-[11px] text-emerald-700 dark:text-emerald-400">
+                                                                    {req.files
+                                                                        .length >
+                                                                    0
+                                                                        ? `${req.files.length} file baru dipilih`
+                                                                        : `${req.existing_files_count} file terunggah`}
+                                                                </span>
+                                                            )}
+                                                        </div>
                                                     ) : (
                                                         <div className="flex flex-1 items-center justify-end gap-2">
                                                             {req.existing_filename &&

@@ -268,7 +268,11 @@ class FeedbackAndAnalyticsDashboardTest extends TestCase
                 ->where('slaPerformance.0.on_time', 1)
                 ->where('slaPerformance.0.late', 1)
                 ->where('slaPerformance.0.on_time_rate', 50)
-                ->where('slaPerformance.0.in_progress', 1),
+                ->where('slaPerformance.0.in_progress', 1)
+                ->has('recentVisits', 2)
+                ->has('upcomingEvents', 1)
+                ->where('upcomingEvents.0.attended_count', 1)
+                ->missing('institutionBreakdown'),
             );
 
         // Super admin global mode sees combined total across Satker A + Satker B

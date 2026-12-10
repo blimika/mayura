@@ -25,6 +25,32 @@ final class PhoneNormalizer
     }
 
     /**
+     * Format Indonesian WhatsApp/phone numbers to international 62... digits (without "+") for WA Gateway APIs.
+     */
+    public static function toInternational(string $phone): string
+    {
+        $digits = preg_replace('/\D/', '', trim($phone)) ?? '';
+
+        if ($digits === '') {
+            return '';
+        }
+
+        if (str_starts_with($digits, '00')) {
+            $digits = substr($digits, 2);
+        }
+
+        if (str_starts_with($digits, '0')) {
+            return '62'.substr($digits, 1);
+        }
+
+        if (str_starts_with($digits, '8')) {
+            return '62'.$digits;
+        }
+
+        return $digits;
+    }
+
+    /**
      * Extract the last 4 digits of a phone number for tracking PIN.
      */
     public static function lastFourDigits(string $phone): string

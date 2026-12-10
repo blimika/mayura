@@ -2,24 +2,34 @@ import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
 import {
     AlertTriangle,
     ArrowLeft,
+    Building2,
     CalendarDays,
     Camera,
     CheckCircle2,
+    Copy,
     Download,
+    ExternalLink,
     FileCheck2,
     FileDown,
     FileSpreadsheet,
     FileText,
     FolderPlus,
+    Image as ImageIcon,
+    Link2,
     Lock,
+    Mail,
     MapPin,
+    PenTool,
     Plus,
     QrCode,
     ScanBarcode,
     Search,
     Send,
+    SlidersHorizontal,
     Trash2,
+    Unlock,
     Upload,
+    X,
     XCircle,
 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -27,6 +37,10 @@ import { ConfirmDeleteDialog } from '@/components/confirm-delete-dialog';
 import InputError from '@/components/input-error';
 import { PaginationBar } from '@/components/pagination-bar';
 import { QrScannerModal } from '@/components/QrScannerModal';
+import {
+    SignaturePadModal,
+    type SignatureTargetInvitation,
+} from '@/components/SignaturePadModal';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -63,17 +77,24 @@ import {
     show,
     verify as verifyEventInvitation,
 } from '@/routes/events';
+import { toggle as toggleInstitutionLock } from '@/routes/events/institution-lock';
+import {
+    destroy as destroyInstitutionQuota,
+    store as storeInstitutionQuota,
+} from '@/routes/events/institution-quotas';
 import {
     importMethod as importInvitations,
     queueWaAll,
     store as storeInvitation,
 } from '@/routes/events/invitations';
+import { update as updatePdfColumns } from '@/routes/events/pdf-columns';
 import {
     deleteFile as deleteRequirementFile,
     destroy as destroyRequirement,
     store as storeRequirement,
     upload as uploadRequirement,
 } from '@/routes/events/requirements';
+import { destroy as destroyRequirementFileItem } from '@/routes/events/requirements/files';
 import {
     destroy as destroyInvitation,
     importTemplate,
@@ -82,6 +103,7 @@ import {
 } from '@/routes/invitations';
 import type {
     EventItem,
+    EventRequirementFileItem,
     EventRequirementItem,
     EventRequirementStage,
     InvitationItem,
@@ -90,6 +112,11 @@ import type {
     VerificationResult,
 } from '@/types';
 
+type PdfColumnOption = {
+    key: string;
+    label: string;
+};
+
 type Props = {
     event: EventItem;
     invitations: PaginatedData<InvitationItem>;
@@ -97,8 +124,12 @@ type Props = {
         total: number;
         hadir: number;
         belumHadir: number;
+        signed?: number;
         waPending: number;
+        maxParticipants?: number | null;
+        isQuotaFull?: boolean;
     };
+    pdfColumnOptions?: PdfColumnOption[];
     requirementStages?: SelectOption[];
     verificationResult?: VerificationResult | null;
     filters: {
@@ -136,6 +167,7 @@ export default function EventShow({
     event,
     invitations,
     summary,
+    pdfColumnOptions = [],
     requirementStages = DEFAULT_STAGE_OPTIONS,
     verificationResult,
     filters,
@@ -163,6 +195,21 @@ export default function EventShow({
     const [deletingItem, setDeletingItem] = useState<InvitationItem | null>(
         null,
     );
+    const [signingInvitation, setSigningInvitation] =
+        useState<SignatureTargetInvitation | null>(null);
+    const [pdfColsOpen, setPdfColsOpen] = useState(false);
+    const [selectedPdfCols, setSelectedPdfCols] = useState<string[]>(
+        event.attendance_pdf_columns ?? [
+            'gender',
+            'institution',
+            'position',
+            'phone_wa',
+            'checkin_at',
+            'signature',
+        ],
+    );
+    const [savingPdfCols, setSavingPdfCols] = useState(false);
+    const [copiedConfirmLink, setCopiedConfirmLink] = useState(false);
 
     // Requirement & Complete Event modals
     const [addReqOpen, setAddReqOpen] = useState(false);
@@ -175,6 +222,12 @@ export default function EventShow({
     const [completeFiles, setCompleteFiles] = useState<
         Record<number, File | null>
     >({});
+    const [completeMultiFiles, setCompleteMultiFiles] = useState<
+        Record<number, File[]>
+    >({});
+    const [completeLinks, setCompleteLinks] = useState<Record<number, string>>(
+        {},
+    );
     const [completing, setCompleting] = useState(false);
 
     // Per-Event Barcode / QR Scanner state
@@ -189,14 +242,41 @@ export default function EventShow({
     useEffect(() => {
         if (verificationResult !== undefined) {
             setScanResult(verificationResult ?? null);
+            if (
+                verificationResult?.outcome === 'VERIFIED' &&
+                verificationResult.invitation &&
+                !verificationResult.invitation.has_signature
+            ) {
+                setSigningInvitation({
+                    id: verificationResult.invitation.id,
+                    invitee_name: verificationResult.invitation.invitee_name,
+                    invitee_institution:
+                        verificationResult.invitation.invitee_institution,
+                    invitee_position:
+                        verificationResult.invitation.invitee_position,
+                    invite_code: verificationResult.invitation.invite_code,
+                });
+            }
         }
     }, [verificationResult]);
 
     const addForm = useForm({
         invitee_name: '',
+        invitee_gender: '' as '' | 'L' | 'P',
+        event_institution_quota_id: '',
         invitee_institution: '',
+        invitee_position: '',
         invitee_phone_wa: '',
+        invitee_email: '',
     });
+
+    const quotaForm = useForm({
+        institution_name: '',
+        quota: '2',
+    });
+
+    const isQuotaFull = Boolean(summary.isQuotaFull);
+    const institutionQuotas = event.institution_quotas ?? [];
 
     const importForm = useForm({
         file: null as File | null,
@@ -208,13 +288,22 @@ export default function EventShow({
         stage: 'PRE_EVENT' as EventRequirementStage,
         is_required: true,
         notes: '',
+        external_url: '',
         file: null as File | null,
+        files: [] as File[],
     });
 
     const reqUploadForm = useForm({
         file: null as File | null,
+        files: [] as File[],
+        external_url: '',
         notes: '',
     });
+
+    const isAddReqDocumentation =
+        reqAddForm.data.category === 'DOKUMENTASI' ||
+        reqAddForm.data.title.toLowerCase().includes('dokumentasi') ||
+        reqAddForm.data.title.toLowerCase().includes('foto');
 
     const requirements = event.requirements ?? [];
     const reqTotal = requirements.length;
@@ -298,6 +387,12 @@ export default function EventShow({
 
     const handleAddSubmit = (e: React.FormEvent) => {
         e.preventDefault();
+        addForm.transform((data) => ({
+            ...data,
+            event_institution_quota_id: data.event_institution_quota_id
+                ? Number(data.event_institution_quota_id)
+                : null,
+        }));
         addForm.post(storeInvitation.url(event.id), {
             preserveScroll: true,
             onSuccess: () => {
@@ -305,6 +400,62 @@ export default function EventShow({
                 setAddOpen(false);
             },
         });
+    };
+
+    const handleAddQuotaSubmit = (e: React.FormEvent) => {
+        e.preventDefault();
+        quotaForm.transform((data) => ({
+            institution_name: data.institution_name.trim(),
+            quota: Math.max(1, Number(data.quota) || 1),
+        }));
+        quotaForm.post(storeInstitutionQuota.url(event.id), {
+            preserveScroll: true,
+            onSuccess: () => quotaForm.reset(),
+        });
+    };
+
+    const handleDeleteQuota = (quotaId: number) => {
+        router.delete(
+            destroyInstitutionQuota.url({ event: event.id, quota: quotaId }),
+            { preserveScroll: true },
+        );
+    };
+
+    const handleToggleInstitutionLock = () => {
+        router.patch(
+            toggleInstitutionLock.url(event.id),
+            { lock_institutions: !event.lock_institutions },
+            { preserveScroll: true },
+        );
+    };
+
+    const handleSavePdfColumns = (openPdfAfter = false) => {
+        setSavingPdfCols(true);
+        router.patch(
+            updatePdfColumns.url(event.id),
+            { columns: selectedPdfCols },
+            {
+                preserveScroll: true,
+                onSuccess: () => {
+                    setPdfColsOpen(false);
+                    if (openPdfAfter) {
+                        window.open(
+                            attendancePdf.url(event.id),
+                            '_blank',
+                            'noopener,noreferrer',
+                        );
+                    }
+                },
+                onFinish: () => setSavingPdfCols(false),
+            },
+        );
+    };
+
+    const handleCopyConfirmationLink = () => {
+        if (!event.confirmation_url) return;
+        navigator.clipboard?.writeText(event.confirmation_url);
+        setCopiedConfirmLink(true);
+        window.setTimeout(() => setCopiedConfirmLink(false), 2000);
     };
 
     const handleImportSubmit = (e: React.FormEvent) => {
@@ -335,6 +486,8 @@ export default function EventShow({
         setUploadingReq(req);
         reqUploadForm.setData({
             file: null,
+            files: [],
+            external_url: req.external_url ?? '',
             notes: req.notes ?? '',
         });
         reqUploadForm.clearErrors();
@@ -343,6 +496,21 @@ export default function EventShow({
     const handleUploadRequirementSubmit = (e: React.FormEvent) => {
         e.preventDefault();
         if (!uploadingReq) return;
+
+        reqUploadForm.transform((data) => {
+            if (uploadingReq.is_documentation) {
+                return {
+                    files: data.files,
+                    external_url: data.external_url.trim(),
+                    notes: data.notes,
+                };
+            }
+
+            return {
+                file: data.file,
+                notes: data.notes,
+            };
+        });
 
         reqUploadForm.post(
             uploadRequirement.url({
@@ -370,6 +538,20 @@ export default function EventShow({
         );
     };
 
+    const handleRemoveRequirementFileItem = (
+        req: EventRequirementItem,
+        fileItem: EventRequirementFileItem,
+    ) => {
+        router.delete(
+            destroyRequirementFileItem.url({
+                event: event.id,
+                requirement: req.id,
+                requirementFile: fileItem.id,
+            }),
+            { preserveScroll: true },
+        );
+    };
+
     const handleCompleteEventSubmit = (e: React.FormEvent) => {
         e.preventDefault();
         setCompleting(true);
@@ -380,12 +562,25 @@ export default function EventShow({
                 fd.append(`files[${reqId}]`, file);
             }
         });
+        Object.entries(completeMultiFiles).forEach(([reqId, fileList]) => {
+            fileList.forEach((file) => {
+                fd.append(`multi_files[${reqId}][]`, file);
+            });
+        });
+        Object.entries(completeLinks).forEach(([reqId, link]) => {
+            const trimmed = link.trim();
+            if (trimmed !== '') {
+                fd.append(`links[${reqId}]`, trimmed);
+            }
+        });
 
         router.post(completeEvent.url(event.id), fd, {
             forceFormData: true,
             preserveScroll: true,
             onSuccess: () => {
                 setCompleteFiles({});
+                setCompleteMultiFiles({});
+                setCompleteLinks({});
                 setCompleteModalOpen(false);
             },
             onFinish: () => setCompleting(false),
@@ -435,6 +630,27 @@ export default function EventShow({
                                     {event.unit.code} · {event.unit.name}
                                 </Badge>
                             )}
+                            {event.invitation_mode_label && (
+                                <Badge variant="outline">
+                                    {event.invitation_mode_label}
+                                </Badge>
+                            )}
+                            {summary.maxParticipants !== null &&
+                                summary.maxParticipants !== undefined && (
+                                    <Badge
+                                        variant={
+                                            isQuotaFull
+                                                ? 'destructive'
+                                                : 'outline'
+                                        }
+                                        className="font-mono"
+                                        data-test="event-quota-badge"
+                                    >
+                                        Kuota: {summary.total}/
+                                        {summary.maxParticipants}
+                                        {isQuotaFull ? ' (Penuh)' : ''}
+                                    </Badge>
+                                )}
                         </div>
                         <h1 className="text-2xl font-bold tracking-tight text-mayura-navy dark:text-white">
                             {event.title}
@@ -478,14 +694,23 @@ export default function EventShow({
                             <>
                                 <Button
                                     onClick={() => setAddOpen(true)}
+                                    disabled={isQuotaFull}
+                                    title={
+                                        isQuotaFull
+                                            ? 'Kuota peserta undangan sudah penuh'
+                                            : undefined
+                                    }
                                     data-test="add-participant-btn"
                                 >
                                     <Plus className="mr-1.5 size-4" />
-                                    Tambah Peserta
+                                    {isQuotaFull
+                                        ? 'Kuota Penuh'
+                                        : 'Tambah Peserta'}
                                 </Button>
                                 <Button
                                     variant="outline"
                                     onClick={() => setImportOpen(true)}
+                                    disabled={isQuotaFull}
                                     data-test="import-participants-btn"
                                 >
                                     <FileSpreadsheet className="mr-1.5 size-4" />
@@ -501,6 +726,29 @@ export default function EventShow({
                             >
                                 <Send className="mr-1.5 size-4" />
                                 Antrekan WA ({summary.waPending})
+                            </Button>
+                        )}
+                        {canUpdateEvent && (
+                            <Button
+                                type="button"
+                                variant="outline"
+                                onClick={() => {
+                                    setSelectedPdfCols(
+                                        event.attendance_pdf_columns ?? [
+                                            'gender',
+                                            'institution',
+                                            'position',
+                                            'phone_wa',
+                                            'checkin_at',
+                                            'signature',
+                                        ],
+                                    );
+                                    setPdfColsOpen(true);
+                                }}
+                                data-test="configure-pdf-columns-btn"
+                            >
+                                <SlidersHorizontal className="mr-1.5 size-4 text-mayura-teal" />
+                                Kolom PDF
                             </Button>
                         )}
                         <Button variant="outline" asChild>
@@ -558,6 +806,221 @@ export default function EventShow({
                             </AlertDescription>
                         </Alert>
                     )}
+
+                {/* Panel Konfirmasi Kehadiran & Kuota Instansi (Mode CONFIRMATION) */}
+                {event.invitation_mode === 'CONFIRMATION' && (
+                    <Card
+                        className="border-mayura-teal/40"
+                        data-test="event-institution-quotas-card"
+                    >
+                        <CardHeader className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+                            <div>
+                                <CardTitle className="flex items-center gap-2 text-base">
+                                    <Building2 className="size-5 text-mayura-teal" />
+                                    <span>
+                                        Konfirmasi Kehadiran &amp; Kuota per
+                                        Instansi
+                                    </span>
+                                    <Badge
+                                        variant="outline"
+                                        className={
+                                            event.lock_institutions
+                                                ? 'border-amber-400 bg-amber-50 text-amber-800 dark:bg-amber-950/30 dark:text-amber-300'
+                                                : 'border-emerald-400 bg-emerald-50 text-emerald-700 dark:bg-emerald-950/30 dark:text-emerald-300'
+                                        }
+                                        data-test="institution-lock-badge"
+                                    >
+                                        {event.lock_institutions ? (
+                                            <>
+                                                <Lock className="mr-1 size-3" />
+                                                Instansi Dikunci
+                                            </>
+                                        ) : (
+                                            <>
+                                                <Unlock className="mr-1 size-3" />
+                                                Instansi Terbuka
+                                            </>
+                                        )}
+                                    </Badge>
+                                </CardTitle>
+                                <CardDescription>
+                                    Bagikan link konfirmasi ke instansi tujuan.
+                                    Saat dikunci, konfirmasi hanya boleh memilih
+                                    instansi terdaftar dan tidak boleh melebihi
+                                    kuotanya.
+                                </CardDescription>
+                            </div>
+                            <div className="flex flex-wrap gap-2">
+                                {event.confirmation_url && (
+                                    <>
+                                        <Button
+                                            type="button"
+                                            size="sm"
+                                            variant="outline"
+                                            onClick={handleCopyConfirmationLink}
+                                        >
+                                            <Copy className="mr-1.5 size-3.5" />
+                                            {copiedConfirmLink
+                                                ? 'Link Disalin!'
+                                                : 'Salin Link Konfirmasi'}
+                                        </Button>
+                                        <Button
+                                            size="sm"
+                                            variant="outline"
+                                            asChild
+                                        >
+                                            <a
+                                                href={event.confirmation_url}
+                                                target="_blank"
+                                                rel="noopener noreferrer"
+                                            >
+                                                <ExternalLink className="mr-1.5 size-3.5" />
+                                                Buka Form
+                                            </a>
+                                        </Button>
+                                    </>
+                                )}
+                                {canUpdateEvent && (
+                                    <Button
+                                        type="button"
+                                        size="sm"
+                                        variant={
+                                            event.lock_institutions
+                                                ? 'default'
+                                                : 'outline'
+                                        }
+                                        onClick={handleToggleInstitutionLock}
+                                        data-test="toggle-institution-lock-btn"
+                                    >
+                                        {event.lock_institutions ? (
+                                            <>
+                                                <Unlock className="mr-1.5 size-3.5" />
+                                                Buka Instansi
+                                            </>
+                                        ) : (
+                                            <>
+                                                <Lock className="mr-1.5 size-3.5" />
+                                                Kunci Instansi
+                                            </>
+                                        )}
+                                    </Button>
+                                )}
+                            </div>
+                        </CardHeader>
+                        <CardContent className="space-y-4">
+                            {canUpdateEvent && (
+                                <form
+                                    onSubmit={handleAddQuotaSubmit}
+                                    className="flex flex-col gap-2 sm:flex-row sm:items-end"
+                                >
+                                    <div className="grid flex-1 gap-1.5">
+                                        <Label
+                                            htmlFor="iq-name"
+                                            className="text-xs"
+                                        >
+                                            Tambah / Perbarui Instansi
+                                        </Label>
+                                        <Input
+                                            id="iq-name"
+                                            value={
+                                                quotaForm.data.institution_name
+                                            }
+                                            onChange={(e) =>
+                                                quotaForm.setData(
+                                                    'institution_name',
+                                                    e.target.value,
+                                                )
+                                            }
+                                            placeholder="Contoh: Bappeda Kota Mataram"
+                                            required
+                                        />
+                                    </div>
+                                    <div className="grid w-full gap-1.5 sm:w-28">
+                                        <Label
+                                            htmlFor="iq-quota"
+                                            className="text-xs"
+                                        >
+                                            Kuota
+                                        </Label>
+                                        <Input
+                                            id="iq-quota"
+                                            type="number"
+                                            min={1}
+                                            value={quotaForm.data.quota}
+                                            onChange={(e) =>
+                                                quotaForm.setData(
+                                                    'quota',
+                                                    e.target.value,
+                                                )
+                                            }
+                                            className="font-mono"
+                                            required
+                                        />
+                                    </div>
+                                    <Button
+                                        type="submit"
+                                        disabled={quotaForm.processing}
+                                        data-test="add-institution-quota-btn"
+                                    >
+                                        <Plus className="mr-1.5 size-4" />
+                                        Simpan
+                                    </Button>
+                                </form>
+                            )}
+
+                            {institutionQuotas.length === 0 ? (
+                                <p className="rounded-lg border border-dashed p-4 text-center text-xs text-muted-foreground">
+                                    Belum ada daftar kuota instansi yang diatur.
+                                </p>
+                            ) : (
+                                <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                                    {institutionQuotas.map((q) => {
+                                        const isFull = q.used >= q.quota;
+                                        return (
+                                            <div
+                                                key={q.id}
+                                                className={`flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs ${
+                                                    isFull
+                                                        ? 'border-emerald-300 bg-emerald-50/40 dark:border-emerald-800 dark:bg-emerald-950/20'
+                                                        : 'bg-background'
+                                                }`}
+                                            >
+                                                <div className="min-w-0">
+                                                    <p className="truncate font-semibold text-foreground">
+                                                        {q.institution_name}
+                                                    </p>
+                                                    <p className="font-mono text-[11px] text-muted-foreground">
+                                                        Terkonfirmasi: {q.used}{' '}
+                                                        / {q.quota}
+                                                        {isFull
+                                                            ? ' · Penuh'
+                                                            : ''}
+                                                    </p>
+                                                </div>
+                                                {canUpdateEvent && (
+                                                    <Button
+                                                        type="button"
+                                                        size="icon"
+                                                        variant="ghost"
+                                                        className="size-7 shrink-0 text-destructive"
+                                                        onClick={() =>
+                                                            handleDeleteQuota(
+                                                                q.id,
+                                                            )
+                                                        }
+                                                        title="Hapus kuota instansi"
+                                                    >
+                                                        <Trash2 className="size-3.5" />
+                                                    </Button>
+                                                )}
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+                            )}
+                        </CardContent>
+                    </Card>
+                )}
 
                 {/* Panel Kelengkapan Dokumen Dinamis Event */}
                 <Card data-test="event-requirements-card">
@@ -658,26 +1121,196 @@ export default function EventShow({
                                                 </div>
 
                                                 {req.is_uploaded ? (
-                                                    <div className="rounded-lg border bg-background/80 p-2 text-xs">
-                                                        <p className="truncate font-medium text-foreground">
-                                                            {
-                                                                req.original_filename
-                                                            }
-                                                        </p>
-                                                        <p className="mt-0.5 text-[11px] text-muted-foreground">
-                                                            {formatFileSize(
-                                                                req.file_size,
-                                                            )}
-                                                            {req.uploader
-                                                                ? ` · ${req.uploader.full_name}`
-                                                                : ''}
-                                                        </p>
+                                                    <div className="space-y-2">
+                                                        {req.external_url && (
+                                                            <a
+                                                                href={
+                                                                    req.external_url
+                                                                }
+                                                                target="_blank"
+                                                                rel="noopener noreferrer"
+                                                                className="flex items-center justify-between gap-2 rounded-lg border border-mayura-teal/40 bg-teal-50/50 px-2.5 py-2 text-xs text-mayura-navy transition hover:bg-teal-50 dark:bg-teal-950/30 dark:text-teal-200"
+                                                                data-test={`req-link-${req.id}`}
+                                                            >
+                                                                <span className="flex min-w-0 items-center gap-1.5">
+                                                                    <Link2 className="size-3.5 shrink-0 text-mayura-teal" />
+                                                                    <span className="truncate font-medium">
+                                                                        {
+                                                                            req.external_url
+                                                                        }
+                                                                    </span>
+                                                                </span>
+                                                                <ExternalLink className="size-3.5 shrink-0 text-mayura-teal" />
+                                                            </a>
+                                                        )}
+
+                                                        {req.original_filename && (
+                                                            <div className="rounded-lg border bg-background/80 p-2 text-xs">
+                                                                <p className="truncate font-medium text-foreground">
+                                                                    {
+                                                                        req.original_filename
+                                                                    }
+                                                                </p>
+                                                                <p className="mt-0.5 text-[11px] text-muted-foreground">
+                                                                    {formatFileSize(
+                                                                        req.file_size,
+                                                                    )}
+                                                                    {req.uploader
+                                                                        ? ` · ${req.uploader.full_name}`
+                                                                        : ''}
+                                                                </p>
+                                                            </div>
+                                                        )}
+
+                                                        {req.files.length >
+                                                            0 && (
+                                                            <div
+                                                                className="space-y-2"
+                                                                data-test={`req-files-list-${req.id}`}
+                                                            >
+                                                                {req.files.some(
+                                                                    (f) =>
+                                                                        f.is_image,
+                                                                ) && (
+                                                                    <div className="grid grid-cols-3 gap-1.5">
+                                                                        {req.files
+                                                                            .filter(
+                                                                                (
+                                                                                    f,
+                                                                                ) =>
+                                                                                    f.is_image,
+                                                                            )
+                                                                            .map(
+                                                                                (
+                                                                                    fileItem,
+                                                                                ) => (
+                                                                                    <div
+                                                                                        key={
+                                                                                            fileItem.id
+                                                                                        }
+                                                                                        className="group relative overflow-hidden rounded-md border bg-muted"
+                                                                                    >
+                                                                                        <a
+                                                                                            href={
+                                                                                                fileItem.preview_url
+                                                                                            }
+                                                                                            target="_blank"
+                                                                                            rel="noopener noreferrer"
+                                                                                            title={
+                                                                                                fileItem.original_filename
+                                                                                            }
+                                                                                        >
+                                                                                            <img
+                                                                                                src={
+                                                                                                    fileItem.preview_url
+                                                                                                }
+                                                                                                alt={
+                                                                                                    fileItem.original_filename
+                                                                                                }
+                                                                                                className="h-16 w-full object-cover transition group-hover:scale-105"
+                                                                                            />
+                                                                                        </a>
+                                                                                        {canUpdateEvent && (
+                                                                                            <button
+                                                                                                type="button"
+                                                                                                onClick={() =>
+                                                                                                    handleRemoveRequirementFileItem(
+                                                                                                        req,
+                                                                                                        fileItem,
+                                                                                                    )
+                                                                                                }
+                                                                                                className="absolute top-1 right-1 rounded-full bg-black/65 p-0.5 text-white opacity-90 transition hover:bg-destructive"
+                                                                                                title={`Hapus ${fileItem.original_filename}`}
+                                                                                                data-test={`delete-req-file-${fileItem.id}`}
+                                                                                            >
+                                                                                                <X className="size-3" />
+                                                                                            </button>
+                                                                                        )}
+                                                                                    </div>
+                                                                                ),
+                                                                            )}
+                                                                    </div>
+                                                                )}
+
+                                                                {req.files
+                                                                    .filter(
+                                                                        (f) =>
+                                                                            !f.is_image,
+                                                                    )
+                                                                    .map(
+                                                                        (
+                                                                            fileItem,
+                                                                        ) => (
+                                                                            <div
+                                                                                key={
+                                                                                    fileItem.id
+                                                                                }
+                                                                                className="flex items-center justify-between gap-2 rounded-lg border bg-background/80 px-2 py-1.5 text-xs"
+                                                                            >
+                                                                                <a
+                                                                                    href={
+                                                                                        fileItem.download_url
+                                                                                    }
+                                                                                    target="_blank"
+                                                                                    rel="noopener noreferrer"
+                                                                                    className="flex min-w-0 items-center gap-1.5 hover:underline"
+                                                                                >
+                                                                                    <FileText className="size-3.5 shrink-0 text-mayura-teal" />
+                                                                                    <span className="truncate font-medium">
+                                                                                        {
+                                                                                            fileItem.original_filename
+                                                                                        }
+                                                                                    </span>
+                                                                                    <span className="shrink-0 text-[10px] text-muted-foreground">
+                                                                                        (
+                                                                                        {formatFileSize(
+                                                                                            fileItem.file_size,
+                                                                                        )}
+                                                                                        )
+                                                                                    </span>
+                                                                                </a>
+                                                                                {canUpdateEvent && (
+                                                                                    <button
+                                                                                        type="button"
+                                                                                        onClick={() =>
+                                                                                            handleRemoveRequirementFileItem(
+                                                                                                req,
+                                                                                                fileItem,
+                                                                                            )
+                                                                                        }
+                                                                                        className="shrink-0 rounded p-0.5 text-muted-foreground hover:text-destructive"
+                                                                                        title={`Hapus ${fileItem.original_filename}`}
+                                                                                        data-test={`delete-req-file-${fileItem.id}`}
+                                                                                    >
+                                                                                        <X className="size-3.5" />
+                                                                                    </button>
+                                                                                )}
+                                                                            </div>
+                                                                        ),
+                                                                    )}
+
+                                                                <p className="text-[11px] text-muted-foreground">
+                                                                    {
+                                                                        req
+                                                                            .files
+                                                                            .length
+                                                                    }{' '}
+                                                                    file
+                                                                    terlampir
+                                                                    {req.uploader
+                                                                        ? ` · ${req.uploader.full_name}`
+                                                                        : ''}
+                                                                </p>
+                                                            </div>
+                                                        )}
                                                     </div>
                                                 ) : (
                                                     <p className="text-xs text-muted-foreground">
                                                         {isPostEventLocked
                                                             ? 'Unggah dibuka otomatis setelah event dinyatakan Selesai.'
-                                                            : 'Dokumen belum diunggah.'}
+                                                            : req.is_documentation
+                                                              ? 'Belum ada dokumentasi (bisa link, PDF, atau beberapa foto).'
+                                                              : 'Dokumen belum diunggah.'}
                                                     </p>
                                                 )}
 
@@ -730,9 +1363,13 @@ export default function EventShow({
                                                                 data-test={`upload-req-btn-${req.id}`}
                                                             >
                                                                 <Upload className="mr-1 size-3" />
-                                                                {req.is_uploaded
-                                                                    ? 'Ganti'
-                                                                    : 'Unggah'}
+                                                                {req.is_documentation
+                                                                    ? req.is_uploaded
+                                                                        ? 'Tambah / Ubah'
+                                                                        : 'Unggah / Link'
+                                                                    : req.is_uploaded
+                                                                      ? 'Ganti'
+                                                                      : 'Unggah'}
                                                             </Button>
                                                         )}
 
@@ -939,6 +1576,43 @@ export default function EventShow({
                                                         </span>
                                                     </p>
                                                 )}
+                                                {scanResult.invitation &&
+                                                    (scanResult.outcome ===
+                                                        'VERIFIED' ||
+                                                        scanResult.outcome ===
+                                                            'ALREADY_CHECKED_IN') &&
+                                                    !scanResult.invitation
+                                                        .has_signature && (
+                                                        <Button
+                                                            type="button"
+                                                            size="sm"
+                                                            className="mt-1 h-7 bg-mayura-teal text-xs text-white hover:bg-teal-600"
+                                                            onClick={() => {
+                                                                const inv =
+                                                                    scanResult.invitation;
+                                                                if (!inv)
+                                                                    return;
+                                                                setSigningInvitation(
+                                                                    {
+                                                                        id: inv.id,
+                                                                        invitee_name:
+                                                                            inv.invitee_name,
+                                                                        invitee_institution:
+                                                                            inv.invitee_institution,
+                                                                        invitee_position:
+                                                                            inv.invitee_position,
+                                                                        invite_code:
+                                                                            inv.invite_code,
+                                                                    },
+                                                                );
+                                                            }}
+                                                            data-test="event-scan-sign-btn"
+                                                        >
+                                                            <PenTool className="mr-1 size-3" />
+                                                            Bubuhkan Tanda
+                                                            Tangan (TTD)
+                                                        </Button>
+                                                    )}
                                                 {scanResult.requires_confirmation &&
                                                     scanResult.submitted_code && (
                                                         <Button
@@ -1124,16 +1798,42 @@ export default function EventShow({
                                             className="hover:bg-muted/30"
                                         >
                                             <td className="px-4 py-3">
-                                                <div className="font-medium">
-                                                    {item.invitee_name}
+                                                <div className="flex flex-wrap items-center gap-1.5 font-medium">
+                                                    <span>
+                                                        {item.invitee_name}
+                                                    </span>
+                                                    {item.invitee_gender && (
+                                                        <Badge
+                                                            variant="outline"
+                                                            className="px-1.5 py-0 text-[10px]"
+                                                        >
+                                                            {
+                                                                item.invitee_gender
+                                                            }
+                                                        </Badge>
+                                                    )}
                                                 </div>
                                                 <div className="text-xs text-muted-foreground">
-                                                    {item.invitee_institution ??
-                                                        '—'}
+                                                    {[
+                                                        item.invitee_position,
+                                                        item.invitee_institution,
+                                                    ]
+                                                        .filter(Boolean)
+                                                        .join(' · ') || '—'}
                                                 </div>
                                             </td>
-                                            <td className="px-4 py-3 font-mono text-xs">
-                                                {item.invitee_phone_wa}
+                                            <td className="px-4 py-3 text-xs">
+                                                <div className="font-mono">
+                                                    {item.invitee_phone_wa}
+                                                </div>
+                                                {item.invitee_email && (
+                                                    <div className="mt-0.5 flex items-center gap-1 text-[11px] text-muted-foreground">
+                                                        <Mail className="size-3 shrink-0" />
+                                                        <span className="truncate">
+                                                            {item.invitee_email}
+                                                        </span>
+                                                    </div>
+                                                )}
                                             </td>
                                             <td className="px-4 py-3">
                                                 <Badge
@@ -1148,34 +1848,74 @@ export default function EventShow({
                                                 </div>
                                             </td>
                                             <td className="px-4 py-3">
-                                                <Badge
-                                                    variant={
-                                                        item.wa_sent_status ===
-                                                        'SENT'
-                                                            ? 'default'
-                                                            : 'secondary'
-                                                    }
-                                                >
-                                                    {item.wa_sent_status}
-                                                </Badge>
+                                                <div className="flex flex-col gap-1">
+                                                    <Badge
+                                                        variant={
+                                                            item.wa_sent_status ===
+                                                            'SENT'
+                                                                ? 'default'
+                                                                : 'secondary'
+                                                        }
+                                                        className="w-fit"
+                                                    >
+                                                        WA: {item.wa_sent_status}
+                                                    </Badge>
+                                                    {item.email_sent_at && (
+                                                        <Badge
+                                                            variant="outline"
+                                                            className="w-fit border-emerald-400/60 text-[10px] text-emerald-700 dark:text-emerald-300"
+                                                        >
+                                                            Email Terkirim
+                                                        </Badge>
+                                                    )}
+                                                </div>
                                             </td>
                                             <td className="px-4 py-3 text-xs">
-                                                <Badge
-                                                    variant={
-                                                        item.checkin_status ===
-                                                        'HADIR'
-                                                            ? 'default'
-                                                            : 'outline'
-                                                    }
-                                                    className={
-                                                        item.checkin_status ===
-                                                        'HADIR'
-                                                            ? 'bg-emerald-600 text-white'
-                                                            : ''
-                                                    }
-                                                >
-                                                    {item.checkin_status}
-                                                </Badge>
+                                                <div className="flex flex-wrap items-center gap-1.5">
+                                                    <Badge
+                                                        variant={
+                                                            item.checkin_status ===
+                                                            'HADIR'
+                                                                ? 'default'
+                                                                : 'outline'
+                                                        }
+                                                        className={
+                                                            item.checkin_status ===
+                                                            'HADIR'
+                                                                ? 'bg-emerald-600 text-white'
+                                                                : ''
+                                                        }
+                                                    >
+                                                        {item.checkin_status}
+                                                    </Badge>
+                                                    {item.checkin_status ===
+                                                        'HADIR' &&
+                                                        (item.has_signature ? (
+                                                            <Badge
+                                                                variant="outline"
+                                                                className="border-mayura-teal/60 text-[10px] text-mayura-teal"
+                                                            >
+                                                                Sudah TTD
+                                                            </Badge>
+                                                        ) : (
+                                                            <Badge
+                                                                variant="outline"
+                                                                className="border-amber-400 bg-amber-50 text-[10px] text-amber-800 dark:bg-amber-950/30 dark:text-amber-300"
+                                                            >
+                                                                Belum TTD
+                                                            </Badge>
+                                                        ))}
+                                                </div>
+                                                {item.has_signature &&
+                                                    item.signature_url && (
+                                                        <img
+                                                            src={
+                                                                item.signature_url
+                                                            }
+                                                            alt={`TTD ${item.invitee_name}`}
+                                                            className="mt-1.5 h-8 rounded border bg-white px-1 py-0.5 object-contain"
+                                                        />
+                                                    )}
                                                 {item.checkin_at && (
                                                     <div className="mt-1 text-muted-foreground">
                                                         {new Date(
@@ -1196,7 +1936,45 @@ export default function EventShow({
                                                 )}
                                             </td>
                                             <td className="px-4 py-3 text-right">
-                                                <div className="flex justify-end gap-1">
+                                                <div className="flex flex-wrap justify-end gap-1">
+                                                    {canVerifyInvitation &&
+                                                        item.checkin_status ===
+                                                            'HADIR' && (
+                                                            <Button
+                                                                variant={
+                                                                    item.has_signature
+                                                                        ? 'outline'
+                                                                        : 'default'
+                                                                }
+                                                                size="sm"
+                                                                className={
+                                                                    !item.has_signature
+                                                                        ? 'bg-mayura-teal text-white hover:bg-teal-600'
+                                                                        : undefined
+                                                                }
+                                                                onClick={() =>
+                                                                    setSigningInvitation(
+                                                                        {
+                                                                            id: item.id,
+                                                                            invitee_name:
+                                                                                item.invitee_name,
+                                                                            invitee_institution:
+                                                                                item.invitee_institution,
+                                                                            invitee_position:
+                                                                                item.invitee_position,
+                                                                            invite_code:
+                                                                                item.invite_code,
+                                                                        },
+                                                                    )
+                                                                }
+                                                                data-test={`sign-invitation-${item.id}`}
+                                                            >
+                                                                <PenTool className="mr-1 size-3.5" />
+                                                                {item.has_signature
+                                                                    ? 'Ubah TTD'
+                                                                    : 'TTD'}
+                                                            </Button>
+                                                        )}
                                                     <Button
                                                         variant="outline"
                                                         size="sm"
@@ -1219,10 +1997,10 @@ export default function EventShow({
                                                                     item,
                                                                 )
                                                             }
-                                                            title="Antrekan Kirim WA"
+                                                            title="Kirim Undangan WA (& Email jika diisi)"
                                                         >
                                                             <Send className="mr-1 size-3.5" />
-                                                            Antrekan WA
+                                                            Kirim
                                                         </Button>
                                                     )}
                                                     {canDeleteInvitation &&
@@ -1275,6 +2053,53 @@ export default function EventShow({
                         onSubmit={handleAddRequirementSubmit}
                         className="space-y-4"
                     >
+                        <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="text-[11px] font-medium text-muted-foreground">
+                                Pilih cepat:
+                            </span>
+                            {[
+                                {
+                                    label: 'Dokumentasi Foto',
+                                    title: 'Dokumentasi Foto / Laporan',
+                                    category: 'DOKUMENTASI',
+                                    stage: 'POST_EVENT' as EventRequirementStage,
+                                    is_required: false,
+                                },
+                                {
+                                    label: 'Notula Kegiatan',
+                                    title: 'Notula Kegiatan',
+                                    category: 'NOTULA',
+                                    stage: 'POST_EVENT' as EventRequirementStage,
+                                    is_required: true,
+                                },
+                                {
+                                    label: 'Materi Paparan',
+                                    title: 'Materi / Bahan Paparan',
+                                    category: 'MATERI',
+                                    stage: 'EXECUTION' as EventRequirementStage,
+                                    is_required: false,
+                                },
+                            ].map((preset) => (
+                                <Button
+                                    key={preset.category}
+                                    type="button"
+                                    size="sm"
+                                    variant="outline"
+                                    className="h-6 px-2 text-[11px]"
+                                    onClick={() =>
+                                        reqAddForm.setData({
+                                            ...reqAddForm.data,
+                                            title: preset.title,
+                                            category: preset.category,
+                                            stage: preset.stage,
+                                            is_required: preset.is_required,
+                                        })
+                                    }
+                                >
+                                    + {preset.label}
+                                </Button>
+                            ))}
+                        </div>
                         <div className="grid gap-2">
                             <Label htmlFor="req-title">Nama Dokumen *</Label>
                             <Input
@@ -1283,7 +2108,7 @@ export default function EventShow({
                                 onChange={(e) =>
                                     reqAddForm.setData('title', e.target.value)
                                 }
-                                placeholder="Contoh: Notula Kegiatan / KAK / Surat Tugas"
+                                placeholder="Contoh: Dokumentasi Foto / Notula Kegiatan / KAK"
                                 required
                             />
                             <InputError message={reqAddForm.errors.title} />
@@ -1329,23 +2154,83 @@ export default function EventShow({
                         </label>
                         {(reqAddForm.data.stage !== 'POST_EVENT' ||
                             event.status === 'COMPLETED') && (
-                            <div className="grid gap-2">
-                                <Label htmlFor="req-file">
-                                    Unggah File Sekarang (Opsional)
-                                </Label>
-                                <Input
-                                    id="req-file"
-                                    type="file"
-                                    accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.jpg,.jpeg,.png,.webp"
-                                    onChange={(e) =>
-                                        reqAddForm.setData(
-                                            'file',
-                                            e.target.files?.[0] ?? null,
-                                        )
-                                    }
-                                />
-                                <InputError message={reqAddForm.errors.file} />
-                            </div>
+                            <>
+                                {isAddReqDocumentation && (
+                                    <div className="grid gap-2">
+                                        <Label htmlFor="req-external-url">
+                                            Link Dokumentasi (Opsional)
+                                        </Label>
+                                        <Input
+                                            id="req-external-url"
+                                            type="url"
+                                            value={reqAddForm.data.external_url}
+                                            onChange={(e) =>
+                                                reqAddForm.setData(
+                                                    'external_url',
+                                                    e.target.value,
+                                                )
+                                            }
+                                            placeholder="https://drive.google.com/drive/folders/..."
+                                        />
+                                        <InputError
+                                            message={
+                                                reqAddForm.errors.external_url
+                                            }
+                                        />
+                                    </div>
+                                )}
+                                <div className="grid gap-2">
+                                    <Label htmlFor="req-file">
+                                        {isAddReqDocumentation
+                                            ? 'Unggah Foto / PDF Sekarang — Bisa Beberapa File (Opsional)'
+                                            : 'Unggah File Sekarang (Opsional)'}
+                                    </Label>
+                                    <Input
+                                        id="req-file"
+                                        type="file"
+                                        multiple={isAddReqDocumentation}
+                                        accept={
+                                            isAddReqDocumentation
+                                                ? '.pdf,.jpg,.jpeg,.png,.webp'
+                                                : '.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.jpg,.jpeg,.png,.webp'
+                                        }
+                                        onChange={(e) => {
+                                            const selected = Array.from(
+                                                e.target.files ?? [],
+                                            );
+                                            if (isAddReqDocumentation) {
+                                                reqAddForm.setData(
+                                                    'files',
+                                                    selected,
+                                                );
+                                                reqAddForm.setData(
+                                                    'file',
+                                                    null,
+                                                );
+                                            } else {
+                                                reqAddForm.setData(
+                                                    'file',
+                                                    selected[0] ?? null,
+                                                );
+                                                reqAddForm.setData('files', []);
+                                            }
+                                        }}
+                                    />
+                                    {isAddReqDocumentation &&
+                                        reqAddForm.data.files.length > 0 && (
+                                            <p className="text-xs text-emerald-700 dark:text-emerald-400">
+                                                {reqAddForm.data.files.length}{' '}
+                                                file dipilih
+                                            </p>
+                                        )}
+                                    <InputError
+                                        message={
+                                            reqAddForm.errors.file ||
+                                            reqAddForm.errors.files
+                                        }
+                                    />
+                                </div>
+                            </>
                         )}
                         <div className="grid gap-2">
                             <Label htmlFor="req-notes">
@@ -1390,39 +2275,159 @@ export default function EventShow({
                     if (!open) setUploadingReq(null);
                 }}
             >
-                <DialogContent className="sm:max-w-md">
+                <DialogContent className="sm:max-w-lg">
                     <DialogHeader>
                         <DialogTitle>
-                            Unggah Dokumen — {uploadingReq?.title}
+                            {uploadingReq?.is_documentation
+                                ? `Dokumentasi — ${uploadingReq.title}`
+                                : `Unggah Dokumen — ${uploadingReq?.title}`}
                         </DialogTitle>
                         <DialogDescription>
-                            Format yang didukung: PDF, Word, Excel, PowerPoint,
-                            atau gambar (maksimal 10 MB).
+                            {uploadingReq?.is_documentation
+                                ? 'Bisa berupa link (Google Drive / album), file PDF, atau beberapa file foto (JPG, PNG, WEBP) sekaligus (maks. 20 file, 10 MB per file).'
+                                : 'Format yang didukung: PDF, Word, Excel, PowerPoint, atau gambar (maksimal 10 MB).'}
                         </DialogDescription>
                     </DialogHeader>
                     <form
                         onSubmit={handleUploadRequirementSubmit}
                         className="space-y-4"
                     >
-                        <div className="grid gap-2">
-                            <Label htmlFor="upload-req-file">
-                                Pilih File Dokumen *
-                            </Label>
-                            <Input
-                                id="upload-req-file"
-                                type="file"
-                                accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.jpg,.jpeg,.png,.webp"
-                                onChange={(e) =>
-                                    reqUploadForm.setData(
-                                        'file',
-                                        e.target.files?.[0] ?? null,
-                                    )
-                                }
-                                required
-                                data-test="upload-req-file-input"
-                            />
-                            <InputError message={reqUploadForm.errors.file} />
-                        </div>
+                        {uploadingReq?.is_documentation ? (
+                            <>
+                                <div className="grid gap-2">
+                                    <Label
+                                        htmlFor="upload-req-link"
+                                        className="flex items-center gap-1.5"
+                                    >
+                                        <Link2 className="size-3.5 text-muted-foreground" />
+                                        <span>
+                                            Link Dokumentasi (Opsional)
+                                        </span>
+                                    </Label>
+                                    <Input
+                                        id="upload-req-link"
+                                        type="url"
+                                        value={reqUploadForm.data.external_url}
+                                        onChange={(e) =>
+                                            reqUploadForm.setData(
+                                                'external_url',
+                                                e.target.value,
+                                            )
+                                        }
+                                        placeholder="https://drive.google.com/drive/folders/..."
+                                        data-test="upload-req-link-input"
+                                    />
+                                    <InputError
+                                        message={
+                                            reqUploadForm.errors.external_url
+                                        }
+                                    />
+                                </div>
+
+                                <div className="grid gap-2">
+                                    <Label
+                                        htmlFor="upload-req-files"
+                                        className="flex items-center gap-1.5"
+                                    >
+                                        <ImageIcon className="size-3.5 text-muted-foreground" />
+                                        <span>
+                                            Pilih File Foto / PDF — Bisa
+                                            Beberapa File (Opsional)
+                                        </span>
+                                    </Label>
+                                    <Input
+                                        id="upload-req-files"
+                                        type="file"
+                                        multiple
+                                        accept=".pdf,.jpg,.jpeg,.png,.webp"
+                                        onChange={(e) =>
+                                            reqUploadForm.setData(
+                                                'files',
+                                                Array.from(
+                                                    e.target.files ?? [],
+                                                ),
+                                            )
+                                        }
+                                        data-test="upload-req-files-input"
+                                    />
+                                    <p className="text-xs text-muted-foreground">
+                                        Format: PDF, JPG, PNG, WEBP. File baru
+                                        akan ditambahkan ke daftar dokumentasi
+                                        yang sudah ada.
+                                    </p>
+                                    {reqUploadForm.data.files.length > 0 && (
+                                        <div className="max-h-36 space-y-1 overflow-y-auto rounded-lg border bg-muted/30 p-2 text-xs">
+                                            {reqUploadForm.data.files.map(
+                                                (f, idx) => (
+                                                    <div
+                                                        key={`${f.name}-${idx}`}
+                                                        className="flex items-center justify-between gap-2"
+                                                    >
+                                                        <span className="truncate font-medium">
+                                                            {f.name}{' '}
+                                                            <span className="font-normal text-muted-foreground">
+                                                                (
+                                                                {formatFileSize(
+                                                                    f.size,
+                                                                )}
+                                                                )
+                                                            </span>
+                                                        </span>
+                                                        <button
+                                                            type="button"
+                                                            onClick={() =>
+                                                                reqUploadForm.setData(
+                                                                    'files',
+                                                                    reqUploadForm.data.files.filter(
+                                                                        (
+                                                                            _,
+                                                                            i,
+                                                                        ) =>
+                                                                            i !==
+                                                                            idx,
+                                                                    ),
+                                                                )
+                                                            }
+                                                            className="shrink-0 text-muted-foreground hover:text-destructive"
+                                                        >
+                                                            <X className="size-3.5" />
+                                                        </button>
+                                                    </div>
+                                                ),
+                                            )}
+                                        </div>
+                                    )}
+                                    <InputError
+                                        message={
+                                            reqUploadForm.errors.file ||
+                                            reqUploadForm.errors.files
+                                        }
+                                    />
+                                </div>
+                            </>
+                        ) : (
+                            <div className="grid gap-2">
+                                <Label htmlFor="upload-req-file">
+                                    Pilih File Dokumen *
+                                </Label>
+                                <Input
+                                    id="upload-req-file"
+                                    type="file"
+                                    accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.jpg,.jpeg,.png,.webp"
+                                    onChange={(e) =>
+                                        reqUploadForm.setData(
+                                            'file',
+                                            e.target.files?.[0] ?? null,
+                                        )
+                                    }
+                                    required
+                                    data-test="upload-req-file-input"
+                                />
+                                <InputError
+                                    message={reqUploadForm.errors.file}
+                                />
+                            </div>
+                        )}
                         <div className="grid gap-2">
                             <Label htmlFor="upload-req-notes">
                                 Catatan (Opsional)
@@ -1436,7 +2441,11 @@ export default function EventShow({
                                         e.target.value,
                                     )
                                 }
-                                placeholder="Contoh: Versi final bertanda tangan Kepala BPS"
+                                placeholder={
+                                    uploadingReq?.is_documentation
+                                        ? 'Contoh: Dokumentasi sesi pembukaan & foto bersama'
+                                        : 'Contoh: Versi final bertanda tangan Kepala BPS'
+                                }
                             />
                             <InputError message={reqUploadForm.errors.notes} />
                         </div>
@@ -1455,8 +2464,10 @@ export default function EventShow({
                             >
                                 <Upload className="mr-1.5 size-4" />
                                 {reqUploadForm.processing
-                                    ? 'Mengunggah...'
-                                    : 'Unggah Dokumen'}
+                                    ? 'Menyimpan...'
+                                    : uploadingReq?.is_documentation
+                                      ? 'Simpan Dokumentasi'
+                                      : 'Unggah Dokumen'}
                             </Button>
                         </DialogFooter>
                     </form>
@@ -1500,21 +2511,85 @@ export default function EventShow({
                                             {req.title}{' '}
                                             {req.is_required ? '(Wajib)' : ''}
                                         </Label>
-                                        <Input
-                                            id={`complete-file-${req.id}`}
-                                            type="file"
-                                            accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.jpg,.jpeg,.png,.webp"
-                                            className="h-8 text-xs"
-                                            onChange={(e) =>
-                                                setCompleteFiles((prev) => ({
-                                                    ...prev,
-                                                    [req.id]:
-                                                        e.target.files?.[0] ??
-                                                        null,
-                                                }))
-                                            }
-                                            data-test={`complete-file-input-${req.id}`}
-                                        />
+                                        {req.is_documentation ? (
+                                            <div className="space-y-1.5">
+                                                <Input
+                                                    id={`complete-link-${req.id}`}
+                                                    type="url"
+                                                    value={
+                                                        completeLinks[req.id] ??
+                                                        req.external_url ??
+                                                        ''
+                                                    }
+                                                    onChange={(e) =>
+                                                        setCompleteLinks(
+                                                            (prev) => ({
+                                                                ...prev,
+                                                                [req.id]:
+                                                                    e.target
+                                                                        .value,
+                                                            }),
+                                                        )
+                                                    }
+                                                    placeholder="Link dokumentasi (opsional, mis. Google Drive)"
+                                                    className="h-8 text-xs"
+                                                />
+                                                <Input
+                                                    id={`complete-file-${req.id}`}
+                                                    type="file"
+                                                    multiple
+                                                    accept=".pdf,.jpg,.jpeg,.png,.webp"
+                                                    className="h-8 text-xs"
+                                                    onChange={(e) =>
+                                                        setCompleteMultiFiles(
+                                                            (prev) => ({
+                                                                ...prev,
+                                                                [req.id]:
+                                                                    Array.from(
+                                                                        e.target
+                                                                            .files ??
+                                                                            [],
+                                                                    ),
+                                                            }),
+                                                        )
+                                                    }
+                                                    data-test={`complete-file-input-${req.id}`}
+                                                />
+                                                {(
+                                                    completeMultiFiles[
+                                                        req.id
+                                                    ] ?? []
+                                                ).length > 0 && (
+                                                    <p className="text-[11px] text-emerald-700 dark:text-emerald-400">
+                                                        {
+                                                            completeMultiFiles[
+                                                                req.id
+                                                            ].length
+                                                        }{' '}
+                                                        file dipilih
+                                                    </p>
+                                                )}
+                                            </div>
+                                        ) : (
+                                            <Input
+                                                id={`complete-file-${req.id}`}
+                                                type="file"
+                                                accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.jpg,.jpeg,.png,.webp"
+                                                className="h-8 text-xs"
+                                                onChange={(e) =>
+                                                    setCompleteFiles(
+                                                        (prev) => ({
+                                                            ...prev,
+                                                            [req.id]:
+                                                                e.target
+                                                                    .files?.[0] ??
+                                                                null,
+                                                        }),
+                                                    )
+                                                }
+                                                data-test={`complete-file-input-${req.id}`}
+                                            />
+                                        )}
                                     </div>
                                 ))}
                             </div>
@@ -1551,64 +2626,198 @@ export default function EventShow({
 
             {/* Modal Tambah Peserta Satuan */}
             <Dialog open={addOpen} onOpenChange={setAddOpen}>
-                <DialogContent className="sm:max-w-md">
+                <DialogContent className="sm:max-w-lg">
                     <DialogHeader>
                         <DialogTitle>Tambah Peserta Undangan</DialogTitle>
                         <DialogDescription>
-                            Kode undangan pendek dan token QR unik 40 karakter
-                            dibuat otomatis.
+                            Kode undangan pendek dan QR Code unik dibuat
+                            otomatis. Jika email diisi, undangan juga akan
+                            dikirim ke email saat pengiriman notifikasi.
                         </DialogDescription>
                     </DialogHeader>
                     <form onSubmit={handleAddSubmit} className="space-y-4">
-                        <div className="grid gap-2">
-                            <Label htmlFor="inv-name">Nama Peserta *</Label>
-                            <Input
-                                id="inv-name"
-                                value={addForm.data.invitee_name}
-                                onChange={(e) =>
-                                    addForm.setData(
-                                        'invitee_name',
-                                        e.target.value,
-                                    )
-                                }
-                                required
-                            />
-                            <InputError message={addForm.errors.invitee_name} />
+                        <div className="grid gap-4 sm:grid-cols-2">
+                            <div className="grid gap-2">
+                                <Label htmlFor="inv-name">
+                                    Nama Lengkap *
+                                </Label>
+                                <Input
+                                    id="inv-name"
+                                    value={addForm.data.invitee_name}
+                                    onChange={(e) =>
+                                        addForm.setData(
+                                            'invitee_name',
+                                            e.target.value,
+                                        )
+                                    }
+                                    placeholder="Nama lengkap peserta"
+                                    required
+                                />
+                                <InputError
+                                    message={addForm.errors.invitee_name}
+                                />
+                            </div>
+                            <div className="grid gap-2">
+                                <Label htmlFor="inv-gender">
+                                    Jenis Kelamin *
+                                </Label>
+                                <Select
+                                    value={
+                                        addForm.data.invitee_gender || undefined
+                                    }
+                                    onValueChange={(val) =>
+                                        addForm.setData(
+                                            'invitee_gender',
+                                            val as 'L' | 'P',
+                                        )
+                                    }
+                                >
+                                    <SelectTrigger
+                                        id="inv-gender"
+                                        data-test="add-inv-gender"
+                                    >
+                                        <SelectValue placeholder="Pilih L / P" />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        <SelectItem value="L">
+                                            Laki-laki
+                                        </SelectItem>
+                                        <SelectItem value="P">
+                                            Perempuan
+                                        </SelectItem>
+                                    </SelectContent>
+                                </Select>
+                                <InputError
+                                    message={addForm.errors.invitee_gender}
+                                />
+                            </div>
                         </div>
-                        <div className="grid gap-2">
-                            <Label htmlFor="inv-inst">Instansi / Jabatan</Label>
-                            <Input
-                                id="inv-inst"
-                                value={addForm.data.invitee_institution}
-                                onChange={(e) =>
-                                    addForm.setData(
-                                        'invitee_institution',
-                                        e.target.value,
-                                    )
-                                }
-                            />
-                            <InputError
-                                message={addForm.errors.invitee_institution}
-                            />
+
+                        <div className="grid gap-4 sm:grid-cols-2">
+                            <div className="grid gap-2">
+                                <Label htmlFor="inv-inst">Instansi</Label>
+                                {institutionQuotas.length > 0 &&
+                                event.lock_institutions ? (
+                                    <Select
+                                        value={
+                                            addForm.data
+                                                .event_institution_quota_id ||
+                                            undefined
+                                        }
+                                        onValueChange={(val) => {
+                                            const found =
+                                                institutionQuotas.find(
+                                                    (q) =>
+                                                        String(q.id) === val,
+                                                );
+                                            addForm.setData({
+                                                ...addForm.data,
+                                                event_institution_quota_id: val,
+                                                invitee_institution:
+                                                    found?.institution_name ??
+                                                    '',
+                                            });
+                                        }}
+                                    >
+                                        <SelectTrigger id="inv-inst">
+                                            <SelectValue placeholder="Pilih instansi terdaftar" />
+                                        </SelectTrigger>
+                                        <SelectContent>
+                                            {institutionQuotas.map((q) => (
+                                                <SelectItem
+                                                    key={q.id}
+                                                    value={String(q.id)}
+                                                    disabled={q.used >= q.quota}
+                                                >
+                                                    {q.institution_name} (
+                                                    {q.used}/{q.quota})
+                                                </SelectItem>
+                                            ))}
+                                        </SelectContent>
+                                    </Select>
+                                ) : (
+                                    <Input
+                                        id="inv-inst"
+                                        value={addForm.data.invitee_institution}
+                                        onChange={(e) =>
+                                            addForm.setData(
+                                                'invitee_institution',
+                                                e.target.value,
+                                            )
+                                        }
+                                        placeholder="Contoh: Bappeda Kota Mataram"
+                                    />
+                                )}
+                                <InputError
+                                    message={
+                                        addForm.errors.invitee_institution ||
+                                        addForm.errors
+                                            .event_institution_quota_id
+                                    }
+                                />
+                            </div>
+                            <div className="grid gap-2">
+                                <Label htmlFor="inv-pos">Jabatan</Label>
+                                <Input
+                                    id="inv-pos"
+                                    value={addForm.data.invitee_position}
+                                    onChange={(e) =>
+                                        addForm.setData(
+                                            'invitee_position',
+                                            e.target.value,
+                                        )
+                                    }
+                                    placeholder="Contoh: Kepala Bidang"
+                                />
+                                <InputError
+                                    message={addForm.errors.invitee_position}
+                                />
+                            </div>
                         </div>
-                        <div className="grid gap-2">
-                            <Label htmlFor="inv-wa">Nomor WhatsApp *</Label>
-                            <Input
-                                id="inv-wa"
-                                value={addForm.data.invitee_phone_wa}
-                                onChange={(e) =>
-                                    addForm.setData(
-                                        'invitee_phone_wa',
-                                        e.target.value,
-                                    )
-                                }
-                                placeholder="081234567890"
-                                required
-                            />
-                            <InputError
-                                message={addForm.errors.invitee_phone_wa}
-                            />
+
+                        <div className="grid gap-4 sm:grid-cols-2">
+                            <div className="grid gap-2">
+                                <Label htmlFor="inv-wa">
+                                    Nomor WhatsApp *
+                                </Label>
+                                <Input
+                                    id="inv-wa"
+                                    value={addForm.data.invitee_phone_wa}
+                                    onChange={(e) =>
+                                        addForm.setData(
+                                            'invitee_phone_wa',
+                                            e.target.value,
+                                        )
+                                    }
+                                    placeholder="081234567890"
+                                    required
+                                />
+                                <InputError
+                                    message={addForm.errors.invitee_phone_wa}
+                                />
+                            </div>
+                            <div className="grid gap-2">
+                                <Label htmlFor="inv-email">
+                                    Email (Opsional)
+                                </Label>
+                                <Input
+                                    id="inv-email"
+                                    type="email"
+                                    value={addForm.data.invitee_email}
+                                    onChange={(e) =>
+                                        addForm.setData(
+                                            'invitee_email',
+                                            e.target.value,
+                                        )
+                                    }
+                                    placeholder="peserta@instansi.go.id"
+                                />
+                                <InputError
+                                    message={addForm.errors.invitee_email}
+                                />
+                            </div>
                         </div>
+
                         <DialogFooter>
                             <Button
                                 type="button"
@@ -1617,7 +2826,11 @@ export default function EventShow({
                             >
                                 Batal
                             </Button>
-                            <Button type="submit" disabled={addForm.processing}>
+                            <Button
+                                type="submit"
+                                disabled={addForm.processing || isQuotaFull}
+                                data-test="save-participant-btn"
+                            >
                                 {addForm.processing
                                     ? 'Menyimpan...'
                                     : 'Simpan Peserta'}
@@ -1627,6 +2840,116 @@ export default function EventShow({
                 </DialogContent>
             </Dialog>
 
+            {/* Modal Pengaturan Kolom Cetak PDF Daftar Hadir */}
+            <Dialog open={pdfColsOpen} onOpenChange={setPdfColsOpen}>
+                <DialogContent
+                    className="sm:max-w-md"
+                    data-test="pdf-columns-modal"
+                >
+                    <DialogHeader>
+                        <DialogTitle className="flex items-center gap-2">
+                            <SlidersHorizontal className="size-5 text-mayura-teal" />
+                            <span>Atur Kolom Cetak PDF Daftar Hadir</span>
+                        </DialogTitle>
+                        <DialogDescription>
+                            Kolom <strong>No</strong> dan{' '}
+                            <strong>Nama Lengkap</strong> selalu tampil wajib di
+                            sebelah kiri. Pilih kolom tambahan yang ditampilkan
+                            untuk kegiatan ini.
+                        </DialogDescription>
+                    </DialogHeader>
+                    <div className="space-y-3">
+                        <div className="rounded-lg border bg-muted/40 p-3 text-xs">
+                            <div className="mb-1.5 font-semibold text-muted-foreground uppercase">
+                                Kolom Wajib (Kiri)
+                            </div>
+                            <div className="flex flex-wrap gap-2">
+                                <Badge variant="secondary">1. No</Badge>
+                                <Badge variant="secondary">
+                                    2. Nama Lengkap
+                                </Badge>
+                            </div>
+                        </div>
+
+                        <div className="space-y-2">
+                            <div className="text-xs font-semibold text-muted-foreground uppercase">
+                                Kolom Opsional
+                            </div>
+                            <div className="grid grid-cols-2 gap-2">
+                                {pdfColumnOptions.map((col) => {
+                                    const checked = selectedPdfCols.includes(
+                                        col.key,
+                                    );
+                                    return (
+                                        <label
+                                            key={col.key}
+                                            className="flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-xs hover:bg-muted/30"
+                                        >
+                                            <Checkbox
+                                                checked={checked}
+                                                onCheckedChange={(isChecked) =>
+                                                    setSelectedPdfCols((prev) =>
+                                                        isChecked === true
+                                                            ? Array.from(
+                                                                  new Set([
+                                                                      ...prev,
+                                                                      col.key,
+                                                                  ]),
+                                                              )
+                                                            : prev.filter(
+                                                                  (k) =>
+                                                                      k !==
+                                                                      col.key,
+                                                              ),
+                                                    )
+                                                }
+                                            />
+                                            <span>{col.label}</span>
+                                        </label>
+                                    );
+                                })}
+                            </div>
+                        </div>
+                    </div>
+                    <DialogFooter>
+                        <Button
+                            type="button"
+                            variant="outline"
+                            onClick={() => setPdfColsOpen(false)}
+                        >
+                            Batal
+                        </Button>
+                        <Button
+                            type="button"
+                            variant="secondary"
+                            disabled={savingPdfCols}
+                            onClick={() => handleSavePdfColumns(false)}
+                            data-test="save-pdf-columns-btn"
+                        >
+                            Simpan
+                        </Button>
+                        <Button
+                            type="button"
+                            disabled={savingPdfCols}
+                            onClick={() => handleSavePdfColumns(true)}
+                            className="bg-mayura-teal text-white hover:bg-teal-600"
+                        >
+                            <FileDown className="mr-1.5 size-4" />
+                            Simpan &amp; Cetak PDF
+                        </Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
+
+            {/* Modal Tanda Tangan Peserta Hadir (TTD) */}
+            <SignaturePadModal
+                invitation={signingInvitation}
+                open={signingInvitation !== null}
+                onOpenChange={(open) => {
+                    if (!open) setSigningInvitation(null);
+                }}
+            />
+
             {/* Modal Impor Excel/CSV Peserta */}
             <Dialog open={importOpen} onOpenChange={setImportOpen}>
                 <DialogContent className="sm:max-w-md">
@@ -1634,8 +2957,9 @@ export default function EventShow({
                         <DialogTitle>Impor Peserta Undangan</DialogTitle>
                         <DialogDescription>
                             Unggah file Excel (`.xlsx`/`.xls`) atau `.csv`
-                            dengan kolom `invitee_name`, `invitee_institution`,
-                            dan `invitee_phone_wa`.
+                            dengan kolom `invitee_name`, `invitee_gender` (`L`/`P`),
+                            `invitee_institution`, `invitee_position`,
+                            `invitee_phone_wa`, dan `invitee_email`.
                         </DialogDescription>
                     </DialogHeader>
                     <form onSubmit={handleImportSubmit} className="space-y-4">

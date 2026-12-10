@@ -3,18 +3,21 @@
 namespace App\Http\Controllers;
 
 use App\Enums\CheckinStatusEnum;
+use App\Enums\WaLogStatusEnum;
 use App\Exports\InvitationsTemplateExport;
 use App\Http\Requests\Event\ImportInvitationsRequest;
 use App\Http\Requests\Event\StoreInvitationRequest;
 use App\Imports\InvitationsImport;
 use App\Models\Event;
 use App\Models\Invitation;
+use App\Models\Scopes\SatkerScope;
 use App\Models\User;
 use App\Services\InvitationService;
 use App\Support\AuditLogger;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response as HttpResponse;
+use Illuminate\Support\Facades\Storage;
 use Maatwebsite\Excel\Facades\Excel;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
@@ -72,9 +75,11 @@ class InvitationController extends Controller
         $actor = $request->user();
         $result = $invitationService->importParticipants($event, $rows, $actor, $request);
 
+        $quotaNote = $result['quota_reached'] ? ' (batas kuota peserta event tercapai).' : '.';
+
         return back()->with(
             'success',
-            "Impor selesai: {$result['imported']} peserta ditambahkan, {$result['skipped']} baris dilewati/duplikat.",
+            "Impor selesai: {$result['imported']} peserta ditambahkan, {$result['skipped']} baris dilewati/duplikat{$quotaNote}",
         );
     }
 
@@ -99,6 +104,23 @@ class InvitationController extends Controller
         return response($content, 200, $headers);
     }
 
+    public function publicQrPng(
+        string $token,
+        InvitationService $invitationService,
+    ): HttpResponse {
+        $invitation = Invitation::withoutGlobalScope(SatkerScope::class)
+            ->where('qr_token', $token)
+            ->firstOrFail();
+
+        $content = $invitationService->renderQrCode($invitation, 'png');
+
+        return response($content, 200, [
+            'Content-Type' => 'image/png',
+            'Content-Disposition' => "inline; filename=\"qr-{$invitation->invite_code}.png\"",
+            'Cache-Control' => 'public, max-age=86400',
+        ]);
+    }
+
     public function queueWa(
         Request $request,
         Invitation $invitation,
@@ -106,12 +128,64 @@ class InvitationController extends Controller
     ): RedirectResponse {
         $this->authorize('sendWa', $invitation);
 
-        $invitationService->queueWhatsApp($invitation, $request->user(), $request);
+        $log = $invitationService->queueWhatsApp($invitation, $request->user(), $request);
+
+        if ($log->status === WaLogStatusEnum::FAILED) {
+            return back()->with(
+                'error',
+                "Pengiriman undangan WhatsApp untuk {$invitation->invitee_name} ({$invitation->invite_code}) gagal. Periksa konfigurasi WA Gateway.",
+            );
+        }
+
+        $invitation->refresh();
+        $channelNote = $invitation->email_sent_at !== null ? 'WhatsApp (QR PNG) & Email' : 'WhatsApp (QR PNG)';
 
         return back()->with(
             'success',
-            "Undangan WhatsApp untuk {$invitation->invitee_name} ({$invitation->invite_code}) masuk antrean.",
+            "Undangan {$channelNote} untuk {$invitation->invitee_name} ({$invitation->invite_code}) berhasil dikirim.",
         );
+    }
+
+    public function storeSignature(
+        Request $request,
+        Invitation $invitation,
+        InvitationService $invitationService,
+    ): RedirectResponse {
+        $this->authorize('verify', Invitation::class);
+
+        $validated = $request->validate([
+            'signature_data' => ['required', 'string'],
+        ], [
+            'signature_data.required' => 'Tanda tangan peserta wajib diisi terlebih dahulu.',
+        ]);
+
+        $invitationService->saveSignature(
+            $invitation,
+            (string) $validated['signature_data'],
+            $request->user(),
+            $request,
+        );
+
+        return back()->with(
+            'success',
+            "Tanda tangan peserta {$invitation->invitee_name} ({$invitation->invite_code}) berhasil disimpan.",
+        );
+    }
+
+    public function showSignature(Invitation $invitation): HttpResponse
+    {
+        $this->authorize('view', $invitation);
+        abort_unless($invitation->hasSignature(), 404);
+
+        $disk = Storage::disk(InvitationService::QR_STORAGE_DISK);
+        $path = (string) $invitation->signature_path;
+        abort_unless($disk->exists($path), 404);
+
+        return response((string) $disk->get($path), 200, [
+            'Content-Type' => 'image/png',
+            'Content-Disposition' => "inline; filename=\"ttd-{$invitation->invite_code}.png\"",
+            'Cache-Control' => 'private, max-age=3600',
+        ]);
     }
 
     public function queueAllWa(

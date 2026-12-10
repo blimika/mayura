@@ -7,6 +7,8 @@ use App\Models\Satker;
 use App\Models\ServiceType;
 use App\Models\Unit;
 use App\Models\User;
+use App\Models\Visit;
+use App\Models\Visitor;
 use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
@@ -302,5 +304,74 @@ class MasterDataCrudTest extends TestCase
                 'required' => true,
             ],
         ], $created->custom_fields);
+    }
+
+    public function test_admin_can_see_unit_usage_counts_and_delete_unit_with_detach_or_reassignment(): void
+    {
+        $satker = Satker::factory()->create(['code' => '5271', 'slug' => 'mataram']);
+        $admin = User::factory()->withRole(RoleEnum::ADMIN)->create(['satker_id' => $satker->id]);
+
+        $unusedUnit = Unit::factory()->create(['satker_id' => $satker->id, 'code' => 'UNUSED', 'name' => 'Unit Kosong']);
+        $targetUnit = Unit::factory()->create(['satker_id' => $satker->id, 'code' => 'UMUM', 'name' => 'Subbagian Umum']);
+        $unitWithVisit = Unit::factory()->create(['satker_id' => $satker->id, 'code' => 'SOSIAL', 'name' => 'Statistik Sosial']);
+        $unitForReassign = Unit::factory()->create(['satker_id' => $satker->id, 'code' => 'DIST', 'name' => 'Statistik Distribusi']);
+
+        $visitor = Visitor::factory()->create(['satker_id' => $satker->id]);
+        $visit1 = Visit::factory()->create([
+            'satker_id' => $satker->id,
+            'visitor_id' => $visitor->id,
+            'target_unit_id' => $unitWithVisit->id,
+        ]);
+        $visit2 = Visit::factory()->create([
+            'satker_id' => $satker->id,
+            'visitor_id' => $visitor->id,
+            'target_unit_id' => $unitForReassign->id,
+        ]);
+        $staff = User::factory()->withRole(RoleEnum::OPERATOR)->create([
+            'satker_id' => $satker->id,
+            'unit_id' => $unitForReassign->id,
+        ]);
+
+        // 1. Units index includes full relation counts (users, visits, requests, events)
+        $this->actingAs($admin)
+            ->get(route('units.index'))
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->component('units/index')
+                ->has('allUnits', 4),
+            );
+
+        // 2. Unused unit deletes cleanly without force
+        $this->actingAs($admin)
+            ->delete(route('units.destroy', $unusedUnit))
+            ->assertRedirect(route('units.index'));
+        $this->assertDatabaseMissing('units', ['id' => $unusedUnit->id]);
+
+        // 3. Unit with visits (even with 0 users) without force returns specific error naming visits count
+        $this->actingAs($admin)
+            ->delete(route('units.destroy', $unitWithVisit))
+            ->assertRedirect()
+            ->assertSessionHas('error', fn (string $msg): bool => str_contains($msg, '1 kunjungan tamu'));
+        $this->assertDatabaseHas('units', ['id' => $unitWithVisit->id]);
+
+        // 4. Force delete without reassignment detaches visit (target_unit_id = null) and deletes unit
+        $this->actingAs($admin)
+            ->delete(route('units.destroy', $unitWithVisit), ['force' => true])
+            ->assertRedirect(route('units.index'))
+            ->assertSessionHas('success');
+        $this->assertDatabaseMissing('units', ['id' => $unitWithVisit->id]);
+        $this->assertNull($visit1->refresh()->target_unit_id);
+
+        // 5. Force delete with reassign_to_unit_id moves linked staff & visits to targetUnit and deletes old unit
+        $this->actingAs($admin)
+            ->delete(route('units.destroy', $unitForReassign), [
+                'force' => true,
+                'reassign_to_unit_id' => $targetUnit->id,
+            ])
+            ->assertRedirect(route('units.index'))
+            ->assertSessionHas('success');
+        $this->assertDatabaseMissing('units', ['id' => $unitForReassign->id]);
+        $this->assertSame($targetUnit->id, $staff->refresh()->unit_id);
+        $this->assertSame($targetUnit->id, $visit2->refresh()->target_unit_id);
     }
 }

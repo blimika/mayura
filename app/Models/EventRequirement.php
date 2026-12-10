@@ -7,6 +7,7 @@ use App\Enums\EventRequirementStageEnum;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Carbon;
 
 /**
@@ -22,6 +23,7 @@ use Illuminate\Support\Carbon;
  * @property string|null $original_filename
  * @property string|null $mime_type
  * @property int|null $file_size
+ * @property string|null $external_url
  * @property string|null $notes
  * @property int|null $uploaded_by
  * @property Carbon|null $uploaded_at
@@ -40,6 +42,7 @@ use Illuminate\Support\Carbon;
     'original_filename',
     'mime_type',
     'file_size',
+    'external_url',
     'notes',
     'uploaded_by',
     'uploaded_at',
@@ -78,8 +81,39 @@ class EventRequirement extends Model
         return $this->belongsTo(User::class, 'uploaded_by');
     }
 
+    /**
+     * @return HasMany<EventRequirementFile, $this>
+     */
+    public function files(): HasMany
+    {
+        return $this->hasMany(EventRequirementFile::class, 'event_requirement_id')
+            ->orderBy('id');
+    }
+
+    public function isDocumentation(): bool
+    {
+        $category = strtoupper(trim($this->category));
+        $title = strtolower(trim($this->title));
+
+        return $category === 'DOKUMENTASI'
+            || str_contains($title, 'dokumentasi')
+            || str_contains($title, 'foto');
+    }
+
     public function isUploaded(): bool
     {
-        return $this->file_path !== null && trim($this->file_path) !== '';
+        if ($this->file_path !== null && trim($this->file_path) !== '') {
+            return true;
+        }
+
+        if ($this->external_url !== null && trim($this->external_url) !== '') {
+            return true;
+        }
+
+        if ($this->relationLoaded('files')) {
+            return $this->files->isNotEmpty();
+        }
+
+        return $this->files()->exists();
     }
 }

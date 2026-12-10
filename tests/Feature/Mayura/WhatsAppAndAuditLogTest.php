@@ -59,7 +59,8 @@ class WhatsAppAndAuditLogTest extends TestCase
         Http::fake([
             'https://wa-gateway.test/*' => Http::sequence()
                 ->push(['ok' => false], 500)
-                ->push(['ok' => true, 'id' => 'msg-99'], 200),
+                ->push(['ok' => true, 'id' => 'msg-99'], 200)
+                ->push(['ok' => true, 'id' => 'msg-file-1'], 200),
         ]);
 
         $failedLog = $waService->dispatch($satker, '081234560002', WaTemplateTypeEnum::UPDATE_STATUS, 'Gagal pertama');
@@ -93,9 +94,29 @@ class WhatsAppAndAuditLogTest extends TestCase
         $this->assertNotNull($failedLog->sent_at);
 
         Http::assertSent(fn ($request) => $request->url() === 'https://wa-gateway.test/send'
-            && $request['phone'] === '081234560002'
-            && $request['message'] === 'Gagal pertama'
-            && $request['token'] === 'secret-wa-token');
+            && $request->hasHeader('X-API-KEY', 'secret-wa-token')
+            && $request->hasHeader('Accept', 'application/json')
+            && $request['number'] === '6281234560002'
+            && $request['type'] === 'text'
+            && $request['message'] === 'Gagal pertama');
+
+        // 3. Dispatch with file URL sends type=file payload
+        $fileLog = $waService->dispatch(
+            $satker,
+            '081234560003',
+            WaTemplateTypeEnum::UNDANGAN,
+            'Silakan unduh dokumen terlampir.',
+            'https://example.com/undangan.pdf',
+        );
+        $this->assertSame(WaLogStatusEnum::SENT, $fileLog->status);
+        $this->assertSame('https://example.com/undangan.pdf', $fileLog->file_url);
+
+        Http::assertSent(fn ($request) => $request->url() === 'https://wa-gateway.test/send'
+            && $request->hasHeader('X-API-KEY', 'secret-wa-token')
+            && $request['number'] === '6281234560003'
+            && $request['type'] === 'file'
+            && $request['url'] === 'https://example.com/undangan.pdf'
+            && $request['message'] === 'Silakan unduh dokumen terlampir.');
 
         $this->assertDatabaseHas('audit_logs', [
             'satker_id' => $satker->id,

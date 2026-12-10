@@ -3,6 +3,7 @@
 namespace App\Http\Requests\Event;
 
 use App\Concerns\ResolvesTargetSatker;
+use App\Enums\EventInvitationModeEnum;
 use App\Enums\EventRequirementStageEnum;
 use App\Enums\EventStatusEnum;
 use App\Models\Event;
@@ -37,6 +38,10 @@ class EventRequest extends FormRequest
         $startTime = is_string($this->input('start_time')) ? trim($this->input('start_time')) : $this->input('start_time');
         $endTime = is_string($this->input('end_time')) ? trim($this->input('end_time')) : $this->input('end_time');
         $unitId = $this->input('unit_id');
+        $maxParticipants = $this->input('max_participants');
+        $invitationMode = is_string($this->input('invitation_mode')) && trim($this->input('invitation_mode')) !== ''
+            ? strtoupper(trim($this->input('invitation_mode')))
+            : ($event?->invitation_mode->value ?? EventInvitationModeEnum::DIRECT->value);
 
         $payload = [
             'satker_id' => $resolvedSatkerId,
@@ -44,8 +49,32 @@ class EventRequest extends FormRequest
             'start_time' => is_string($startTime) && strlen($startTime) >= 5 ? substr($startTime, 0, 5) : $startTime,
             'end_time' => is_string($endTime) && $endTime !== '' ? substr($endTime, 0, 5) : null,
             'unit_id' => is_numeric($unitId) ? (int) $unitId : null,
+            'max_participants' => is_numeric($maxParticipants) && (int) $maxParticipants > 0 ? (int) $maxParticipants : null,
+            'invitation_mode' => $invitationMode,
+            'lock_institutions' => $this->has('lock_institutions')
+                ? filter_var($this->input('lock_institutions'), FILTER_VALIDATE_BOOLEAN)
+                : ($event?->lock_institutions ?? true),
             'status' => $this->input('status') ?: EventStatusEnum::ACTIVE->value,
         ];
+
+        if ($this->has('institution_quotas') && is_array($this->input('institution_quotas'))) {
+            $normalizedQuotas = [];
+            foreach ($this->input('institution_quotas') as $index => $quotaItem) {
+                if (! is_array($quotaItem)) {
+                    continue;
+                }
+                $instName = is_string($quotaItem['institution_name'] ?? null) ? trim($quotaItem['institution_name']) : '';
+                if ($instName === '') {
+                    continue;
+                }
+                $normalizedQuotas[$index] = [
+                    'id' => isset($quotaItem['id']) && is_numeric($quotaItem['id']) ? (int) $quotaItem['id'] : null,
+                    'institution_name' => $instName,
+                    'quota' => is_numeric($quotaItem['quota'] ?? null) ? max(1, (int) $quotaItem['quota']) : 1,
+                ];
+            }
+            $payload['institution_quotas'] = array_values($normalizedQuotas);
+        }
 
         if ($this->has('requirements') && is_array($this->input('requirements'))) {
             $normalizedRequirements = [];
@@ -65,6 +94,9 @@ class EventRequest extends FormRequest
                     'is_required' => filter_var($item['is_required'] ?? true, FILTER_VALIDATE_BOOLEAN),
                     'notes' => is_string($item['notes'] ?? null) && trim($item['notes']) !== ''
                         ? trim($item['notes'])
+                        : null,
+                    'external_url' => is_string($item['external_url'] ?? null) && trim($item['external_url']) !== ''
+                        ? trim($item['external_url'])
                         : null,
                 ];
             }
@@ -101,6 +133,15 @@ class EventRequest extends FormRequest
                 }),
             ],
             'status' => ['required', Rule::enum(EventStatusEnum::class)],
+            'max_participants' => ['nullable', 'integer', 'min:1', 'max:100000'],
+            'invitation_mode' => ['required', Rule::enum(EventInvitationModeEnum::class)],
+            'lock_institutions' => ['boolean'],
+            'attendance_pdf_columns' => ['nullable', 'array'],
+            'attendance_pdf_columns.*' => ['string', Rule::in(array_keys(Event::ATTENDANCE_PDF_COLUMN_LABELS))],
+            'institution_quotas' => ['nullable', 'array', 'max:100'],
+            'institution_quotas.*.id' => ['nullable', 'integer'],
+            'institution_quotas.*.institution_name' => ['required', 'string', 'max:255'],
+            'institution_quotas.*.quota' => ['required', 'integer', 'min:1', 'max:10000'],
             'requirements' => ['nullable', 'array', 'max:25'],
             'requirements.*.id' => ['nullable', 'integer'],
             'requirements.*.title' => ['required', 'string', 'max:150'],
@@ -108,8 +149,16 @@ class EventRequest extends FormRequest
             'requirements.*.stage' => ['required', Rule::enum(EventRequirementStageEnum::class)],
             'requirements.*.is_required' => ['boolean'],
             'requirements.*.notes' => ['nullable', 'string', 'max:500'],
+            'requirements.*.external_url' => ['nullable', 'url:http,https', 'max:1000'],
             'requirements.*.file' => [
                 'nullable',
+                'file',
+                'mimes:pdf,doc,docx,xls,xlsx,ppt,pptx,jpg,jpeg,png,webp',
+                'max:10240',
+            ],
+            'requirements.*.files' => ['nullable', 'array', 'max:20'],
+            'requirements.*.files.*' => [
+                'required',
                 'file',
                 'mimes:pdf,doc,docx,xls,xlsx,ppt,pptx,jpg,jpeg,png,webp',
                 'max:10240',

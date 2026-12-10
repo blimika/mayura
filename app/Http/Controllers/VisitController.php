@@ -22,10 +22,12 @@ use App\Models\Unit;
 use App\Models\User;
 use App\Models\Visit;
 use App\Services\VisitService;
+use App\Support\AuditLogger;
 use App\Support\SatkerContext;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Storage;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -350,5 +352,46 @@ class VisitController extends Controller
             'success',
             "Tiket lanjutan {$ticket->ticket_number} berhasil dibuat (PIN: {$ticket->tracking_pin}). Kunjungan lobi ditandai selesai.",
         );
+    }
+
+    public function destroy(Request $request, Visit $visit): RedirectResponse
+    {
+        $this->authorize('delete', $visit);
+
+        if ($visit->linked_request_id !== null) {
+            return back()->with(
+                'error',
+                "Kunjungan {$visit->visit_code} sudah terhubung ke tiket layanan lanjutan sehingga tidak dapat dihapus.",
+            );
+        }
+
+        $deletedId = $visit->id;
+        $satkerId = $visit->satker_id;
+        $visitCode = $visit->visit_code;
+        $photoUrl = $visit->photo_url;
+        $attachmentUrl = $visit->attachment_url;
+
+        $visit->delete();
+
+        foreach ([$photoUrl, $attachmentUrl] as $publicUrl) {
+            if (is_string($publicUrl) && str_starts_with($publicUrl, '/storage/')) {
+                $relativePath = substr($publicUrl, strlen('/storage/'));
+                if ($relativePath !== '') {
+                    Storage::disk('public')->delete($relativePath);
+                }
+            }
+        }
+
+        AuditLogger::record(
+            $request,
+            $request->user(),
+            'DELETE',
+            'visits',
+            $deletedId,
+            $satkerId,
+            ['visit_code' => $visitCode],
+        );
+
+        return to_route('visits.index')->with('success', "Data kunjungan {$visitCode} berhasil dihapus.");
     }
 }

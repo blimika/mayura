@@ -37,6 +37,7 @@ use Illuminate\Support\Carbon;
  * @property int|null $linked_request_id
  * @property Carbon $checkin_at
  * @property Carbon|null $called_at
+ * @property Carbon|null $served_at
  * @property int $call_count
  * @property Carbon|null $checkout_at
  * @property Carbon|null $feedback_reminded_at
@@ -66,6 +67,7 @@ use Illuminate\Support\Carbon;
     'linked_request_id',
     'checkin_at',
     'called_at',
+    'served_at',
     'call_count',
     'checkout_at',
     'feedback_reminded_at',
@@ -92,6 +94,7 @@ class Visit extends Model
             'status' => VisitStatusEnum::class,
             'checkin_at' => 'datetime',
             'called_at' => 'datetime',
+            'served_at' => 'datetime',
             'call_count' => 'integer',
             'checkout_at' => 'datetime',
             'feedback_reminded_at' => 'datetime',

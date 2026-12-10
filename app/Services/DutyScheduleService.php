@@ -25,6 +25,7 @@ class DutyScheduleService
 
     public function __construct(
         private readonly WhatsAppService $whatsAppService,
+        private readonly MessageTemplateService $messageTemplateService,
     ) {}
 
     /**
@@ -461,14 +462,21 @@ class DutyScheduleService
                     ? 'Petugas Resepsionis'
                     : "Petugas PST (Slot {$entry->slot_number})";
 
-                $messageBody = "[{$appName} {$satker->code}] Pengingat Jadwal Petugas Jaga\n"
-                    ."Selamat pagi {$officer->full_name},\n\n"
-                    ."Anda terjadwal bertugas hari ini ({$dateLabel}) di {$satker->name} sebagai:\n"
-                    ."*{$myRoleLabel}*\n\n"
-                    ."Tim Petugas Jaga Hari Ini:\n"
-                    ."{$teamSummaryLines}"
-                    .($entry->notes ? "\n\nCatatan: {$entry->notes}" : '')
-                    ."\n\nMohon bersiap sebelum layanan dimulai pukul 08.00 WITA. Terima kasih.";
+                $messageBody = $this->messageTemplateService->renderWhatsApp(
+                    $satker,
+                    WaTemplateTypeEnum::JADWAL_JAGA,
+                    [
+                        'app_name' => $appName,
+                        'satker_code' => $satker->code,
+                        'satker_name' => $satker->name,
+                        'officer_name' => $officer->full_name,
+                        'date_label' => $dateLabel,
+                        'role_label' => $myRoleLabel,
+                        'team_summary' => $teamSummaryLines,
+                        'notes' => (string) ($entry->notes ?? ''),
+                        'notes_section' => $entry->notes ? "\n\nCatatan: {$entry->notes}" : '',
+                    ],
+                );
 
                 $log = $this->whatsAppService->dispatch(
                     $satker,

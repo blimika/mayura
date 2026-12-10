@@ -3,15 +3,18 @@ import {
     AlertTriangle,
     Building2,
     CheckCircle2,
+    FileText,
     KeyRound,
     Link2,
     Mail,
     MapPin,
     MessageSquareText,
+    Paperclip,
     Phone,
     Save,
     Send,
     Settings,
+    Upload,
 } from 'lucide-react';
 import InputError from '@/components/input-error';
 import PasswordInput from '@/components/password-input';
@@ -49,11 +52,14 @@ type GatewayStatus = {
     usingSatkerUrl: boolean;
 };
 
+type WaTestMessageType = 'text' | 'file';
+
 type WaTestResult = {
     success: boolean;
     http_status: number | null;
     message: string;
     phone: string;
+    type?: WaTestMessageType;
     tested_at: string;
 };
 
@@ -80,8 +86,19 @@ export default function MasterSettingsIndex({
         wa_gateway_api_key: settings.wa_gateway_api_key,
     });
 
-    const testForm = useForm({
+    const testForm = useForm<{
+        test_phone: string;
+        test_type: WaTestMessageType;
+        test_file: File | null;
+        test_file_url: string;
+        test_message: string;
+        wa_gateway_url: string;
+        wa_gateway_api_key: string;
+    }>({
         test_phone: defaultTestPhone,
+        test_type: 'text',
+        test_file: null,
+        test_file_url: '',
         test_message: '',
         wa_gateway_url: '',
         wa_gateway_api_key: '',
@@ -99,12 +116,20 @@ export default function MasterSettingsIndex({
 
         testForm.transform((data) => ({
             ...data,
+            test_file: data.test_type === 'file' ? data.test_file : null,
+            test_file_url:
+                data.test_type === 'file'
+                    ? data.test_file_url.trim() || null
+                    : null,
             wa_gateway_url: form.data.wa_gateway_url.trim() || null,
             wa_gateway_api_key: form.data.wa_gateway_api_key.trim() || null,
         }));
 
         testForm.post(testWa.url(), {
             preserveScroll: true,
+            forceFormData:
+                testForm.data.test_type === 'file' &&
+                testForm.data.test_file !== null,
         });
     };
 
@@ -306,7 +331,7 @@ export default function MasterSettingsIndex({
                                             e.target.value,
                                         )
                                     }
-                                    placeholder="https://gateway-anda.com/api/send"
+                                    placeholder="https://simawa.statsntb.id/api/send"
                                     className="font-mono text-sm"
                                     data-test="input-wa-gateway-url"
                                 />
@@ -336,7 +361,7 @@ export default function MasterSettingsIndex({
                                             e.target.value,
                                         )
                                     }
-                                    placeholder="Masukkan API Key / Token WA Gateway"
+                                    placeholder="Masukkan API Key WA Gateway"
                                     autoComplete="off"
                                     data-test="input-wa-gateway-api-key"
                                 />
@@ -345,8 +370,10 @@ export default function MasterSettingsIndex({
                                 />
                                 <p className="text-xs text-muted-foreground">
                                     Disimpan terenkripsi di database dan dikirim
-                                    sebagai Bearer Token, header{' '}
-                                    <code>X-API-Key</code>, serta payload JSON.
+                                    melalui header <code>X-API-KEY</code> dengan
+                                    payload JSON (<code>number</code>,{' '}
+                                    <code>type</code>, <code>message</code>, dan{' '}
+                                    <code>url</code> untuk berkas).
                                 </p>
                             </div>
 
@@ -380,9 +407,10 @@ export default function MasterSettingsIndex({
                             <span>Uji Coba WhatsApp Gateway (Test WA)</span>
                         </CardTitle>
                         <CardDescription>
-                            Kirim pesan percobaan menggunakan URL WA Gateway dan
-                            API Key yang sedang terisi di atas untuk memastikan
-                            koneksi berhasil sebelum digunakan operasional.
+                            Kirim pesan percobaan (teks maupun berkas)
+                            menggunakan URL WA Gateway dan API Key yang sedang
+                            terisi di atas untuk memastikan koneksi berhasil
+                            sebelum digunakan operasional.
                         </CardDescription>
                     </CardHeader>
                     <CardContent className="space-y-4">
@@ -416,71 +444,231 @@ export default function MasterSettingsIndex({
                             </Alert>
                         )}
 
-                        <form
-                            onSubmit={handleTestWa}
-                            className="grid gap-4 md:grid-cols-12 md:items-end"
-                        >
-                            <div className="grid gap-2 md:col-span-4">
-                                <Label htmlFor="ms-test-phone">
-                                    Nomor WhatsApp Tujuan *
-                                </Label>
-                                <Input
-                                    id="ms-test-phone"
-                                    value={testForm.data.test_phone}
-                                    onChange={(e) =>
-                                        testForm.setData(
-                                            'test_phone',
-                                            e.target.value,
-                                        )
-                                    }
-                                    placeholder="081234567890"
-                                    className="font-mono"
-                                    required
-                                    data-test="input-test-wa-phone"
-                                />
-                                <InputError
-                                    message={testForm.errors.test_phone}
-                                />
-                            </div>
+                        {(testForm.errors.wa_gateway_url ||
+                            testForm.errors.wa_gateway_api_key) && (
+                            <Alert variant="destructive">
+                                <AlertTriangle className="size-4" />
+                                <AlertTitle>
+                                    Konfigurasi WA Gateway Belum Valid
+                                </AlertTitle>
+                                <AlertDescription className="text-xs">
+                                    {testForm.errors.wa_gateway_url ||
+                                        testForm.errors.wa_gateway_api_key}
+                                </AlertDescription>
+                            </Alert>
+                        )}
 
-                            <div className="grid gap-2 md:col-span-6">
-                                <Label htmlFor="ms-test-message">
-                                    Pesan Uji Coba (Opsional)
-                                </Label>
-                                <Input
-                                    id="ms-test-message"
-                                    value={testForm.data.test_message}
-                                    onChange={(e) =>
-                                        testForm.setData(
-                                            'test_message',
-                                            e.target.value,
-                                        )
-                                    }
-                                    placeholder={`[${form.data.app_name || 'MAYURA'}] Pesan uji coba koneksi WhatsApp Gateway.`}
-                                    data-test="input-test-wa-message"
-                                />
-                                <InputError
-                                    message={
-                                        testForm.errors.test_message ||
-                                        testForm.errors.wa_gateway_url
-                                    }
-                                />
-                            </div>
-
-                            <div className="md:col-span-2">
-                                <Button
-                                    type="submit"
-                                    variant="outline"
-                                    disabled={testForm.processing}
-                                    className="w-full border-mayura-teal text-mayura-teal hover:bg-teal-50 dark:hover:bg-teal-950/40"
-                                    data-test="test-wa-btn"
+                        <form onSubmit={handleTestWa} className="space-y-4">
+                            <div className="flex flex-wrap items-center gap-2">
+                                <span className="text-sm font-medium text-foreground">
+                                    Tipe Pesan:
+                                </span>
+                                <div
+                                    className="inline-flex rounded-md border border-input bg-muted/40 p-0.5"
+                                    role="group"
+                                    aria-label="Tipe pesan uji coba"
                                 >
-                                    <Send className="mr-1.5 size-4" />
-                                    {testForm.processing
-                                        ? 'Mengirim...'
-                                        : 'Test WA'}
-                                </Button>
+                                    <Button
+                                        type="button"
+                                        size="sm"
+                                        variant={
+                                            testForm.data.test_type === 'text'
+                                                ? 'default'
+                                                : 'ghost'
+                                        }
+                                        className={
+                                            testForm.data.test_type === 'text'
+                                                ? 'bg-mayura-navy text-white hover:bg-mayura-navy/90 dark:bg-mayura-teal dark:hover:bg-teal-600'
+                                                : 'text-muted-foreground'
+                                        }
+                                        onClick={() =>
+                                            testForm.setData(
+                                                'test_type',
+                                                'text',
+                                            )
+                                        }
+                                        data-test="test-wa-type-text"
+                                    >
+                                        <FileText className="mr-1.5 size-3.5" />
+                                        Pesan Teks
+                                    </Button>
+                                    <Button
+                                        type="button"
+                                        size="sm"
+                                        variant={
+                                            testForm.data.test_type === 'file'
+                                                ? 'default'
+                                                : 'ghost'
+                                        }
+                                        className={
+                                            testForm.data.test_type === 'file'
+                                                ? 'bg-mayura-navy text-white hover:bg-mayura-navy/90 dark:bg-mayura-teal dark:hover:bg-teal-600'
+                                                : 'text-muted-foreground'
+                                        }
+                                        onClick={() =>
+                                            testForm.setData(
+                                                'test_type',
+                                                'file',
+                                            )
+                                        }
+                                        data-test="test-wa-type-file"
+                                    >
+                                        <Paperclip className="mr-1.5 size-3.5" />
+                                        Pesan + Berkas
+                                    </Button>
+                                </div>
+                                <InputError
+                                    message={testForm.errors.test_type}
+                                />
                             </div>
+
+                            <div className="grid gap-4 md:grid-cols-12 md:items-start">
+                                <div className="grid gap-2 md:col-span-4">
+                                    <Label htmlFor="ms-test-phone">
+                                        Nomor WhatsApp Tujuan *
+                                    </Label>
+                                    <Input
+                                        id="ms-test-phone"
+                                        value={testForm.data.test_phone}
+                                        onChange={(e) =>
+                                            testForm.setData(
+                                                'test_phone',
+                                                e.target.value,
+                                            )
+                                        }
+                                        placeholder="6281234567890"
+                                        className="font-mono"
+                                        required
+                                        data-test="input-test-wa-phone"
+                                    />
+                                    <p className="text-xs text-muted-foreground">
+                                        Format <code>08...</code> atau{' '}
+                                        <code>+62...</code> otomatis dikirim
+                                        sebagai <code>62...</code>.
+                                    </p>
+                                    <InputError
+                                        message={testForm.errors.test_phone}
+                                    />
+                                </div>
+
+                                <div className="grid gap-2 md:col-span-6">
+                                    <Label htmlFor="ms-test-message">
+                                        {testForm.data.test_type === 'file'
+                                            ? 'Keterangan / Caption Berkas (Opsional)'
+                                            : 'Pesan Uji Coba (Opsional)'}
+                                    </Label>
+                                    <Input
+                                        id="ms-test-message"
+                                        value={testForm.data.test_message}
+                                        onChange={(e) =>
+                                            testForm.setData(
+                                                'test_message',
+                                                e.target.value,
+                                            )
+                                        }
+                                        placeholder={
+                                            testForm.data.test_type === 'file'
+                                                ? 'Silakan unduh dokumen terlampir.'
+                                                : `[${form.data.app_name || 'MAYURA'}] Pesan uji coba koneksi WhatsApp Gateway.`
+                                        }
+                                        data-test="input-test-wa-message"
+                                    />
+                                    <InputError
+                                        message={testForm.errors.test_message}
+                                    />
+                                </div>
+
+                                <div className="md:col-span-2 md:pt-6">
+                                    <Button
+                                        type="submit"
+                                        variant="outline"
+                                        disabled={testForm.processing}
+                                        className="w-full border-mayura-teal text-mayura-teal hover:bg-teal-50 dark:hover:bg-teal-950/40"
+                                        data-test="test-wa-btn"
+                                    >
+                                        <Send className="mr-1.5 size-4" />
+                                        {testForm.processing
+                                            ? 'Mengirim...'
+                                            : 'Test WA'}
+                                    </Button>
+                                </div>
+                            </div>
+
+                            {testForm.data.test_type === 'file' && (
+                                <div className="grid gap-4 md:grid-cols-2">
+                                    <div className="grid gap-2">
+                                        <Label
+                                            htmlFor="ms-test-file"
+                                            className="flex items-center gap-1.5"
+                                        >
+                                            <Upload className="size-3.5 text-muted-foreground" />
+                                            <span>
+                                                Unggah File Fisik (Multipart,
+                                                Maks. 50 MB)
+                                            </span>
+                                        </Label>
+                                        <Input
+                                            id="ms-test-file"
+                                            type="file"
+                                            accept=".png,.jpg,.jpeg,.webp,.pdf,.docx,.xlsx,.zip"
+                                            onChange={(e) =>
+                                                testForm.setData(
+                                                    'test_file',
+                                                    e.target.files?.[0] ?? null,
+                                                )
+                                            }
+                                            data-test="input-test-wa-file"
+                                        />
+                                        <p className="text-xs text-muted-foreground">
+                                            Dikirim langsung sebagai binary{' '}
+                                            <code>file</code> via{' '}
+                                            <code>multipart/form-data</code>{' '}
+                                            (berjalan juga di localhost).
+                                        </p>
+                                        <InputError
+                                            message={testForm.errors.test_file}
+                                        />
+                                    </div>
+
+                                    <div className="grid gap-2">
+                                        <Label
+                                            htmlFor="ms-test-file-url"
+                                            className="flex items-center gap-1.5"
+                                        >
+                                            <Paperclip className="size-3.5 text-muted-foreground" />
+                                            <span>
+                                                Atau URL Berkas Publik
+                                                (HTTP/HTTPS)
+                                            </span>
+                                        </Label>
+                                        <Input
+                                            id="ms-test-file-url"
+                                            type="url"
+                                            value={testForm.data.test_file_url}
+                                            onChange={(e) =>
+                                                testForm.setData(
+                                                    'test_file_url',
+                                                    e.target.value,
+                                                )
+                                            }
+                                            placeholder="https://example.com/invoice-2026.pdf"
+                                            className="font-mono text-sm"
+                                            data-test="input-test-wa-file-url"
+                                        />
+                                        <p className="text-xs text-muted-foreground">
+                                            Dipakai jika tidak mengunggah file
+                                            fisik di sebelah kiri (
+                                            <code>type: &quot;file&quot;</code>{' '}
+                                            + <code>url</code>).
+                                        </p>
+                                        <InputError
+                                            message={
+                                                testForm.errors.test_file_url
+                                            }
+                                        />
+                                    </div>
+                                </div>
+                            )}
                         </form>
                     </CardContent>
                 </Card>

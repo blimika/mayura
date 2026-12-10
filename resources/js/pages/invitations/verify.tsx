@@ -5,6 +5,7 @@ import {
     Camera,
     CheckCircle2,
     KeyRound,
+    PenTool,
     QrCode,
     ScanBarcode,
     Sparkles,
@@ -13,6 +14,10 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { QrScannerModal } from '@/components/QrScannerModal';
+import {
+    SignaturePadModal,
+    type SignatureTargetInvitation,
+} from '@/components/SignaturePadModal';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -59,6 +64,8 @@ export default function VerifyInvitations({
     const [result, setResult] = useState<VerificationResult | null>(
         verificationResult ?? null,
     );
+    const [signingInvitation, setSigningInvitation] =
+        useState<SignatureTargetInvitation | null>(null);
 
     const qrInputRef = useRef<HTMLInputElement>(null);
     const manualInputRef = useRef<HTMLInputElement>(null);
@@ -66,6 +73,21 @@ export default function VerifyInvitations({
     useEffect(() => {
         if (verificationResult !== undefined) {
             setResult(verificationResult ?? null);
+            if (
+                verificationResult?.outcome === 'VERIFIED' &&
+                verificationResult.invitation &&
+                !verificationResult.invitation.has_signature
+            ) {
+                setSigningInvitation({
+                    id: verificationResult.invitation.id,
+                    invitee_name: verificationResult.invitation.invitee_name,
+                    invitee_institution:
+                        verificationResult.invitation.invitee_institution,
+                    invitee_position:
+                        verificationResult.invitation.invitee_position,
+                    invite_code: verificationResult.invitation.invite_code,
+                });
+            }
         }
     }, [verificationResult]);
 
@@ -425,6 +447,77 @@ export default function VerifyInvitations({
                                                     )}
                                                 </dl>
                                             )}
+                                            {result.invitation && (
+                                                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-300/70 bg-white/90 px-3.5 py-2.5 dark:border-emerald-800 dark:bg-slate-900/70">
+                                                    {result.invitation
+                                                        .has_signature ? (
+                                                        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300">
+                                                            <CheckCircle2 className="size-4" />
+                                                            Tanda tangan hadir
+                                                            sudah tersimpan
+                                                        </span>
+                                                    ) : (
+                                                        <span className="text-xs font-medium text-amber-800 dark:text-amber-200">
+                                                            Peserta wajib
+                                                            membubuhkan tanda
+                                                            tangan daftar hadir.
+                                                        </span>
+                                                    )}
+                                                    <Button
+                                                        type="button"
+                                                        size="sm"
+                                                        variant={
+                                                            result.invitation
+                                                                .has_signature
+                                                                ? 'outline'
+                                                                : 'default'
+                                                        }
+                                                        className={
+                                                            result.invitation
+                                                                .has_signature
+                                                                ? ''
+                                                                : 'bg-mayura-navy text-white hover:bg-mayura-navy/90'
+                                                        }
+                                                        onClick={() => {
+                                                            if (
+                                                                !result.invitation
+                                                            ) {
+                                                                return;
+                                                            }
+                                                            setSigningInvitation(
+                                                                {
+                                                                    id: result
+                                                                        .invitation
+                                                                        .id,
+                                                                    invitee_name:
+                                                                        result
+                                                                            .invitation
+                                                                            .invitee_name,
+                                                                    invitee_institution:
+                                                                        result
+                                                                            .invitation
+                                                                            .invitee_institution,
+                                                                    invitee_position:
+                                                                        result
+                                                                            .invitation
+                                                                            .invitee_position,
+                                                                    invite_code:
+                                                                        result
+                                                                            .invitation
+                                                                            .invite_code,
+                                                                },
+                                                            );
+                                                        }}
+                                                        data-test="verify-open-signature-btn"
+                                                    >
+                                                        <PenTool className="mr-1.5 size-3.5" />
+                                                        {result.invitation
+                                                            .has_signature
+                                                            ? 'Ubah TTD'
+                                                            : 'Bubuhkan Tanda Tangan (TTD)'}
+                                                    </Button>
+                                                </div>
+                                            )}
                                         </CardContent>
                                     </Card>
                                 )}
@@ -485,6 +578,54 @@ export default function VerifyInvitations({
                                                     </div>
                                                 </div>
                                             )}
+
+                                            {result.outcome ===
+                                                'ALREADY_CHECKED_IN' &&
+                                                result.invitation &&
+                                                !result.invitation
+                                                    .has_signature && (
+                                                    <div className="pt-1">
+                                                        <Button
+                                                            type="button"
+                                                            size="sm"
+                                                            className="min-h-10 bg-mayura-navy text-white hover:bg-mayura-navy/90"
+                                                            onClick={() => {
+                                                                if (
+                                                                    !result.invitation
+                                                                ) {
+                                                                    return;
+                                                                }
+                                                                setSigningInvitation(
+                                                                    {
+                                                                        id: result
+                                                                            .invitation
+                                                                            .id,
+                                                                        invitee_name:
+                                                                            result
+                                                                                .invitation
+                                                                                .invitee_name,
+                                                                        invitee_institution:
+                                                                            result
+                                                                                .invitation
+                                                                                .invitee_institution,
+                                                                        invitee_position:
+                                                                            result
+                                                                                .invitation
+                                                                                .invitee_position,
+                                                                        invite_code:
+                                                                            result
+                                                                                .invitation
+                                                                                .invite_code,
+                                                                    },
+                                                                );
+                                                            }}
+                                                        >
+                                                            <PenTool className="mr-1.5 size-4" />
+                                                            Lengkapi Tanda Tangan
+                                                            (TTD)
+                                                        </Button>
+                                                    </div>
+                                                )}
 
                                             {result.outcome ===
                                                 'DATE_WARNING' && (
@@ -680,6 +821,27 @@ export default function VerifyInvitations({
                 open={scannerOpen}
                 onOpenChange={setScannerOpen}
                 onDetected={handleQrScanDetected}
+            />
+
+            <SignaturePadModal
+                invitation={signingInvitation}
+                open={signingInvitation !== null}
+                onOpenChange={(open) => {
+                    if (!open) setSigningInvitation(null);
+                }}
+                onSaved={() => {
+                    setResult((prev) =>
+                        prev && prev.invitation
+                            ? {
+                                  ...prev,
+                                  invitation: {
+                                      ...prev.invitation,
+                                      has_signature: true,
+                                  },
+                              }
+                            : prev,
+                    );
+                }}
             />
         </>
     );

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Enums\CheckinStatusEnum;
+use App\Enums\EventInvitationModeEnum;
 use App\Enums\EventRequirementStageEnum;
 use App\Enums\EventStatusEnum;
 use App\Enums\RoleEnum;
@@ -12,13 +13,16 @@ use App\Http\Requests\Event\EventRequest;
 use App\Http\Requests\Event\StoreEventRequirementRequest;
 use App\Http\Requests\Event\UploadEventRequirementRequest;
 use App\Models\Event;
+use App\Models\EventInstitutionQuota;
 use App\Models\EventRequirement;
+use App\Models\EventRequirementFile;
 use App\Models\Invitation;
 use App\Models\Satker;
 use App\Models\Scopes\SatkerScope;
 use App\Models\Unit;
 use App\Models\User;
 use App\Services\EventService;
+use App\Services\InvitationService;
 use App\Support\AuditLogger;
 use App\Support\SatkerContext;
 use Barryvdh\DomPDF\Facade\Pdf;
@@ -28,6 +32,7 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Response as HttpResponse;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -53,7 +58,8 @@ class EventController extends Controller
                 'satker:id,code,name',
                 'unit:id,code,name',
                 'creator:id,full_name',
-                'requirements',
+                'requirements.files',
+                'institutionQuotas' => fn ($q) => $q->withCount('invitations')->orderBy('institution_name'),
             ])
             ->withCount([
                 'invitations',
@@ -94,6 +100,16 @@ class EventController extends Controller
                     'end_time' => $event->end_time ? substr($event->end_time, 0, 5) : null,
                     'location' => $event->location,
                     'unit_id' => $event->unit_id,
+                    'max_participants' => $event->max_participants,
+                    'invitation_mode' => $event->invitation_mode->value,
+                    'lock_institutions' => $event->lock_institutions,
+                    'attendance_pdf_columns' => $event->resolvedAttendancePdfColumns(),
+                    'institution_quotas' => $event->institutionQuotas->map(fn (EventInstitutionQuota $q): array => [
+                        'id' => $q->id,
+                        'institution_name' => $q->institution_name,
+                        'quota' => $q->quota,
+                        'used' => (int) ($q->getAttribute('invitations_count') ?? 0),
+                    ])->values()->all(),
                     'status' => $event->status->value,
                     'invitations_count' => (int) ($event->getAttribute('invitations_count') ?? 0),
                     'attended_count' => (int) ($event->getAttribute('attended_count') ?? 0),
@@ -130,6 +146,8 @@ class EventController extends Controller
                 ->where('stage', EventRequirementStageEnum::POST_EVENT->value)
                 ->where('is_required', true)
                 ->whereNull('file_path')
+                ->whereNull('external_url')
+                ->whereDoesntHave('files')
                 ->whereHas('event', fn (Builder $q) => $q->where('status', EventStatusEnum::COMPLETED->value))
                 ->count(),
         ];
@@ -155,6 +173,13 @@ class EventController extends Controller
                     'label' => $item->label(),
                 ],
                 EventRequirementStageEnum::cases(),
+            ),
+            'invitationModes' => array_map(
+                fn (EventInvitationModeEnum $item): array => [
+                    'value' => $item->value,
+                    'label' => $item->label(),
+                ],
+                EventInvitationModeEnum::cases(),
             ),
             'satkers' => ($multiSatker && $isSuperAdmin)
                 ? Satker::query()->where('is_active', true)->orderBy('code')->get(['id', 'code', 'name'])
@@ -193,6 +218,8 @@ class EventController extends Controller
             'unit:id,code,name',
             'creator:id,full_name',
             'requirements.uploader:id,full_name',
+            'requirements.files',
+            'institutionQuotas' => fn ($q) => $q->withCount('invitations')->orderBy('institution_name'),
         ]);
 
         $search = trim((string) $request->string('search'));
@@ -206,7 +233,9 @@ class EventController extends Controller
                 $query->where(function (Builder $subQuery) use ($search): void {
                     $subQuery->where('invitee_name', 'like', "%{$search}%")
                         ->orWhere('invitee_institution', 'like', "%{$search}%")
+                        ->orWhere('invitee_position', 'like', "%{$search}%")
                         ->orWhere('invitee_phone_wa', 'like', "%{$search}%")
+                        ->orWhere('invitee_email', 'like', "%{$search}%")
                         ->orWhere('invite_code', 'like', "%{$search}%");
                 });
             })
@@ -225,26 +254,41 @@ class EventController extends Controller
             ->through(fn (Invitation $item): array => [
                 'id' => $item->id,
                 'event_id' => $item->event_id,
+                'event_institution_quota_id' => $item->event_institution_quota_id,
                 'invitee_name' => $item->invitee_name,
+                'invitee_gender' => $item->invitee_gender,
                 'invitee_institution' => $item->invitee_institution,
+                'invitee_position' => $item->invitee_position,
                 'invitee_phone_wa' => $item->invitee_phone_wa,
+                'invitee_email' => $item->invitee_email,
                 'invite_code' => $item->invite_code,
                 'qr_token' => $item->qr_token,
                 'wa_sent_status' => $item->wa_sent_status->value,
                 'wa_sent_at' => $item->wa_sent_at?->toIso8601String(),
+                'email_sent_at' => $item->email_sent_at?->toIso8601String(),
+                'confirmed_at' => $item->confirmed_at?->toIso8601String(),
                 'checkin_status' => $item->checkin_status->value,
                 'checkin_at' => $item->checkin_at?->toIso8601String(),
+                'has_signature' => $item->hasSignature(),
+                'signed_at' => $item->signed_at?->toIso8601String(),
+                'signature_url' => $item->hasSignature()
+                    ? route('invitations.signature.show', $item->id)
+                    : null,
                 'verifier' => $item->verifier ? [
                     'id' => $item->verifier->id,
                     'full_name' => $item->verifier->full_name,
                 ] : null,
             ]);
 
+        $totalInvitations = Invitation::query()->where('event_id', $event->id)->count();
         $summary = [
-            'total' => Invitation::query()->where('event_id', $event->id)->count(),
+            'total' => $totalInvitations,
             'hadir' => Invitation::query()->where('event_id', $event->id)->where('checkin_status', CheckinStatusEnum::HADIR->value)->count(),
             'belumHadir' => Invitation::query()->where('event_id', $event->id)->where('checkin_status', CheckinStatusEnum::BELUM_HADIR->value)->count(),
+            'signed' => Invitation::query()->where('event_id', $event->id)->whereNotNull('signature_path')->count(),
             'waPending' => Invitation::query()->where('event_id', $event->id)->whereIn('wa_sent_status', [WaSentStatusEnum::PENDING->value, WaSentStatusEnum::FAILED->value])->count(),
+            'maxParticipants' => $event->max_participants,
+            'isQuotaFull' => $event->max_participants !== null && $totalInvitations >= $event->max_participants,
         ];
 
         $requirements = array_values(
@@ -252,6 +296,25 @@ class EventController extends Controller
                 ->map(fn (EventRequirement $req): array => $this->formatRequirement($req))
                 ->all(),
         );
+
+        $institutionQuotas = $event->institutionQuotas
+            ->map(fn (EventInstitutionQuota $q): array => [
+                'id' => $q->id,
+                'institution_name' => $q->institution_name,
+                'quota' => $q->quota,
+                'used' => (int) ($q->getAttribute('invitations_count') ?? 0),
+                'remaining' => max(0, $q->quota - (int) ($q->getAttribute('invitations_count') ?? 0)),
+            ])
+            ->values()
+            ->all();
+
+        $pdfColumnOptions = [];
+        foreach (Event::ATTENDANCE_PDF_COLUMN_LABELS as $key => $label) {
+            $pdfColumnOptions[] = [
+                'key' => $key,
+                'label' => $label,
+            ];
+        }
 
         return Inertia::render('events/show', [
             'event' => [
@@ -265,6 +328,13 @@ class EventController extends Controller
                 'end_time' => $event->end_time ? substr($event->end_time, 0, 5) : null,
                 'location' => $event->location,
                 'unit_id' => $event->unit_id,
+                'max_participants' => $event->max_participants,
+                'invitation_mode' => $event->invitation_mode->value,
+                'invitation_mode_label' => $event->invitation_mode->label(),
+                'lock_institutions' => $event->lock_institutions,
+                'attendance_pdf_columns' => $event->resolvedAttendancePdfColumns(),
+                'confirmation_url' => route('public.event-confirmation.show', ['eventCode' => $event->event_code]),
+                'institution_quotas' => $institutionQuotas,
                 'status' => $event->status->value,
                 'requirements_total' => count($requirements),
                 'requirements_uploaded' => count(array_filter($requirements, fn (array $item): bool => $item['is_uploaded'])),
@@ -286,12 +356,20 @@ class EventController extends Controller
             ],
             'invitations' => $invitations,
             'summary' => $summary,
+            'pdfColumnOptions' => $pdfColumnOptions,
             'requirementStages' => array_map(
                 fn (EventRequirementStageEnum $item): array => [
                     'value' => $item->value,
                     'label' => $item->label(),
                 ],
                 EventRequirementStageEnum::cases(),
+            ),
+            'invitationModes' => array_map(
+                fn (EventInvitationModeEnum $item): array => [
+                    'value' => $item->value,
+                    'label' => $item->label(),
+                ],
+                EventInvitationModeEnum::cases(),
             ),
             'verificationResult' => $request->session()->get('verificationResult'),
             'filters' => [
@@ -330,11 +408,19 @@ class EventController extends Controller
         /** @var array<array-key, UploadedFile|null> $filesMap */
         $filesMap = is_array($uploadedFiles) ? $uploadedFiles : [];
 
-        $eventService->complete($event, $filesMap, $actor, $request);
+        $uploadedMultiFiles = $request->file('multi_files', []);
+        /** @var array<array-key, array<int, UploadedFile>|UploadedFile|null> $multiFilesMap */
+        $multiFilesMap = is_array($uploadedMultiFiles) ? $uploadedMultiFiles : [];
+
+        $rawLinks = $request->validated('links', []);
+        /** @var array<array-key, string|null> $linksMap */
+        $linksMap = is_array($rawLinks) ? $rawLinks : [];
+
+        $eventService->complete($event, $filesMap, $actor, $request, $multiFilesMap, $linksMap);
 
         return back()->with(
             'success',
-            "Event {$event->event_code} dinyatakan selesai. Dokumen pasca-kegiatan (seperti Notula) kini dapat dikelola.",
+            "Event {$event->event_code} dinyatakan selesai. Dokumen pasca-kegiatan (seperti Notula & Dokumentasi) kini dapat dikelola.",
         );
     }
 
@@ -348,6 +434,10 @@ class EventController extends Controller
         /** @var User $actor */
         $actor = $request->user();
         $file = $request->file('file');
+        $rawFiles = $request->file('files', []);
+        $files = is_array($rawFiles)
+            ? array_values(array_filter($rawFiles, fn (mixed $item): bool => $item instanceof UploadedFile))
+            : [];
 
         $requirement = $eventService->addRequirement(
             $event,
@@ -355,6 +445,7 @@ class EventController extends Controller
             $actor,
             $file instanceof UploadedFile ? $file : null,
             $request,
+            $files,
         );
 
         return back()->with('success', "Kebutuhan dokumen \"{$requirement->title}\" berhasil ditambahkan.");
@@ -381,19 +472,34 @@ class EventController extends Controller
 
         /** @var User $actor */
         $actor = $request->user();
-        /** @var UploadedFile $file */
-        $file = $request->file('file');
-        $notes = $request->validated('notes');
+        $singleFile = $request->file('file');
+        $rawMultiFiles = $request->file('files', []);
+        $files = [];
+        if ($singleFile instanceof UploadedFile) {
+            $files[] = $singleFile;
+        }
+        if (is_array($rawMultiFiles)) {
+            foreach ($rawMultiFiles as $item) {
+                if ($item instanceof UploadedFile) {
+                    $files[] = $item;
+                }
+            }
+        }
 
-        $eventService->uploadRequirementFile(
+        $notes = $request->validated('notes');
+        $externalUrl = $request->validated('external_url');
+
+        $eventService->uploadRequirementContent(
             $requirement,
-            $file,
+            $files,
+            is_string($externalUrl) ? $externalUrl : null,
+            $request->has('external_url'),
             $actor,
             is_string($notes) ? $notes : null,
             $request,
         );
 
-        return back()->with('success', "Dokumen \"{$requirement->title}\" berhasil diunggah.");
+        return back()->with('success', "Dokumen \"{$requirement->title}\" berhasil disimpan.");
     }
 
     public function downloadRequirement(
@@ -402,7 +508,7 @@ class EventController extends Controller
         EventRequirement $requirement,
     ): StreamedResponse {
         $this->authorize('view', $event);
-        abort_unless($requirement->event_id === $event->id && $requirement->isUploaded(), 404);
+        abort_unless($requirement->event_id === $event->id && $requirement->file_path !== null && trim($requirement->file_path) !== '', 404);
 
         $path = (string) $requirement->file_path;
         abort_unless(Storage::disk(EventService::STORAGE_DISK)->exists($path), 404);
@@ -410,6 +516,55 @@ class EventController extends Controller
         $filename = $requirement->original_filename ?: basename($path);
 
         return Storage::disk(EventService::STORAGE_DISK)->download($path, $filename);
+    }
+
+    public function downloadRequirementFile(
+        Request $request,
+        Event $event,
+        EventRequirement $requirement,
+        EventRequirementFile $requirementFile,
+    ): StreamedResponse {
+        $this->authorize('view', $event);
+        abort_unless(
+            $requirement->event_id === $event->id
+            && $requirementFile->event_requirement_id === $requirement->id,
+            404,
+        );
+
+        $path = $requirementFile->file_path;
+        abort_unless(Storage::disk(EventService::STORAGE_DISK)->exists($path), 404);
+
+        $filename = $requirementFile->original_filename ?: basename($path);
+
+        if ($request->boolean('inline')) {
+            return Storage::disk(EventService::STORAGE_DISK)->response($path, $filename, [
+                'Content-Disposition' => "inline; filename=\"{$filename}\"",
+            ]);
+        }
+
+        return Storage::disk(EventService::STORAGE_DISK)->download($path, $filename);
+    }
+
+    public function destroyRequirementFileItem(
+        Request $request,
+        Event $event,
+        EventRequirement $requirement,
+        EventRequirementFile $requirementFile,
+        EventService $eventService,
+    ): RedirectResponse {
+        $this->authorize('update', $event);
+        abort_unless(
+            $requirement->event_id === $event->id
+            && $requirementFile->event_requirement_id === $requirement->id,
+            404,
+        );
+
+        /** @var User $actor */
+        $actor = $request->user();
+        $removedName = $requirementFile->original_filename;
+        $eventService->removeRequirementFileItem($requirement, $requirementFile, $actor, $request);
+
+        return back()->with('success', "File \"{$removedName}\" berhasil dihapus dari \"{$requirement->title}\".");
     }
 
     public function deleteRequirementFile(
@@ -494,13 +649,32 @@ class EventController extends Controller
             ->where('checkin_status', CheckinStatusEnum::BELUM_HADIR)
             ->values();
 
+        $selectedColumns = $event->resolvedAttendancePdfColumns();
+        $columnLabels = Event::ATTENDANCE_PDF_COLUMN_LABELS;
+
+        $signatureDataUris = [];
+        $disk = Storage::disk(InvitationService::QR_STORAGE_DISK);
+        foreach ($attended as $item) {
+            if ($item->hasSignature() && $disk->exists((string) $item->signature_path)) {
+                $binary = $disk->get((string) $item->signature_path);
+                if (is_string($binary) && $binary !== '') {
+                    $signatureDataUris[$item->id] = 'data:image/png;base64,'.base64_encode($binary);
+                }
+            }
+        }
+
+        $paperOrientation = count($selectedColumns) >= 6 ? 'landscape' : 'portrait';
+
         $pdf = Pdf::loadView('pdf.event-attendance', [
             'event' => $event,
             'satker' => $event->satker,
             'attended' => $attended,
             'absent' => $absent,
+            'selectedColumns' => $selectedColumns,
+            'columnLabels' => $columnLabels,
+            'signatureDataUris' => $signatureDataUris,
             'generatedAt' => now(),
-        ])->setPaper('a4', 'portrait');
+        ])->setPaper('a4', $paperOrientation);
 
         $filename = "daftar-hadir-{$event->event_code}.pdf";
 
@@ -511,12 +685,116 @@ class EventController extends Controller
         return $pdf->stream($filename);
     }
 
+    public function storeInstitutionQuota(Request $request, Event $event): RedirectResponse
+    {
+        $this->authorize('update', $event);
+
+        $validated = $request->validate([
+            'institution_name' => ['required', 'string', 'max:255'],
+            'quota' => ['required', 'integer', 'min:1', 'max:10000'],
+        ], [
+            'institution_name.required' => 'Nama instansi wajib diisi.',
+            'quota.min' => 'Kuota instansi minimal 1 orang.',
+        ]);
+
+        $name = trim((string) $validated['institution_name']);
+        $quota = (int) $validated['quota'];
+
+        $existing = EventInstitutionQuota::withoutGlobalScope(SatkerScope::class)
+            ->where('event_id', $event->id)
+            ->whereRaw('LOWER(institution_name) = ?', [mb_strtolower($name)])
+            ->first();
+
+        if ($existing instanceof EventInstitutionQuota) {
+            $existing->update([
+                'institution_name' => $name,
+                'quota' => $quota,
+            ]);
+            $message = "Kuota instansi \"{$name}\" diperbarui menjadi {$quota} orang.";
+        } else {
+            EventInstitutionQuota::query()->create([
+                'satker_id' => $event->satker_id,
+                'event_id' => $event->id,
+                'institution_name' => $name,
+                'quota' => $quota,
+            ]);
+            $message = "Instansi \"{$name}\" (kuota {$quota} orang) berhasil ditambahkan.";
+        }
+
+        return back()->with('success', $message);
+    }
+
+    public function destroyInstitutionQuota(Event $event, EventInstitutionQuota $quota): RedirectResponse
+    {
+        $this->authorize('update', $event);
+        abort_unless($quota->event_id === $event->id, 404);
+
+        $name = $quota->institution_name;
+        $quota->delete();
+
+        return back()->with('success', "Kuota instansi \"{$name}\" berhasil dihapus.");
+    }
+
+    public function toggleInstitutionLock(Request $request, Event $event): RedirectResponse
+    {
+        $this->authorize('update', $event);
+
+        $nextState = $request->has('lock_institutions')
+            ? $request->boolean('lock_institutions')
+            : ! $event->lock_institutions;
+
+        $event->update(['lock_institutions' => $nextState]);
+
+        AuditLogger::record(
+            $request,
+            $request->user(),
+            'TOGGLE_INSTITUTION_LOCK',
+            'events',
+            $event->id,
+            $event->satker_id,
+            ['lock_institutions' => $nextState],
+        );
+
+        return back()->with(
+            'success',
+            $nextState
+                ? 'Daftar instansi dikunci — peserta konfirmasi hanya dapat memilih instansi yang terdaftar.'
+                : 'Daftar instansi dibuka — peserta dari instansi di luar daftar kini juga dapat mengonfirmasi kehadiran.',
+        );
+    }
+
+    public function updateAttendancePdfColumns(Request $request, Event $event): RedirectResponse
+    {
+        $this->authorize('update', $event);
+
+        $validated = $request->validate([
+            'columns' => ['nullable', 'array'],
+            'columns.*' => ['string', Rule::in(array_keys(Event::ATTENDANCE_PDF_COLUMN_LABELS))],
+        ]);
+
+        $columns = array_values(array_unique($validated['columns'] ?? []));
+        $event->update(['attendance_pdf_columns' => $columns]);
+
+        AuditLogger::record(
+            $request,
+            $request->user(),
+            'UPDATE_PDF_COLUMNS',
+            'events',
+            $event->id,
+            $event->satker_id,
+            ['attendance_pdf_columns' => $columns],
+        );
+
+        return back()->with('success', 'Pengaturan kolom cetak PDF Daftar Hadir berhasil disimpan.');
+    }
+
     /**
      * @return array{
      *     id: int,
      *     event_id: int,
      *     title: string,
      *     category: string,
+     *     is_documentation: bool,
      *     stage: string,
      *     stage_label: string,
      *     is_required: bool,
@@ -525,21 +803,35 @@ class EventController extends Controller
      *     original_filename: string|null,
      *     mime_type: string|null,
      *     file_size: int|null,
+     *     external_url: string|null,
      *     notes: string|null,
      *     uploaded_at: string|null,
      *     uploader: array{id: int, full_name: string}|null,
-     *     download_url: string|null
+     *     download_url: string|null,
+     *     files: list<array{
+     *         id: int,
+     *         original_filename: string,
+     *         mime_type: string|null,
+     *         file_size: int|null,
+     *         is_image: bool,
+     *         preview_url: string,
+     *         download_url: string,
+     *         uploaded_at: string|null
+     *     }>
      * }
      */
     private function formatRequirement(EventRequirement $req): array
     {
         $isUploaded = $req->isUploaded();
+        $hasSingleFile = $req->file_path !== null && trim($req->file_path) !== '';
+        $childFiles = $req->relationLoaded('files') ? $req->files : $req->files()->get();
 
         return [
             'id' => $req->id,
             'event_id' => $req->event_id,
             'title' => $req->title,
             'category' => $req->category,
+            'is_documentation' => $req->isDocumentation(),
             'stage' => $req->stage->value,
             'stage_label' => $req->stage->label(),
             'is_required' => $req->is_required,
@@ -548,15 +840,35 @@ class EventController extends Controller
             'original_filename' => $req->original_filename,
             'mime_type' => $req->mime_type,
             'file_size' => $req->file_size,
+            'external_url' => $req->external_url,
             'notes' => $req->notes,
             'uploaded_at' => $req->uploaded_at?->toIso8601String(),
             'uploader' => $req->relationLoaded('uploader') && $req->uploader instanceof User ? [
                 'id' => $req->uploader->id,
                 'full_name' => $req->uploader->full_name,
             ] : null,
-            'download_url' => $isUploaded
+            'download_url' => $hasSingleFile
                 ? route('events.requirements.download', ['event' => $req->event_id, 'requirement' => $req->id])
                 : null,
+            'files' => array_values($childFiles->map(fn (EventRequirementFile $file): array => [
+                'id' => $file->id,
+                'original_filename' => $file->original_filename,
+                'mime_type' => $file->mime_type,
+                'file_size' => $file->file_size,
+                'is_image' => $file->isImage(),
+                'preview_url' => route('events.requirements.files.download', [
+                    'event' => $req->event_id,
+                    'requirement' => $req->id,
+                    'requirementFile' => $file->id,
+                    'inline' => 1,
+                ]),
+                'download_url' => route('events.requirements.files.download', [
+                    'event' => $req->event_id,
+                    'requirement' => $req->id,
+                    'requirementFile' => $file->id,
+                ]),
+                'uploaded_at' => $file->uploaded_at?->toIso8601String(),
+            ])->all()),
         ];
     }
 }

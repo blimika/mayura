@@ -1,9 +1,17 @@
 import { Head, router, useForm, usePage } from '@inertiajs/react';
-import { Network, Pencil, Plus, Search, Trash2 } from 'lucide-react';
+import {
+    AlertTriangle,
+    Network,
+    Pencil,
+    Plus,
+    PowerOff,
+    Search,
+    Trash2,
+} from 'lucide-react';
 import { useState } from 'react';
-import { ConfirmDeleteDialog } from '@/components/confirm-delete-dialog';
 import InputError from '@/components/input-error';
 import { PaginationBar } from '@/components/pagination-bar';
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -29,8 +37,17 @@ import { dashboard } from '@/routes';
 import { destroy, index, store, update } from '@/routes/units';
 import type { PaginatedData, SatkerSummary, UnitItem } from '@/types';
 
+type SimpleUnitOption = {
+    id: number;
+    satker_id: number;
+    code: string;
+    name: string;
+    is_active: boolean;
+};
+
 type Props = {
     units: PaginatedData<UnitItem>;
+    allUnits: SimpleUnitOption[];
     filters: {
         search: string;
         status: string;
@@ -47,8 +64,26 @@ type UnitFormData = {
     is_active: boolean;
 };
 
+const getUnitUsageBadges = (item: UnitItem): string[] => {
+    const parts: string[] = [];
+    if ((item.users_count ?? 0) > 0) {
+        parts.push(`${item.users_count} pegawai`);
+    }
+    if ((item.visits_count ?? 0) > 0) {
+        parts.push(`${item.visits_count} kunjungan`);
+    }
+    if ((item.assigned_requests_count ?? 0) > 0) {
+        parts.push(`${item.assigned_requests_count} tiket`);
+    }
+    if ((item.events_count ?? 0) > 0) {
+        parts.push(`${item.events_count} event`);
+    }
+    return parts;
+};
+
 export default function UnitsIndex({
     units,
+    allUnits,
     filters,
     satkers,
     defaultSatkerId,
@@ -67,6 +102,8 @@ export default function UnitsIndex({
     const [modalOpen, setModalOpen] = useState(false);
     const [editingItem, setEditingItem] = useState<UnitItem | null>(null);
     const [deletingItem, setDeletingItem] = useState<UnitItem | null>(null);
+    const [reassignUnitId, setReassignUnitId] = useState<string>('detach');
+    const [deletingBusy, setDeletingBusy] = useState(false);
 
     const fallbackSatkerId =
         defaultSatkerId ??
@@ -120,6 +157,11 @@ export default function UnitsIndex({
         setModalOpen(true);
     };
 
+    const openDeleteDialog = (item: UnitItem) => {
+        setDeletingItem(item);
+        setReassignUnitId('detach');
+    };
+
     const handleSubmit = (e: React.FormEvent) => {
         e.preventDefault();
 
@@ -136,6 +178,60 @@ export default function UnitsIndex({
             onSuccess: () => setModalOpen(false),
         });
     };
+
+    const handleDeactivateDeletingUnit = () => {
+        if (!deletingItem) return;
+        setDeletingBusy(true);
+        router.put(
+            update.url(deletingItem.id),
+            {
+                satker_id: deletingItem.satker_id,
+                code: deletingItem.code,
+                name: deletingItem.name,
+                is_pst: deletingItem.is_pst,
+                is_active: false,
+            },
+            {
+                preserveScroll: true,
+                onSuccess: () => setDeletingItem(null),
+                onFinish: () => setDeletingBusy(false),
+            },
+        );
+    };
+
+    const handleConfirmDelete = () => {
+        if (!deletingItem) return;
+        const usageParts = getUnitUsageBadges(deletingItem);
+        const hasRelations = usageParts.length > 0;
+
+        setDeletingBusy(true);
+        router.delete(destroy.url(deletingItem.id), {
+            data: hasRelations
+                ? {
+                      force: true,
+                      reassign_to_unit_id:
+                          reassignUnitId !== 'detach'
+                              ? Number(reassignUnitId)
+                              : null,
+                  }
+                : {},
+            preserveScroll: true,
+            onSuccess: () => setDeletingItem(null),
+            onFinish: () => setDeletingBusy(false),
+        });
+    };
+
+    const deletingUsageParts = deletingItem
+        ? getUnitUsageBadges(deletingItem)
+        : [];
+    const deletingHasRelations = deletingUsageParts.length > 0;
+    const reassignOptions = deletingItem
+        ? allUnits.filter(
+              (u) =>
+                  u.satker_id === deletingItem.satker_id &&
+                  u.id !== deletingItem.id,
+          )
+        : [];
 
     return (
         <>
@@ -220,7 +316,9 @@ export default function UnitsIndex({
                                         <th className="px-4 py-3">Satker</th>
                                     )}
                                     <th className="px-4 py-3">Tipe</th>
-                                    <th className="px-4 py-3">Pegawai</th>
+                                    <th className="px-4 py-3">
+                                        Penggunaan / Relasi
+                                    </th>
                                     <th className="px-4 py-3">Status</th>
                                     {(canUpdate || canDelete) && (
                                         <th className="px-4 py-3 text-right">
@@ -245,87 +343,113 @@ export default function UnitsIndex({
                                         </td>
                                     </tr>
                                 ) : (
-                                    units.data.map((item) => (
-                                        <tr
-                                            key={item.id}
-                                            className="hover:bg-muted/30"
-                                        >
-                                            <td className="px-4 py-3 font-mono font-medium">
-                                                {item.code}
-                                            </td>
-                                            <td className="px-4 py-3 font-medium">
-                                                {item.name}
-                                            </td>
-                                            {showSatkerField && (
-                                                <td className="px-4 py-3 text-xs text-muted-foreground">
-                                                    {item.satker
-                                                        ? `${item.satker.code} · ${item.satker.name}`
-                                                        : '—'}
+                                    units.data.map((item) => {
+                                        const usageParts =
+                                            getUnitUsageBadges(item);
+
+                                        return (
+                                            <tr
+                                                key={item.id}
+                                                className="hover:bg-muted/30"
+                                            >
+                                                <td className="px-4 py-3 font-mono font-medium">
+                                                    {item.code}
                                                 </td>
-                                            )}
-                                            <td className="px-4 py-3">
-                                                {item.is_pst ? (
-                                                    <Badge variant="outline">
-                                                        Unit PST
-                                                    </Badge>
-                                                ) : (
-                                                    <span className="text-xs text-muted-foreground">
-                                                        Fungsi / Bagian
-                                                    </span>
+                                                <td className="px-4 py-3 font-medium">
+                                                    {item.name}
+                                                </td>
+                                                {showSatkerField && (
+                                                    <td className="px-4 py-3 text-xs text-muted-foreground">
+                                                        {item.satker
+                                                            ? `${item.satker.code} · ${item.satker.name}`
+                                                            : '—'}
+                                                    </td>
                                                 )}
-                                            </td>
-                                            <td className="px-4 py-3 text-xs text-muted-foreground">
-                                                {item.users_count ?? 0} pegawai
-                                            </td>
-                                            <td className="px-4 py-3">
-                                                <Badge
-                                                    variant={
-                                                        item.is_active
-                                                            ? 'default'
-                                                            : 'secondary'
-                                                    }
-                                                >
-                                                    {item.is_active
-                                                        ? 'Aktif'
-                                                        : 'Nonaktif'}
-                                                </Badge>
-                                            </td>
-                                            {(canUpdate || canDelete) && (
-                                                <td className="px-4 py-3 text-right">
-                                                    <div className="flex justify-end gap-1">
-                                                        {canUpdate && (
-                                                            <Button
-                                                                variant="ghost"
-                                                                size="icon"
-                                                                onClick={() =>
-                                                                    openEdit(
-                                                                        item,
-                                                                    )
-                                                                }
-                                                                title="Edit Unit"
-                                                            >
-                                                                <Pencil className="size-4" />
-                                                            </Button>
-                                                        )}
-                                                        {canDelete && (
-                                                            <Button
-                                                                variant="ghost"
-                                                                size="icon"
-                                                                onClick={() =>
-                                                                    setDeletingItem(
-                                                                        item,
-                                                                    )
-                                                                }
-                                                                title="Hapus Unit"
-                                                            >
-                                                                <Trash2 className="size-4 text-destructive" />
-                                                            </Button>
-                                                        )}
-                                                    </div>
+                                                <td className="px-4 py-3">
+                                                    {item.is_pst ? (
+                                                        <Badge variant="outline">
+                                                            Unit PST
+                                                        </Badge>
+                                                    ) : (
+                                                        <span className="text-xs text-muted-foreground">
+                                                            Fungsi / Bagian
+                                                        </span>
+                                                    )}
                                                 </td>
-                                            )}
-                                        </tr>
-                                    ))
+                                                <td className="px-4 py-3">
+                                                    {usageParts.length === 0 ? (
+                                                        <span className="text-xs text-muted-foreground">
+                                                            Belum dipakai
+                                                        </span>
+                                                    ) : (
+                                                        <div className="flex flex-wrap gap-1">
+                                                            {usageParts.map(
+                                                                (part) => (
+                                                                    <Badge
+                                                                        key={
+                                                                            part
+                                                                        }
+                                                                        variant="secondary"
+                                                                        className="text-[11px] font-normal"
+                                                                    >
+                                                                        {part}
+                                                                    </Badge>
+                                                                ),
+                                                            )}
+                                                        </div>
+                                                    )}
+                                                </td>
+                                                <td className="px-4 py-3">
+                                                    <Badge
+                                                        variant={
+                                                            item.is_active
+                                                                ? 'default'
+                                                                : 'secondary'
+                                                        }
+                                                    >
+                                                        {item.is_active
+                                                            ? 'Aktif'
+                                                            : 'Nonaktif'}
+                                                    </Badge>
+                                                </td>
+                                                {(canUpdate || canDelete) && (
+                                                    <td className="px-4 py-3 text-right">
+                                                        <div className="flex justify-end gap-1">
+                                                            {canUpdate && (
+                                                                <Button
+                                                                    variant="ghost"
+                                                                    size="icon"
+                                                                    onClick={() =>
+                                                                        openEdit(
+                                                                            item,
+                                                                        )
+                                                                    }
+                                                                    title="Edit Unit"
+                                                                >
+                                                                    <Pencil className="size-4" />
+                                                                </Button>
+                                                            )}
+                                                            {canDelete && (
+                                                                <Button
+                                                                    variant="ghost"
+                                                                    size="icon"
+                                                                    onClick={() =>
+                                                                        openDeleteDialog(
+                                                                            item,
+                                                                        )
+                                                                    }
+                                                                    title="Hapus Unit"
+                                                                    data-test={`delete-unit-${item.id}`}
+                                                                >
+                                                                    <Trash2 className="size-4 text-destructive" />
+                                                                </Button>
+                                                            )}
+                                                        </div>
+                                                    </td>
+                                                )}
+                                            </tr>
+                                        );
+                                    })
                                 )}
                             </tbody>
                         </table>
@@ -334,6 +458,7 @@ export default function UnitsIndex({
                 </Card>
             </div>
 
+            {/* Modal Tambah / Edit Unit Kerja */}
             <Dialog open={modalOpen} onOpenChange={setModalOpen}>
                 <DialogContent className="sm:max-w-md">
                     <DialogHeader>
@@ -454,15 +579,126 @@ export default function UnitsIndex({
                 </DialogContent>
             </Dialog>
 
-            <ConfirmDeleteDialog
+            {/* Modal Hapus Unit Kerja (mendukung Nonaktifkan, Pindah Relasi, atau Lepas Relasi) */}
+            <Dialog
                 open={deletingItem !== null}
                 onOpenChange={(open) => {
-                    if (!open) setDeletingItem(null);
+                    if (!open && !deletingBusy) {
+                        setDeletingItem(null);
+                    }
                 }}
-                title="Hapus Unit Kerja"
-                description={`Yakin ingin menghapus unit ${deletingItem?.name ?? ''}?`}
-                deleteUrl={deletingItem ? destroy.url(deletingItem.id) : null}
-            />
+            >
+                <DialogContent className="sm:max-w-lg">
+                    <DialogHeader>
+                        <DialogTitle>
+                            Hapus Unit Kerja — {deletingItem?.name}
+                        </DialogTitle>
+                        <DialogDescription>
+                            {deletingHasRelations
+                                ? 'Unit kerja ini masih terhubung dengan data operasional. Pilih apakah ingin menonaktifkan saja atau tetap menghapusnya.'
+                                : `Yakin ingin menghapus unit kerja "${deletingItem?.name ?? ''}" (${deletingItem?.code ?? ''})?`}
+                        </DialogDescription>
+                    </DialogHeader>
+
+                    {deletingHasRelations && (
+                        <div className="space-y-4">
+                            <Alert className="border-amber-300 bg-amber-50/75 dark:border-amber-800 dark:bg-amber-950/30">
+                                <AlertTriangle className="size-4 text-amber-600 dark:text-amber-400" />
+                                <AlertTitle className="text-sm font-semibold text-amber-900 dark:text-amber-200">
+                                    Unit Masih Terhubung Data Terkait
+                                </AlertTitle>
+                                <AlertDescription className="mt-1 text-xs text-amber-800 dark:text-amber-300">
+                                    Data yang masih merujuk unit ini:{' '}
+                                    <strong>
+                                        {deletingUsageParts.join(', ')}
+                                    </strong>
+                                    . Data tersebut tidak akan ikut terhapus
+                                    jika unit ini dihapus.
+                                </AlertDescription>
+                            </Alert>
+
+                            <div className="grid gap-2">
+                                <Label htmlFor="unit-reassign-select">
+                                    Penanganan Data Terkait Saat Dihapus
+                                </Label>
+                                <Select
+                                    value={reassignUnitId}
+                                    onValueChange={setReassignUnitId}
+                                >
+                                    <SelectTrigger
+                                        id="unit-reassign-select"
+                                        data-test="unit-reassign-select"
+                                    >
+                                        <SelectValue />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        <SelectItem value="detach">
+                                            Lepaskan relasi (kosongkan unit pada
+                                            data terkait)
+                                        </SelectItem>
+                                        {reassignOptions.map((opt) => (
+                                            <SelectItem
+                                                key={opt.id}
+                                                value={String(opt.id)}
+                                            >
+                                                Pindahkan ke: [{opt.code}]{' '}
+                                                {opt.name}
+                                                {!opt.is_active
+                                                    ? ' (Nonaktif)'
+                                                    : ''}
+                                            </SelectItem>
+                                        ))}
+                                    </SelectContent>
+                                </Select>
+                                <p className="text-xs text-muted-foreground">
+                                    Jika ingin mempertahankan riwayat nama unit
+                                    lama tanpa muncul di form baru, gunakan
+                                    tombol <strong>Nonaktifkan Saja</strong>.
+                                </p>
+                            </div>
+                        </div>
+                    )}
+
+                    <DialogFooter className="flex-col gap-2 sm:flex-row sm:justify-end">
+                        <Button
+                            type="button"
+                            variant="outline"
+                            disabled={deletingBusy}
+                            onClick={() => setDeletingItem(null)}
+                        >
+                            Batal
+                        </Button>
+                        {deletingHasRelations &&
+                            canUpdate &&
+                            deletingItem?.is_active && (
+                                <Button
+                                    type="button"
+                                    variant="secondary"
+                                    disabled={deletingBusy}
+                                    onClick={handleDeactivateDeletingUnit}
+                                    data-test="deactivate-unit-instead-btn"
+                                >
+                                    <PowerOff className="mr-1.5 size-4" />
+                                    Nonaktifkan Saja
+                                </Button>
+                            )}
+                        <Button
+                            type="button"
+                            variant="destructive"
+                            disabled={deletingBusy}
+                            onClick={handleConfirmDelete}
+                            data-test="confirm-delete-unit-btn"
+                        >
+                            <Trash2 className="mr-1.5 size-4" />
+                            {deletingBusy
+                                ? 'Memproses...'
+                                : deletingHasRelations
+                                  ? 'Tetap Hapus Unit'
+                                  : 'Hapus Unit'}
+                        </Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
         </>
     );
 }

@@ -1,0 +1,328 @@
+<?php
+
+namespace App\Services;
+
+use App\Enums\WaTemplateTypeEnum;
+use App\Models\MessageTemplate;
+use App\Models\Satker;
+use App\Models\Scopes\SatkerScope;
+
+class MessageTemplateService
+{
+    public const string CHANNEL_WHATSAPP = 'whatsapp';
+
+    public const string CHANNEL_EMAIL = 'email';
+
+    /**
+     * Complete catalog of editable WhatsApp & Email templates with defaults,
+     * placeholders, and realistic preview samples.
+     *
+     * @return array<string, array<string, array{
+     *     title: string,
+     *     description: string,
+     *     default_subject: string|null,
+     *     default_body: string,
+     *     placeholders: list<array{key: string, label: string, sample: string}>
+     * }>>
+     */
+    public function catalog(): array
+    {
+        return [
+            self::CHANNEL_WHATSAPP => [
+                WaTemplateTypeEnum::UNDANGAN->value => [
+                    'title' => 'Undangan Kegiatan (WhatsApp + QR PNG)',
+                    'description' => 'Dikirim ke peserta undangan beserta lampiran gambar QR Code PNG untuk check-in.',
+                    'default_subject' => null,
+                    'default_body' => "[{{app_name}} {{satker_code}}] Undangan Resmi {{satker_name}}\n"
+                        ."Yth. {{invitee_name}}{{role_line_paren}}\n\n"
+                        ."Kegiatan: {{event_title}}\n"
+                        ."Tanggal: {{event_date}}\n"
+                        ."Waktu: {{event_time}} WITA\n"
+                        ."Lokasi: {{event_location}}\n\n"
+                        ."Kode Undangan: {{invite_code}}\n"
+                        .'Mohon tunjukkan gambar QR Code terlampir atau Kode Undangan di meja resepsionis saat hadir.',
+                    'placeholders' => [
+                        ['key' => 'app_name', 'label' => 'Nama Aplikasi', 'sample' => 'MAYURA'],
+                        ['key' => 'satker_code', 'label' => 'Kode Satker', 'sample' => '5271'],
+                        ['key' => 'satker_name', 'label' => 'Nama Satker', 'sample' => 'BPS Kota Mataram'],
+                        ['key' => 'invitee_name', 'label' => 'Nama Peserta', 'sample' => 'Lalu Muhammad'],
+                        ['key' => 'invitee_position', 'label' => 'Jabatan Peserta', 'sample' => 'Kepala Bidang'],
+                        ['key' => 'invitee_institution', 'label' => 'Instansi Peserta', 'sample' => 'Bappeda Kota Mataram'],
+                        ['key' => 'role_line', 'label' => 'Jabatan — Instansi', 'sample' => 'Kepala Bidang — Bappeda Kota Mataram'],
+                        ['key' => 'role_line_paren', 'label' => ' (Jabatan — Instansi)', 'sample' => ' (Kepala Bidang — Bappeda Kota Mataram)'],
+                        ['key' => 'event_title', 'label' => 'Judul Kegiatan', 'sample' => 'Sosialisasi Sensus Ekonomi 2026'],
+                        ['key' => 'event_date', 'label' => 'Tanggal Kegiatan', 'sample' => '15/12/2026'],
+                        ['key' => 'event_time', 'label' => 'Rentang Waktu', 'sample' => '09:00 - 12:00'],
+                        ['key' => 'event_location', 'label' => 'Lokasi Kegiatan', 'sample' => 'Aula BPS Kota Mataram'],
+                        ['key' => 'invite_code', 'label' => 'Kode Undangan', 'sample' => 'MAT-8K49'],
+                    ],
+                ],
+                WaTemplateTypeEnum::TIKET_BARU->value => [
+                    'title' => 'Tiket Layanan Baru',
+                    'description' => 'Dikirim otomatis ke pemohon saat tiket permintaan layanan (online atau walk-in PST) dibuat.',
+                    'default_subject' => null,
+                    'default_body' => "[{{app_name}} {{satker_code}}] Tiket Layanan Online Baru\n"
+                        ."Yth. {{visitor_name}},\n"
+                        ."Permintaan layanan Anda telah kami terima.\n\n"
+                        ."Nomor Tiket: {{ticket_number}}\n"
+                        ."PIN Lacak: {{tracking_pin}}\n"
+                        ."Jenis Layanan: {{service_name}}\n"
+                        ."Subjek: {{subject}}\n"
+                        ."Estimasi Selesai: {{due_date}}\n"
+                        .'Lacak Status: {{tracking_url}}',
+                    'placeholders' => [
+                        ['key' => 'app_name', 'label' => 'Nama Aplikasi', 'sample' => 'MAYURA'],
+                        ['key' => 'satker_code', 'label' => 'Kode Satker', 'sample' => '5271'],
+                        ['key' => 'satker_name', 'label' => 'Nama Satker', 'sample' => 'BPS Kota Mataram'],
+                        ['key' => 'visitor_name', 'label' => 'Nama Pemohon', 'sample' => 'Baiq Kartika'],
+                        ['key' => 'ticket_number', 'label' => 'Nomor Tiket', 'sample' => 'REQ-5271-2026-001'],
+                        ['key' => 'tracking_pin', 'label' => 'PIN Pelacakan', 'sample' => '482910'],
+                        ['key' => 'service_name', 'label' => 'Jenis Layanan', 'sample' => 'Permintaan Data Mikro'],
+                        ['key' => 'subject', 'label' => 'Subjek Permintaan', 'sample' => 'Data Susenas Kota Mataram 2025'],
+                        ['key' => 'due_date', 'label' => 'Estimasi Selesai', 'sample' => '18/12/2026'],
+                        ['key' => 'tracking_url', 'label' => 'Tautan Lacak Tiket', 'sample' => 'https://mayura.bps.go.id/mataram/lacak'],
+                    ],
+                ],
+                WaTemplateTypeEnum::UPDATE_STATUS->value => [
+                    'title' => 'Pembaruan Status Tiket',
+                    'description' => 'Dikirim ke pemohon setiap kali petugas memperbarui status tiket layanan.',
+                    'default_subject' => null,
+                    'default_body' => "[{{app_name}} {{satker_code}}] Pembaruan Status Tiket {{ticket_number}}\n"
+                        ."Yth. {{visitor_name}},\n"
+                        ."Status terbaru: {{status_label}}\n"
+                        ."{{public_note_line}}"
+                        .'Lacak & detail: {{tracking_url}}',
+                    'placeholders' => [
+                        ['key' => 'app_name', 'label' => 'Nama Aplikasi', 'sample' => 'MAYURA'],
+                        ['key' => 'satker_code', 'label' => 'Kode Satker', 'sample' => '5271'],
+                        ['key' => 'satker_name', 'label' => 'Nama Satker', 'sample' => 'BPS Kota Mataram'],
+                        ['key' => 'visitor_name', 'label' => 'Nama Pemohon', 'sample' => 'Baiq Kartika'],
+                        ['key' => 'ticket_number', 'label' => 'Nomor Tiket', 'sample' => 'REQ-5271-2026-001'],
+                        ['key' => 'status_label', 'label' => 'Status Terbaru', 'sample' => 'Selesai'],
+                        ['key' => 'public_note', 'label' => 'Catatan Publik', 'sample' => 'Data telah siap diunduh melalui tautan pelacakan.'],
+                        ['key' => 'public_note_line', 'label' => 'Baris Catatan (Otomatis)', 'sample' => "Catatan: Data telah siap diunduh melalui tautan pelacakan.\n"],
+                        ['key' => 'tracking_url', 'label' => 'Tautan Lacak Tiket', 'sample' => 'https://mayura.bps.go.id/mataram/lacak'],
+                    ],
+                ],
+                WaTemplateTypeEnum::TAMU_DATANG->value => [
+                    'title' => 'Notifikasi Tamu Datang (Urusan Kantor)',
+                    'description' => 'Dikirim ke pegawai/unit tujuan ketika tamu kategori Urusan Kantor mengisi buku tamu di lobi.',
+                    'default_subject' => null,
+                    'default_body' => "[{{app_name}} {{satker_code}}] Tamu Datang ({{visit_code}})\n"
+                        ."Nama: {{visitor_name}}\n"
+                        ."Instansi: {{institution}}\n"
+                        ."Tujuan: {{target_label}}\n"
+                        ."Keperluan: {{service_name}}\n"
+                        .'Catatan: {{purpose}}',
+                    'placeholders' => [
+                        ['key' => 'app_name', 'label' => 'Nama Aplikasi', 'sample' => 'MAYURA'],
+                        ['key' => 'satker_code', 'label' => 'Kode Satker', 'sample' => '5271'],
+                        ['key' => 'satker_name', 'label' => 'Nama Satker', 'sample' => 'BPS Kota Mataram'],
+                        ['key' => 'visit_code', 'label' => 'Kode Kunjungan', 'sample' => 'VIS-5271-20261210-001'],
+                        ['key' => 'visitor_name', 'label' => 'Nama Tamu', 'sample' => 'I Wayan Sudiarta'],
+                        ['key' => 'institution', 'label' => 'Instansi Tamu', 'sample' => 'OPD/Pemerintah (Dinas Kominfo)'],
+                        ['key' => 'target_label', 'label' => 'Pegawai / Unit Tujuan', 'sample' => 'Kepala Subbagian Umum'],
+                        ['key' => 'service_name', 'label' => 'Jenis Keperluan', 'sample' => 'Koordinasi Dinas'],
+                        ['key' => 'purpose', 'label' => 'Detail Keperluan', 'sample' => 'Koordinasi integrasi data sektoral'],
+                    ],
+                ],
+                WaTemplateTypeEnum::PENGINGAT_SURVEI->value => [
+                    'title' => 'Pengingat Survei Kepuasan (SKM)',
+                    'description' => 'Dikirim saat petugas menekan tombol Ingatkan SKM pada kunjungan yang sudah selesai.',
+                    'default_subject' => null,
+                    'default_body' => "[{{app_name}} {{satker_code}}] Pengingat Survei Kepuasan Masyarakat\n"
+                        ."Yth. {{visitor_name}},\n\n"
+                        ."Terima kasih telah berkunjung ke {{satker_name}} ({{visit_code}} · {{service_name}}).\n"
+                        ."Mohon kesediaan Anda meluangkan waktu sejenak untuk memberikan penilaian terhadap petugas kami serta sarana dan prasarana kami melalui tautan berikut:\n"
+                        ."{{survey_url}}\n\n"
+                        .'Masukan Anda sangat membantu peningkatan kualitas pelayanan kami.',
+                    'placeholders' => [
+                        ['key' => 'app_name', 'label' => 'Nama Aplikasi', 'sample' => 'MAYURA'],
+                        ['key' => 'satker_code', 'label' => 'Kode Satker', 'sample' => '5271'],
+                        ['key' => 'satker_name', 'label' => 'Nama Satker', 'sample' => 'BPS Kota Mataram'],
+                        ['key' => 'visitor_name', 'label' => 'Nama Pengunjung', 'sample' => 'Rina Handayani'],
+                        ['key' => 'visit_code', 'label' => 'Kode Kunjungan', 'sample' => 'VIS-5271-20261210-004'],
+                        ['key' => 'service_name', 'label' => 'Jenis Layanan', 'sample' => 'Konsultasi Statistik'],
+                        ['key' => 'survey_url', 'label' => 'Tautan Survei SKM', 'sample' => 'https://mayura.bps.go.id/mataram/survei?visit=VIS-5271-20261210-004'],
+                    ],
+                ],
+                WaTemplateTypeEnum::JADWAL_JAGA->value => [
+                    'title' => 'Pengingat Jadwal Petugas Jaga',
+                    'description' => 'Dikirim setiap pagi (atau manual) kepada petugas Resepsionis dan Petugas PST yang terjadwal bertugas.',
+                    'default_subject' => null,
+                    'default_body' => "[{{app_name}} {{satker_code}}] Pengingat Jadwal Petugas Jaga\n"
+                        ."Selamat pagi {{officer_name}},\n\n"
+                        ."Anda terjadwal bertugas hari ini ({{date_label}}) di {{satker_name}} sebagai:\n"
+                        ."*{{role_label}}*\n\n"
+                        ."Tim Petugas Jaga Hari Ini:\n"
+                        ."{{team_summary}}"
+                        ."{{notes_section}}\n\n"
+                        .'Mohon bersiap sebelum layanan dimulai pukul 08.00 WITA. Terima kasih.',
+                    'placeholders' => [
+                        ['key' => 'app_name', 'label' => 'Nama Aplikasi', 'sample' => 'MAYURA'],
+                        ['key' => 'satker_code', 'label' => 'Kode Satker', 'sample' => '5271'],
+                        ['key' => 'satker_name', 'label' => 'Nama Satker', 'sample' => 'BPS Kota Mataram'],
+                        ['key' => 'officer_name', 'label' => 'Nama Petugas', 'sample' => 'Budi Santoso'],
+                        ['key' => 'date_label', 'label' => 'Tanggal Tugas', 'sample' => 'Kamis, 10 Desember 2026'],
+                        ['key' => 'role_label', 'label' => 'Peran Jaga', 'sample' => 'Petugas PST (Slot 1)'],
+                        ['key' => 'team_summary', 'label' => 'Daftar Tim Hari Ini', 'sample' => "- Resepsionis: Siti Aminah\n- Petugas PST 1: Budi Santoso\n- Petugas PST 2: Dewi Lestari"],
+                        ['key' => 'notes', 'label' => 'Catatan Jadwal', 'sample' => 'Briefing pagi pukul 07.50 WITA'],
+                        ['key' => 'notes_section', 'label' => 'Bagian Catatan (Otomatis)', 'sample' => "\n\nCatatan: Briefing pagi pukul 07.50 WITA"],
+                    ],
+                ],
+            ],
+            self::CHANNEL_EMAIL => [
+                WaTemplateTypeEnum::UNDANGAN->value => [
+                    'title' => 'Email Undangan Kegiatan (+ Lampiran QR PNG)',
+                    'description' => 'Dikirim ke email peserta undangan (jika email diisi). Tabel detail kegiatan & lampiran QR Code PNG disertakan otomatis.',
+                    'default_subject' => '[{{app_name}}] Undangan Kegiatan: {{event_title}}',
+                    'default_body' => "Dengan hormat, Bapak/Ibu {{invitee_name}} diundang untuk menghadiri kegiatan {{event_title}} yang diselenggarakan oleh {{satker_name}}.\n\n"
+                        .'Gambar QR Code (PNG) telah dilampirkan pada email ini. Mohon tunjukkan QR Code atau Kode Undangan ({{invite_code}}) di meja resepsionis saat hadir untuk melakukan check-in dan tanda tangan daftar hadir.',
+                    'placeholders' => [
+                        ['key' => 'app_name', 'label' => 'Nama Aplikasi', 'sample' => 'MAYURA'],
+                        ['key' => 'satker_code', 'label' => 'Kode Satker', 'sample' => '5271'],
+                        ['key' => 'satker_name', 'label' => 'Nama Satker', 'sample' => 'BPS Kota Mataram'],
+                        ['key' => 'invitee_name', 'label' => 'Nama Peserta', 'sample' => 'Lalu Muhammad'],
+                        ['key' => 'invitee_position', 'label' => 'Jabatan Peserta', 'sample' => 'Kepala Bidang'],
+                        ['key' => 'invitee_institution', 'label' => 'Instansi Peserta', 'sample' => 'Bappeda Kota Mataram'],
+                        ['key' => 'event_title', 'label' => 'Judul Kegiatan', 'sample' => 'Sosialisasi Sensus Ekonomi 2026'],
+                        ['key' => 'event_date', 'label' => 'Tanggal Kegiatan', 'sample' => '15/12/2026'],
+                        ['key' => 'event_time', 'label' => 'Rentang Waktu', 'sample' => '09:00 - 12:00'],
+                        ['key' => 'event_location', 'label' => 'Lokasi Kegiatan', 'sample' => 'Aula BPS Kota Mataram'],
+                        ['key' => 'invite_code', 'label' => 'Kode Undangan', 'sample' => 'MAT-8K49'],
+                    ],
+                ],
+            ],
+        ];
+    }
+
+    public function hasTemplate(string $channel, string $templateKey): bool
+    {
+        $catalog = $this->catalog();
+
+        return isset($catalog[$channel][$templateKey]);
+    }
+
+    /**
+     * Render a WhatsApp message using Satker's custom template if present, else default.
+     *
+     * @param  array<string, string>  $variables
+     */
+    public function renderWhatsApp(Satker $satker, WaTemplateTypeEnum $type, array $variables): string
+    {
+        $template = $this->resolveTemplate($satker, self::CHANNEL_WHATSAPP, $type->value);
+
+        return $this->interpolate($template['body'], $variables);
+    }
+
+    /**
+     * Render an Email subject and body using Satker's custom template if present, else default.
+     *
+     * @param  array<string, string>  $variables
+     * @return array{subject: string, body: string}
+     */
+    public function renderEmail(Satker $satker, string $templateKey, array $variables): array
+    {
+        $template = $this->resolveTemplate($satker, self::CHANNEL_EMAIL, $templateKey);
+
+        return [
+            'subject' => $this->interpolate((string) ($template['subject'] ?? ''), $variables),
+            'body' => $this->interpolate($template['body'], $variables),
+        ];
+    }
+
+    /**
+     * Return all templates for a Satker with custom override metadata for the Master Data UI.
+     *
+     * @return list<array{
+     *     channel: string,
+     *     template_key: string,
+     *     title: string,
+     *     description: string,
+     *     subject: string|null,
+     *     body: string,
+     *     default_subject: string|null,
+     *     default_body: string,
+     *     is_custom: bool,
+     *     updated_at: string|null,
+     *     updated_by_name: string|null,
+     *     placeholders: list<array{key: string, label: string, sample: string}>
+     * }>
+     */
+    public function listForSatker(Satker $satker): array
+    {
+        $saved = MessageTemplate::withoutGlobalScope(SatkerScope::class)
+            ->with('editor:id,full_name')
+            ->where('satker_id', $satker->id)
+            ->get()
+            ->keyBy(fn (MessageTemplate $item): string => "{$item->channel}:{$item->template_key}");
+
+        $items = [];
+        foreach ($this->catalog() as $channel => $templates) {
+            foreach ($templates as $key => $definition) {
+                /** @var MessageTemplate|null $override */
+                $override = $saved->get("{$channel}:{$key}");
+
+                $items[] = [
+                    'channel' => $channel,
+                    'template_key' => $key,
+                    'title' => $definition['title'],
+                    'description' => $definition['description'],
+                    'subject' => $override?->subject ?? $definition['default_subject'],
+                    'body' => $override?->body ?? $definition['default_body'],
+                    'default_subject' => $definition['default_subject'],
+                    'default_body' => $definition['default_body'],
+                    'is_custom' => $override !== null,
+                    'updated_at' => $override?->updated_at?->toIso8601String(),
+                    'updated_by_name' => $override?->editor?->full_name,
+                    'placeholders' => $definition['placeholders'],
+                ];
+            }
+        }
+
+        return $items;
+    }
+
+    /**
+     * @return array{subject: string|null, body: string}
+     */
+    private function resolveTemplate(Satker $satker, string $channel, string $templateKey): array
+    {
+        $definition = $this->catalog()[$channel][$templateKey] ?? null;
+
+        $override = MessageTemplate::withoutGlobalScope(SatkerScope::class)
+            ->where('satker_id', $satker->id)
+            ->where('channel', $channel)
+            ->where('template_key', $templateKey)
+            ->first();
+
+        if ($override instanceof MessageTemplate) {
+            return [
+                'subject' => $override->subject ?? ($definition['default_subject'] ?? null),
+                'body' => $override->body,
+            ];
+        }
+
+        return [
+            'subject' => $definition['default_subject'] ?? null,
+            'body' => $definition['default_body'] ?? '',
+        ];
+    }
+
+    /**
+     * Replace {{key}} placeholders safely.
+     *
+     * @param  array<string, string>  $variables
+     */
+    public function interpolate(string $template, array $variables): string
+    {
+        $replacements = [];
+        foreach ($variables as $key => $value) {
+            $replacements['{{'.$key.'}}'] = $value;
+        }
+
+        $rendered = strtr($template, $replacements);
+
+        return trim((string) preg_replace("/\n{3,}/", "\n\n", $rendered));
+    }
+}

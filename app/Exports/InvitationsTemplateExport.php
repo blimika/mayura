@@ -14,8 +14,11 @@ class InvitationsTemplateExport implements FromArray, WithHeadings
     {
         return [
             'invitee_name',
+            'invitee_gender',
             'invitee_institution',
+            'invitee_position',
             'invitee_phone_wa',
+            'invitee_email',
         ];
     }
 
@@ -25,8 +28,8 @@ class InvitationsTemplateExport implements FromArray, WithHeadings
     public function array(): array
     {
         return [
-            ['Drs. Ahmad Fauzi', 'Bappeda Kota Mataram', '081234567890'],
-            ['Ni Luh Putu Sari', 'Dinas Kominfo Kota Mataram', '081345678901'],
+            ['Drs. Ahmad Fauzi', 'L', 'Bappeda Kota Mataram', 'Kepala Bidang', '081234567890', 'ahmad.fauzi@example.com'],
+            ['Ni Luh Putu Sari', 'P', 'Dinas Kominfo Kota Mataram', 'Pranata Komputer', '081345678901', ''],
         ];
     }
 }

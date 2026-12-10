@@ -9,7 +9,9 @@ use App\Http\Controllers\HomeController;
 use App\Http\Controllers\InvitationController;
 use App\Http\Controllers\InvitationVerificationController;
 use App\Http\Controllers\MasterSettingsController;
+use App\Http\Controllers\MessageTemplateController;
 use App\Http\Controllers\NotificationLogController;
+use App\Http\Controllers\PublicEventConfirmationController;
 use App\Http\Controllers\PublicGuestbookController;
 use App\Http\Controllers\PublicQueueDisplayController;
 use App\Http\Controllers\PublicRequestController;
@@ -51,6 +53,15 @@ Route::middleware(['auth', 'verified', 'satker.context'])->group(function () {
     Route::post('master-settings/test-wa', [MasterSettingsController::class, 'testWhatsApp'])
         ->name('master-settings.test-wa');
 
+    Route::get('message-templates', [MessageTemplateController::class, 'index'])
+        ->name('message-templates.index');
+    Route::put('message-templates/{channel}/{templateKey}', [MessageTemplateController::class, 'update'])
+        ->whereIn('channel', ['whatsapp', 'email'])
+        ->name('message-templates.update');
+    Route::delete('message-templates/{channel}/{templateKey}', [MessageTemplateController::class, 'reset'])
+        ->whereIn('channel', ['whatsapp', 'email'])
+        ->name('message-templates.reset');
+
     Route::prefix('dashboard')->group(function () {
         Route::get('visitors/lookup', [VisitorController::class, 'internalLookup'])
             ->name('visitors.lookup');
@@ -78,6 +89,9 @@ Route::middleware(['auth', 'verified', 'satker.context'])->group(function () {
             ->name('visits.remind-feedback');
         Route::post('visits/{visit}/escalate', [VisitController::class, 'escalate'])
             ->name('visits.escalate');
+        Route::delete('visits/{visit}', [VisitController::class, 'destroy'])
+            ->whereNumber('visit')
+            ->name('visits.destroy');
 
         Route::get('duty-schedules', [DutyScheduleController::class, 'index'])
             ->name('duty-schedules.index');
@@ -116,6 +130,19 @@ Route::middleware(['auth', 'verified', 'satker.context'])->group(function () {
         Route::post('events/{event}/verify', [InvitationVerificationController::class, 'verifyForEvent'])
             ->whereNumber('event')
             ->name('events.verify');
+        Route::post('events/{event}/institution-quotas', [EventController::class, 'storeInstitutionQuota'])
+            ->whereNumber('event')
+            ->name('events.institution-quotas.store');
+        Route::delete('events/{event}/institution-quotas/{quota}', [EventController::class, 'destroyInstitutionQuota'])
+            ->whereNumber('event')
+            ->whereNumber('quota')
+            ->name('events.institution-quotas.destroy');
+        Route::patch('events/{event}/institution-lock', [EventController::class, 'toggleInstitutionLock'])
+            ->whereNumber('event')
+            ->name('events.institution-lock.toggle');
+        Route::patch('events/{event}/pdf-columns', [EventController::class, 'updateAttendancePdfColumns'])
+            ->whereNumber('event')
+            ->name('events.pdf-columns.update');
 
         Route::post('events/{event}/requirements', [EventController::class, 'storeRequirement'])
             ->whereNumber('event')
@@ -128,6 +155,16 @@ Route::middleware(['auth', 'verified', 'satker.context'])->group(function () {
             ->whereNumber('event')
             ->whereNumber('requirement')
             ->name('events.requirements.download');
+        Route::get('events/{event}/requirements/{requirement}/files/{requirementFile}', [EventController::class, 'downloadRequirementFile'])
+            ->whereNumber('event')
+            ->whereNumber('requirement')
+            ->whereNumber('requirementFile')
+            ->name('events.requirements.files.download');
+        Route::delete('events/{event}/requirements/{requirement}/files/{requirementFile}', [EventController::class, 'destroyRequirementFileItem'])
+            ->whereNumber('event')
+            ->whereNumber('requirement')
+            ->whereNumber('requirementFile')
+            ->name('events.requirements.files.destroy');
         Route::delete('events/{event}/requirements/{requirement}/file', [EventController::class, 'deleteRequirementFile'])
             ->whereNumber('event')
             ->whereNumber('requirement')
@@ -160,6 +197,12 @@ Route::middleware(['auth', 'verified', 'satker.context'])->group(function () {
         Route::post('invitations/{invitation}/queue-wa', [InvitationController::class, 'queueWa'])
             ->whereNumber('invitation')
             ->name('invitations.queue-wa');
+        Route::get('invitations/{invitation}/signature', [InvitationController::class, 'showSignature'])
+            ->whereNumber('invitation')
+            ->name('invitations.signature.show');
+        Route::post('invitations/{invitation}/signature', [InvitationController::class, 'storeSignature'])
+            ->whereNumber('invitation')
+            ->name('invitations.signature.store');
         Route::delete('invitations/{invitation}', [InvitationController::class, 'destroy'])
             ->whereNumber('invitation')
             ->name('invitations.destroy');
@@ -195,6 +238,15 @@ Route::middleware(['auth', 'verified', 'satker.context'])->group(function () {
             ->name('reports.export');
     });
 });
+
+Route::get('undangan/qr/{token}.png', [InvitationController::class, 'publicQrPng'])
+    ->where('token', '[A-Za-z0-9]{40}')
+    ->name('public.invitations.qr-png');
+Route::get('undangan/konfirmasi/{eventCode}', [PublicEventConfirmationController::class, 'show'])
+    ->name('public.event-confirmation.show');
+Route::post('undangan/konfirmasi/{eventCode}', [PublicEventConfirmationController::class, 'store'])
+    ->middleware('throttle:20,1')
+    ->name('public.event-confirmation.store');
 
 Route::get('display-antrian', [PublicShortcutController::class, 'queueDisplay'])
     ->name('public.shortcut.queue-display');

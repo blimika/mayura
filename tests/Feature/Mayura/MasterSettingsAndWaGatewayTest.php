@@ -11,6 +11,7 @@ use App\Models\User;
 use App\Services\WhatsAppService;
 use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Inertia\Testing\AssertableInertia as Assert;
@@ -113,52 +114,148 @@ class MasterSettingsAndWaGatewayTest extends TestCase
 
         $this->assertSame(WaLogStatusEnum::SENT, $log->status);
         Http::assertSent(fn ($request) => $request->url() === 'https://wa-mataram.test/api/send'
-            && $request->hasHeader('Authorization', 'Bearer super-secret-wa-key-5271')
-            && $request->hasHeader('X-API-Key', 'super-secret-wa-key-5271')
-            && $request['phone'] === '081234569999'
-            && $request['api_key'] === 'super-secret-wa-key-5271');
+            && $request->hasHeader('X-API-KEY', 'super-secret-wa-key-5271')
+            && $request->hasHeader('Accept', 'application/json')
+            && $request['number'] === '6281234569999'
+            && $request['type'] === 'text'
+            && $request['message'] === 'Halo test gateway DB'
+            && ! isset($request['url']));
     }
 
-    public function test_admin_can_run_whatsapp_gateway_test_button_for_success_and_failure(): void
+    public function test_admin_can_run_whatsapp_gateway_test_button_for_text_file_and_failure(): void
     {
         $satker = Satker::factory()->create([
             'code' => '5271',
             'slug' => 'mataram',
             'name' => 'BPS Kota Mataram',
-            'wa_gateway_url' => 'https://wa-check.test/send',
+            'wa_gateway_url' => 'https://simawa.statsntb.id/api/send',
             'wa_gateway_api_key' => 'key-test-123',
         ]);
         $admin = User::factory()->withRole(RoleEnum::ADMIN)->create(['satker_id' => $satker->id]);
 
         Http::fake([
-            'https://wa-check.test/*' => Http::sequence()
-                ->push(['ok' => true], 200)
-                ->push(['error' => 'Unauthorized'], 401),
+            'https://simawa.statsntb.id/*' => Http::sequence()
+                ->push(['success' => true, 'message' => 'Terkirim'], 200)
+                ->push(['success' => true, 'message' => 'Berkas URL terkirim'], 200)
+                ->push(['success' => true, 'message' => 'Berkas upload terkirim'], 200)
+                ->push(['error' => 'Unauthorized'], 401)
+                ->push(['success' => false, 'message' => 'Device tidak terhubung'], 200),
         ]);
 
-        // Successful Test WA
+        // 1. Successful Test WA (text)
         $this->actingAs($admin)
             ->post(route('master-settings.test-wa'), [
                 'test_phone' => '+62812-3456-7890',
+                'test_type' => 'text',
                 'test_message' => 'Uji coba kirim WA',
-                'wa_gateway_url' => 'https://wa-check.test/send',
+                'wa_gateway_url' => 'https://simawa.statsntb.id/api/send',
                 'wa_gateway_api_key' => 'key-test-123',
             ])
             ->assertRedirect(route('master-settings.edit'))
             ->assertSessionHas('waTestResult.success', true)
             ->assertSessionHas('waTestResult.http_status', 200)
-            ->assertSessionHas('waTestResult.phone', '081234567890');
+            ->assertSessionHas('waTestResult.phone', '6281234567890')
+            ->assertSessionHas('waTestResult.type', 'text');
 
-        // Failed Test WA (HTTP 401)
+        // 2. Successful Test WA (file via URL)
         $this->actingAs($admin)
             ->post(route('master-settings.test-wa'), [
                 'test_phone' => '081234567890',
-                'wa_gateway_url' => 'https://wa-check.test/send',
+                'test_type' => 'file',
+                'test_file_url' => 'https://example.com/invoice-2026.pdf',
+                'test_message' => 'Silakan unduh dokumen tagihan Anda terlampir.',
+                'wa_gateway_url' => 'https://simawa.statsntb.id/api/send',
+                'wa_gateway_api_key' => 'key-test-123',
+            ])
+            ->assertRedirect(route('master-settings.edit'))
+            ->assertSessionHas('waTestResult.success', true)
+            ->assertSessionHas('waTestResult.http_status', 200)
+            ->assertSessionHas('waTestResult.phone', '6281234567890')
+            ->assertSessionHas('waTestResult.type', 'file');
+
+        // 2b. Successful Test WA (file via multipart upload)
+        $fakePng = UploadedFile::fake()->createWithContent('qr-sample.png', "\x89PNG\r\n\x1a\nFAKEPNGDATA");
+        $this->actingAs($admin)
+            ->post(route('master-settings.test-wa'), [
+                'test_phone' => '081234567890',
+                'test_type' => 'file',
+                'test_file' => $fakePng,
+                'test_message' => 'Lampiran PNG fisik',
+                'wa_gateway_url' => 'https://simawa.statsntb.id/api/send',
+                'wa_gateway_api_key' => 'key-test-123',
+            ])
+            ->assertRedirect(route('master-settings.edit'))
+            ->assertSessionHas('waTestResult.success', true)
+            ->assertSessionHas('waTestResult.http_status', 200)
+            ->assertSessionHas('waTestResult.phone', '6281234567890')
+            ->assertSessionHas('waTestResult.type', 'file');
+
+        // 3. Validation error if test_type=file without test_file_url
+        $this->actingAs($admin)
+            ->post(route('master-settings.test-wa'), [
+                'test_phone' => '081234567890',
+                'test_type' => 'file',
+                'test_file_url' => '',
+            ])
+            ->assertSessionHasErrors('test_file_url');
+
+        // 4. Failed Test WA (HTTP 401)
+        $this->actingAs($admin)
+            ->post(route('master-settings.test-wa'), [
+                'test_phone' => '081234567890',
+                'wa_gateway_url' => 'https://simawa.statsntb.id/api/send',
                 'wa_gateway_api_key' => 'wrong-key',
             ])
             ->assertRedirect(route('master-settings.edit'))
             ->assertSessionHas('waTestResult.success', false)
             ->assertSessionHas('waTestResult.http_status', 401);
+
+        // 5. Failed Test WA (HTTP 200 but JSON success: false)
+        $this->actingAs($admin)
+            ->post(route('master-settings.test-wa'), [
+                'test_phone' => '081234567890',
+                'wa_gateway_url' => 'https://simawa.statsntb.id/api/send',
+                'wa_gateway_api_key' => 'key-test-123',
+            ])
+            ->assertRedirect(route('master-settings.edit'))
+            ->assertSessionHas('waTestResult.success', false)
+            ->assertSessionHas('waTestResult.http_status', 200);
+
+        Http::assertSent(fn ($request) => $request->url() === 'https://simawa.statsntb.id/api/send'
+            && ! $request->isMultipart()
+            && $request->hasHeader('X-API-KEY', 'key-test-123')
+            && $request->hasHeader('Accept', 'application/json')
+            && $request['number'] === '6281234567890'
+            && $request['type'] === 'text'
+            && $request['message'] === 'Uji coba kirim WA'
+            && ! isset($request['url']));
+
+        Http::assertSent(fn ($request) => $request->url() === 'https://simawa.statsntb.id/api/send'
+            && ! $request->isMultipart()
+            && $request->hasHeader('X-API-KEY', 'key-test-123')
+            && $request->hasHeader('Accept', 'application/json')
+            && $request['number'] === '6281234567890'
+            && $request['type'] === 'file'
+            && $request['url'] === 'https://example.com/invoice-2026.pdf'
+            && $request['message'] === 'Silakan unduh dokumen tagihan Anda terlampir.');
+
+        Http::assertSent(function ($request): bool {
+            if (
+                $request->url() !== 'https://simawa.statsntb.id/api/send'
+                || ! $request->isMultipart()
+                || ! $request->hasHeader('X-API-KEY', 'key-test-123')
+                || ! $request->hasHeader('Accept', 'application/json')
+            ) {
+                return false;
+            }
+
+            $parts = collect($request->data())->keyBy('name');
+
+            return ($parts->get('number')['contents'] ?? null) === '6281234567890'
+                && ($parts->get('type')['contents'] ?? null) === 'file'
+                && ($parts->get('message')['contents'] ?? null) === 'Lampiran PNG fisik'
+                && ($parts->get('file')['filename'] ?? null) === 'qr-sample.png';
+        });
 
         $this->assertDatabaseHas('audit_logs', [
             'action' => 'TEST_WA_GATEWAY',

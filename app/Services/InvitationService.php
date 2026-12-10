@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Enums\CheckinStatusEnum;
+use App\Enums\EventInvitationModeEnum;
 use App\Enums\EventStatusEnum;
 use App\Enums\InstitutionTypeEnum;
 use App\Enums\RoleEnum;
@@ -11,7 +12,9 @@ use App\Enums\VisitStatusEnum;
 use App\Enums\WaLogStatusEnum;
 use App\Enums\WaSentStatusEnum;
 use App\Enums\WaTemplateTypeEnum;
+use App\Mail\EventInvitationMail;
 use App\Models\Event;
+use App\Models\EventInstitutionQuota;
 use App\Models\Invitation;
 use App\Models\Satker;
 use App\Models\Scopes\SatkerScope;
@@ -25,19 +28,27 @@ use App\Support\QrCodeRenderer;
 use App\Support\SatkerContext;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\ValidationException;
+use Throwable;
 
 class InvitationService
 {
+    public const string QR_STORAGE_DISK = 'local';
+
     private const string SAFE_ALPHABET = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
 
     public function __construct(
         private readonly VisitorService $visitorService,
         private readonly VisitService $visitService,
         private readonly WhatsAppService $whatsAppService,
+        private readonly MessageTemplateService $messageTemplateService,
     ) {}
 
     /**
-     * Create a single invitation for an event.
+     * Create a single invitation for an event (enforcing event max_participants & institution quotas).
      *
      * @param  array<string, mixed>  $data
      */
@@ -46,50 +57,169 @@ class InvitationService
         array $data,
         ?User $actor = null,
         ?Request $request = null,
+        bool $isPublicConfirmation = false,
     ): Invitation {
         $event->loadMissing('satker');
         /** @var Satker $satker */
         $satker = $event->satker;
         $normalizedPhone = PhoneNormalizer::normalize((string) $data['invitee_phone_wa']);
+        $finalPhone = $normalizedPhone !== '' ? $normalizedPhone : trim((string) $data['invitee_phone_wa']);
 
-        return SatkerContext::forSatker($satker->id, function () use ($event, $satker, $data, $normalizedPhone, $actor, $request): Invitation {
-            $invitation = Invitation::query()->create([
-                'satker_id' => $satker->id,
-                'event_id' => $event->id,
-                'invitee_name' => trim((string) $data['invitee_name']),
-                'invitee_institution' => isset($data['invitee_institution']) && trim((string) $data['invitee_institution']) !== ''
+        return SatkerContext::forSatker($satker->id, function () use ($event, $satker, $data, $finalPhone, $actor, $request, $isPublicConfirmation): Invitation {
+            return DB::transaction(function () use ($event, $satker, $data, $finalPhone, $actor, $request, $isPublicConfirmation): Invitation {
+                /** @var Event $lockedEvent */
+                $lockedEvent = Event::withoutGlobalScope(SatkerScope::class)
+                    ->lockForUpdate()
+                    ->findOrFail($event->id);
+
+                if ($isPublicConfirmation) {
+                    if ($lockedEvent->status !== EventStatusEnum::ACTIVE) {
+                        throw ValidationException::withMessages([
+                            'event' => ['Kegiatan ini tidak sedang aktif menerima konfirmasi kehadiran.'],
+                        ]);
+                    }
+                    if ($lockedEvent->invitation_mode !== EventInvitationModeEnum::CONFIRMATION) {
+                        throw ValidationException::withMessages([
+                            'event' => ['Kegiatan ini tidak menggunakan mode konfirmasi kehadiran publik.'],
+                        ]);
+                    }
+                }
+
+                $currentCount = Invitation::withoutGlobalScope(SatkerScope::class)
+                    ->where('event_id', $lockedEvent->id)
+                    ->count();
+
+                if ($lockedEvent->max_participants !== null && $currentCount >= $lockedEvent->max_participants) {
+                    throw ValidationException::withMessages([
+                        'invitee_name' => ["Kuota peserta undangan untuk kegiatan ini sudah penuh ({$currentCount}/{$lockedEvent->max_participants}). Tidak dapat menambahkan peserta lagi."],
+                    ]);
+                }
+
+                if ($isPublicConfirmation) {
+                    $duplicatePhone = Invitation::withoutGlobalScope(SatkerScope::class)
+                        ->where('event_id', $lockedEvent->id)
+                        ->where('invitee_phone_wa', $finalPhone)
+                        ->exists();
+
+                    if ($duplicatePhone) {
+                        throw ValidationException::withMessages([
+                            'invitee_phone_wa' => ['Nomor WhatsApp ini sudah terdaftar / terkonfirmasi pada kegiatan ini.'],
+                        ]);
+                    }
+                }
+
+                $rawInstitution = isset($data['invitee_institution']) && trim((string) $data['invitee_institution']) !== ''
                     ? trim((string) $data['invitee_institution'])
-                    : null,
-                'invitee_phone_wa' => $normalizedPhone !== '' ? $normalizedPhone : trim((string) $data['invitee_phone_wa']),
-                'invite_code' => $this->generateUniqueInviteCode($satker),
-                'qr_token' => $this->generateUniqueQrToken(),
-                'wa_sent_status' => WaSentStatusEnum::PENDING,
-                'checkin_status' => CheckinStatusEnum::BELUM_HADIR,
-            ]);
+                    : null;
+                $requestedQuotaId = isset($data['event_institution_quota_id']) && is_numeric($data['event_institution_quota_id'])
+                    ? (int) $data['event_institution_quota_id']
+                    : null;
 
-            AuditLogger::record(
-                $request,
-                $actor,
-                'CREATE',
-                'invitations',
-                $invitation->id,
-                $satker->id,
-                [
-                    'event_id' => $event->id,
-                    'invite_code' => $invitation->invite_code,
-                    'invitee_name' => $invitation->invitee_name,
-                ],
-            );
+                $quotaRecord = null;
+                if ($requestedQuotaId !== null) {
+                    $quotaRecord = EventInstitutionQuota::withoutGlobalScope(SatkerScope::class)
+                        ->where('event_id', $lockedEvent->id)
+                        ->where('id', $requestedQuotaId)
+                        ->lockForUpdate()
+                        ->first();
+                } elseif ($rawInstitution !== null) {
+                    $quotaRecord = EventInstitutionQuota::withoutGlobalScope(SatkerScope::class)
+                        ->where('event_id', $lockedEvent->id)
+                        ->whereRaw('LOWER(institution_name) = ?', [mb_strtolower($rawInstitution)])
+                        ->lockForUpdate()
+                        ->first();
+                }
 
-            return $invitation;
+                if ($isPublicConfirmation) {
+                    if ($lockedEvent->lock_institutions) {
+                        if (! $quotaRecord instanceof EventInstitutionQuota) {
+                            throw ValidationException::withMessages([
+                                'event_institution_quota_id' => ['Pilih instansi yang terdaftar pada undangan kegiatan ini (pilihan instansi dikunci).'],
+                            ]);
+                        }
+                    } elseif (! $quotaRecord instanceof EventInstitutionQuota && $rawInstitution === null) {
+                        throw ValidationException::withMessages([
+                            'invitee_institution' => ['Instansi asal wajib diisi.'],
+                        ]);
+                    }
+                }
+
+                if ($quotaRecord instanceof EventInstitutionQuota) {
+                    $usedQuota = Invitation::withoutGlobalScope(SatkerScope::class)
+                        ->where('event_id', $lockedEvent->id)
+                        ->where('event_institution_quota_id', $quotaRecord->id)
+                        ->count();
+
+                    if ($usedQuota >= $quotaRecord->quota) {
+                        throw ValidationException::withMessages([
+                            'event_institution_quota_id' => ["Kuota undangan untuk instansi \"{$quotaRecord->institution_name}\" sudah penuh ({$usedQuota}/{$quotaRecord->quota})."],
+                        ]);
+                    }
+
+                    $rawInstitution = $quotaRecord->institution_name;
+                }
+
+                $rawGender = isset($data['invitee_gender']) ? strtoupper(trim((string) $data['invitee_gender'])) : '';
+                $gender = in_array($rawGender, ['L', 'P'], true) ? $rawGender : null;
+
+                $position = isset($data['invitee_position']) && trim((string) $data['invitee_position']) !== ''
+                    ? trim((string) $data['invitee_position'])
+                    : null;
+
+                $email = isset($data['invitee_email']) && trim((string) $data['invitee_email']) !== ''
+                    ? trim((string) $data['invitee_email'])
+                    : null;
+
+                $invitation = Invitation::query()->create([
+                    'satker_id' => $satker->id,
+                    'event_id' => $lockedEvent->id,
+                    'event_institution_quota_id' => $quotaRecord?->id,
+                    'invitee_name' => trim((string) $data['invitee_name']),
+                    'invitee_gender' => $gender,
+                    'invitee_institution' => $rawInstitution,
+                    'invitee_position' => $position,
+                    'invitee_phone_wa' => $finalPhone,
+                    'invitee_email' => $email,
+                    'invite_code' => $this->generateUniqueInviteCode($satker),
+                    'qr_token' => $this->generateUniqueQrToken(),
+                    'wa_sent_status' => WaSentStatusEnum::PENDING,
+                    'confirmed_at' => $isPublicConfirmation ? now() : null,
+                    'checkin_status' => CheckinStatusEnum::BELUM_HADIR,
+                ]);
+
+                AuditLogger::record(
+                    $request,
+                    $actor,
+                    $isPublicConfirmation ? 'CONFIRM_INVITATION' : 'CREATE',
+                    'invitations',
+                    $invitation->id,
+                    $satker->id,
+                    [
+                        'event_id' => $lockedEvent->id,
+                        'invite_code' => $invitation->invite_code,
+                        'invitee_name' => $invitation->invitee_name,
+                        'invitee_institution' => $invitation->invitee_institution,
+                        'public_confirmation' => $isPublicConfirmation,
+                    ],
+                );
+
+                return $invitation;
+            });
         });
     }
 
     /**
-     * Import validated participant rows into an event, skipping duplicate phone numbers in the same event.
+     * Import validated participant rows into an event, skipping duplicates and respecting max_participants quota.
      *
-     * @param  list<array{invitee_name: string, invitee_institution: string|null, invitee_phone_wa: string}>  $rows
-     * @return array{imported: int, skipped: int}
+     * @param  list<array{
+     *     invitee_name: string,
+     *     invitee_gender?: string|null,
+     *     invitee_institution: string|null,
+     *     invitee_position?: string|null,
+     *     invitee_phone_wa: string,
+     *     invitee_email?: string|null
+     * }>  $rows
+     * @return array{imported: int, skipped: int, quota_reached: bool}
      */
     public function importParticipants(
         Event $event,
@@ -103,17 +233,43 @@ class InvitationService
 
         return SatkerContext::forSatker($satker->id, function () use ($event, $satker, $rows, $actor, $request): array {
             return DB::transaction(function () use ($event, $satker, $rows, $actor, $request): array {
+                /** @var Event $lockedEvent */
+                $lockedEvent = Event::withoutGlobalScope(SatkerScope::class)
+                    ->lockForUpdate()
+                    ->findOrFail($event->id);
+
                 $existingPhones = Invitation::withoutGlobalScope(SatkerScope::class)
-                    ->where('event_id', $event->id)
+                    ->where('event_id', $lockedEvent->id)
                     ->pluck('invitee_phone_wa')
                     ->map(fn (string $phone): string => PhoneNormalizer::normalize($phone))
                     ->all();
 
+                $currentCount = count($existingPhones);
+                $maxParticipants = $lockedEvent->max_participants;
                 $seenPhones = array_flip($existingPhones);
                 $imported = 0;
                 $skipped = 0;
+                $quotaReached = false;
+
+                $quotasByLowerName = EventInstitutionQuota::withoutGlobalScope(SatkerScope::class)
+                    ->where('event_id', $lockedEvent->id)
+                    ->withCount('invitations')
+                    ->get()
+                    ->keyBy(fn (EventInstitutionQuota $q): string => mb_strtolower($q->institution_name));
+
+                $quotaUsage = [];
+                foreach ($quotasByLowerName as $key => $q) {
+                    $quotaUsage[$key] = (int) ($q->getAttribute('invitations_count') ?? 0);
+                }
 
                 foreach ($rows as $row) {
+                    if ($maxParticipants !== null && ($currentCount + $imported) >= $maxParticipants) {
+                        $quotaReached = true;
+                        $skipped++;
+
+                        continue;
+                    }
+
                     $normalizedPhone = PhoneNormalizer::normalize($row['invitee_phone_wa']);
 
                     if ($normalizedPhone === '' || isset($seenPhones[$normalizedPhone])) {
@@ -122,14 +278,35 @@ class InvitationService
                         continue;
                     }
 
+                    $institution = $row['invitee_institution'];
+                    $matchedQuota = null;
+                    if ($institution !== null && $institution !== '') {
+                        $lowerInst = mb_strtolower($institution);
+                        if ($quotasByLowerName->has($lowerInst)) {
+                            /** @var EventInstitutionQuota $candidateQuota */
+                            $candidateQuota = $quotasByLowerName->get($lowerInst);
+                            if (($quotaUsage[$lowerInst] ?? 0) >= $candidateQuota->quota) {
+                                $skipped++;
+
+                                continue;
+                            }
+                            $matchedQuota = $candidateQuota;
+                            $quotaUsage[$lowerInst] = ($quotaUsage[$lowerInst] ?? 0) + 1;
+                        }
+                    }
+
                     $seenPhones[$normalizedPhone] = true;
 
                     Invitation::query()->create([
                         'satker_id' => $satker->id,
-                        'event_id' => $event->id,
+                        'event_id' => $lockedEvent->id,
+                        'event_institution_quota_id' => $matchedQuota?->id,
                         'invitee_name' => $row['invitee_name'],
-                        'invitee_institution' => $row['invitee_institution'],
+                        'invitee_gender' => $row['invitee_gender'] ?? null,
+                        'invitee_institution' => $matchedQuota?->institution_name ?? $institution,
+                        'invitee_position' => $row['invitee_position'] ?? null,
                         'invitee_phone_wa' => $normalizedPhone,
+                        'invitee_email' => $row['invitee_email'] ?? null,
                         'invite_code' => $this->generateUniqueInviteCode($satker),
                         'qr_token' => $this->generateUniqueQrToken(),
                         'wa_sent_status' => WaSentStatusEnum::PENDING,
@@ -144,18 +321,20 @@ class InvitationService
                     $actor,
                     'IMPORT',
                     'invitations',
-                    $event->id,
+                    $lockedEvent->id,
                     $satker->id,
                     [
-                        'event_code' => $event->event_code,
+                        'event_code' => $lockedEvent->event_code,
                         'imported' => $imported,
                         'skipped' => $skipped,
+                        'quota_reached' => $quotaReached,
                     ],
                 );
 
                 return [
                     'imported' => $imported,
                     'skipped' => $skipped,
+                    'quota_reached' => $quotaReached,
                 ];
             });
         });
@@ -170,7 +349,81 @@ class InvitationService
     }
 
     /**
-     * Queue WhatsApp invitation notification and mark invitation as SENT.
+     * Render and save the invitation QR code as a PNG file in local storage.
+     */
+    public function storeQrCodePng(Invitation $invitation): string
+    {
+        $path = "invitations/qr/event-{$invitation->event_id}/qr-{$invitation->invite_code}.png";
+        $binary = $this->renderQrCode($invitation, 'png');
+
+        Storage::disk(self::QR_STORAGE_DISK)->put($path, $binary);
+
+        return $path;
+    }
+
+    /**
+     * Save a participant's PNG signature after check-in.
+     */
+    public function saveSignature(
+        Invitation $invitation,
+        string $base64DataUrl,
+        ?User $actor = null,
+        ?Request $request = null,
+    ): Invitation {
+        if ($invitation->checkin_status !== CheckinStatusEnum::HADIR) {
+            throw ValidationException::withMessages([
+                'signature_data' => ['Peserta harus melakukan check-in terlebih dahulu sebelum membubuhkan tanda tangan.'],
+            ]);
+        }
+
+        $trimmed = trim($base64DataUrl);
+        if (! preg_match('/^data:image\/png;base64,([A-Za-z0-9+\/=\r\n]+)$/', $trimmed, $matches)) {
+            throw ValidationException::withMessages([
+                'signature_data' => ['Format tanda tangan harus berupa gambar PNG yang valid.'],
+            ]);
+        }
+
+        $binary = base64_decode($matches[1], true);
+        if (! is_string($binary) || strlen($binary) < 64 || ! str_starts_with($binary, "\x89PNG")) {
+            throw ValidationException::withMessages([
+                'signature_data' => ['Data tanda tangan PNG tidak valid atau kosong.'],
+            ]);
+        }
+
+        if (strlen($binary) > 2 * 1024 * 1024) {
+            throw ValidationException::withMessages([
+                'signature_data' => ['Ukuran file tanda tangan melebihi batas maksimal 2 MB.'],
+            ]);
+        }
+
+        $path = "invitations/signatures/event-{$invitation->event_id}/sig-{$invitation->id}.png";
+        Storage::disk(self::QR_STORAGE_DISK)->put($path, $binary);
+
+        $invitation->update([
+            'signature_path' => $path,
+            'signed_at' => now(),
+        ]);
+
+        AuditLogger::record(
+            $request,
+            $actor,
+            'SIGN_INVITATION',
+            'invitations',
+            $invitation->id,
+            $invitation->satker_id,
+            [
+                'event_id' => $invitation->event_id,
+                'invite_code' => $invitation->invite_code,
+                'invitee_name' => $invitation->invitee_name,
+            ],
+        );
+
+        return $invitation->refresh();
+    }
+
+    /**
+     * Queue WhatsApp invitation notification (stores QR Code PNG in storage, sends as binary file attachment,
+     * and also sends email with QR PNG attachment when invitee_email is present).
      */
     public function queueWhatsApp(Invitation $invitation, ?User $actor = null, ?Request $request = null): WaNotificationLog
     {
@@ -183,39 +436,67 @@ class InvitationService
 
         return SatkerContext::forSatker($satker->id, function () use ($invitation, $event, $satker, $actor, $request): WaNotificationLog {
             return DB::transaction(function () use ($invitation, $event, $satker, $actor, $request): WaNotificationLog {
-                $qrUrl = route('invitations.qr', [
-                    'invitation' => $invitation->id,
-                    'format' => 'png',
-                ]);
+                $qrPngPath = $this->storeQrCodePng($invitation);
 
+                $appName = filled($satker->app_name) ? $satker->app_name : (string) config('app.name', 'MAYURA');
                 $timeWindow = substr($event->start_time, 0, 5);
                 if (is_string($event->end_time) && $event->end_time !== '') {
                     $timeWindow .= ' - '.substr($event->end_time, 0, 5);
                 }
 
-                $messageBody = "[MAYURA {$satker->code}] Undangan Resmi {$satker->name}\n"
-                    ."Yth. {$invitation->invitee_name}"
-                    .($invitation->invitee_institution ? " ({$invitation->invitee_institution})" : '')."\n\n"
-                    ."Kegiatan: {$event->title}\n"
-                    ."Tanggal: {$event->event_date->format('d/m/Y')}\n"
-                    ."Waktu: {$timeWindow} WITA\n"
-                    ."Lokasi: {$event->location}\n\n"
-                    ."Kode Undangan: {$invitation->invite_code}\n"
-                    ."QR Check-In: {$qrUrl}\n"
-                    ."Token QR: {$invitation->qr_token}\n"
-                    .'Mohon tunjukkan QR atau Kode Undangan di meja resepsionis saat hadir.';
+                $roleLine = implode(' — ', array_filter([
+                    $invitation->invitee_position,
+                    $invitation->invitee_institution,
+                ]));
+
+                $messageBody = $this->messageTemplateService->renderWhatsApp(
+                    $satker,
+                    WaTemplateTypeEnum::UNDANGAN,
+                    [
+                        'app_name' => $appName,
+                        'satker_code' => $satker->code,
+                        'satker_name' => $satker->name,
+                        'invitee_name' => $invitation->invitee_name,
+                        'invitee_position' => (string) ($invitation->invitee_position ?? ''),
+                        'invitee_institution' => (string) ($invitation->invitee_institution ?? ''),
+                        'role_line' => $roleLine,
+                        'role_line_paren' => $roleLine !== '' ? " ({$roleLine})" : '',
+                        'event_title' => $event->title,
+                        'event_date' => $event->event_date->format('d/m/Y'),
+                        'event_time' => $timeWindow,
+                        'event_location' => $event->location,
+                        'invite_code' => $invitation->invite_code,
+                    ],
+                );
 
                 $log = $this->whatsAppService->dispatch(
                     $satker,
                     $invitation->invitee_phone_wa,
                     WaTemplateTypeEnum::UNDANGAN,
                     $messageBody,
+                    null,
+                    $qrPngPath,
                 );
+
+                $emailSentAt = $invitation->email_sent_at;
+                if (filled($invitation->invitee_email)) {
+                    try {
+                        Mail::to((string) $invitation->invitee_email)->send(new EventInvitationMail($invitation, $qrPngPath));
+                        $emailSentAt = now();
+                    } catch (Throwable $exception) {
+                        Log::warning('[MAYURA Mail] Gagal mengirim email undangan event.', [
+                            'invitation_id' => $invitation->id,
+                            'email' => $invitation->invitee_email,
+                            'error' => $exception->getMessage(),
+                        ]);
+                    }
+                }
 
                 $isFailed = $log->status === WaLogStatusEnum::FAILED;
                 $invitation->update([
                     'wa_sent_status' => $isFailed ? WaSentStatusEnum::FAILED : WaSentStatusEnum::SENT,
                     'wa_sent_at' => $isFailed ? null : ($log->sent_at ?? now()),
+                    'email_sent_at' => $emailSentAt,
                 ]);
 
                 AuditLogger::record(
@@ -228,6 +509,8 @@ class InvitationService
                     [
                         'invite_code' => $invitation->invite_code,
                         'recipient_phone' => $invitation->invitee_phone_wa,
+                        'recipient_email' => $invitation->invitee_email,
+                        'email_sent' => $emailSentAt !== null,
                     ],
                 );
 
@@ -237,7 +520,7 @@ class InvitationService
     }
 
     /**
-     * Queue WhatsApp notifications for all pending/failed invitations of an event.
+     * Queue WhatsApp (& Email) notifications for all pending/failed invitations of an event.
      */
     public function queueAllWhatsApp(Event $event, User $actor, ?Request $request = null): int
     {
@@ -259,28 +542,30 @@ class InvitationService
      * @return array<string, mixed>
      */
     public function verifyCheckIn(
-        string $rawCode,
+        string $codeInput,
         User $actor,
         bool $confirmDifferentDate = false,
         ?Request $request = null,
         ?Event $expectedEvent = null,
     ): array {
-        $trimmed = trim($rawCode);
-        $upperCode = strtoupper($trimmed);
+        $trimmed = trim($codeInput);
 
         if ($trimmed === '') {
             return [
                 'outcome' => 'NOT_FOUND',
-                'http_status' => 422,
-                'message' => 'Masukkan QR token atau kode undangan terlebih dahulu.',
+                'http_status' => 404,
+                'message' => 'Kode undangan atau QR token tidak boleh kosong.',
             ];
         }
 
+        $normalizedCode = strtoupper($trimmed);
+
+        /** @var Invitation|null $invitation */
         $invitation = Invitation::withoutGlobalScope(SatkerScope::class)
             ->with(['event', 'satker', 'verifier'])
-            ->where(function ($query) use ($trimmed, $upperCode): void {
+            ->where(function ($query) use ($trimmed, $normalizedCode): void {
                 $query->where('qr_token', $trimmed)
-                    ->orWhere('invite_code', $upperCode);
+                    ->orWhere('invite_code', $normalizedCode);
             })
             ->first();
 
@@ -292,37 +577,32 @@ class InvitationService
             ];
         }
 
-        // 1. Validate active satker context ownership
-        $activeSatkerId = $actor->hasRole(RoleEnum::SUPER_ADMIN)
-            ? SatkerContext::currentId()
-            : $actor->satker_id;
+        // 1. Validate Satker ownership
+        $isSuperAdmin = $actor->hasRole(RoleEnum::SUPER_ADMIN);
+        $activeSatkerId = SatkerContext::currentId();
+        $expectedSatkerId = $isSuperAdmin ? $activeSatkerId : $actor->satker_id;
 
-        if ($activeSatkerId !== null && $invitation->satker_id !== $activeSatkerId) {
+        if ($expectedSatkerId !== null && $invitation->satker_id !== $expectedSatkerId) {
             return [
                 'outcome' => 'WRONG_SATKER',
                 'http_status' => 403,
-                'message' => "Undangan {$invitation->invite_code} milik {$invitation->satker?->name} dan tidak dapat diverifikasi pada satker ini.",
+                'message' => 'Undangan ini milik satker lain dan tidak dapat diverifikasi pada satker aktif.',
             ];
         }
 
-        /** @var Event|null $event */
         $event = $invitation->event;
 
-        // 1b. If verifying inside a specific event page, reject invitations belonging to another event
+        // 1b. If scanning from a specific Event Detail page, enforce that the ticket belongs to that event
         if ($expectedEvent instanceof Event && $invitation->event_id !== $expectedEvent->id) {
-            $otherEventInfo = $event instanceof Event
-                ? "\"{$event->title}\" ({$event->event_code})"
-                : 'kegiatan lain';
-
             return [
                 'outcome' => 'WRONG_EVENT',
                 'http_status' => 422,
-                'message' => "Undangan {$invitation->invite_code} ({$invitation->invitee_name}) terdaftar pada {$otherEventInfo}, bukan untuk kegiatan \"{$expectedEvent->title}\".",
+                'message' => "Undangan {$invitation->invitee_name} ({$invitation->invite_code}) terdaftar untuk kegiatan lain: \"{$event?->title}\" ({$event?->event_code}), bukan kegiatan ini.",
                 'invitation' => $event instanceof Event ? $this->formatInvitationSummary($invitation, $event) : null,
             ];
         }
 
-        // 2. Validate event status is ACTIVE
+        // 2. Validate Event status must be ACTIVE
         if (! $event instanceof Event || $event->status !== EventStatusEnum::ACTIVE) {
             $statusLabel = $event instanceof Event ? $event->status->value : 'TIDAK VALID';
 
@@ -395,8 +675,8 @@ class InvitationService
                 $visitor = $this->visitorService->upsert($satker, [
                     'phone_wa' => $locked->invitee_phone_wa,
                     'full_name' => $locked->invitee_name,
-                    'email' => $existingVisitor?->email,
-                    'gender' => $existingVisitor?->gender?->value,
+                    'email' => $locked->invitee_email ?? $existingVisitor?->email,
+                    'gender' => $locked->invitee_gender ?? $existingVisitor?->gender?->value,
                     'birth_year' => $existingVisitor?->birth_year,
                     'institution_type' => $institutionType,
                     'institution_name' => $locked->invitee_institution ?? $existingVisitor?->institution_name,
@@ -447,7 +727,7 @@ class InvitationService
                 return [
                     'outcome' => 'VERIFIED',
                     'http_status' => 200,
-                    'message' => "Check-in berhasil: {$locked->invitee_name} ({$locked->invite_code}).",
+                    'message' => "Check-in berhasil: {$locked->invitee_name} ({$locked->invite_code}). Silakan lanjutkan dengan tanda tangan peserta.",
                     'invitation' => $this->formatInvitationSummary($locked, $event),
                     'visit' => [
                         'id' => $visit->id,
@@ -504,12 +784,20 @@ class InvitationService
         return [
             'id' => $invitation->id,
             'invitee_name' => $invitation->invitee_name,
+            'invitee_gender' => $invitation->invitee_gender,
             'invitee_institution' => $invitation->invitee_institution,
+            'invitee_position' => $invitation->invitee_position,
             'invitee_phone_wa' => $invitation->invitee_phone_wa,
+            'invitee_email' => $invitation->invitee_email,
             'invite_code' => $invitation->invite_code,
             'checkin_status' => $invitation->checkin_status->value,
             'checkin_at' => $invitation->checkin_at?->toIso8601String(),
             'verified_by' => $invitation->verifier?->full_name,
+            'has_signature' => $invitation->hasSignature(),
+            'signed_at' => $invitation->signed_at?->toIso8601String(),
+            'signature_url' => $invitation->hasSignature()
+                ? route('invitations.signature.show', $invitation->id)
+                : null,
             'event' => [
                 'id' => $event->id,
                 'event_code' => $event->event_code,

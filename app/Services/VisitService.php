@@ -36,6 +36,7 @@ class VisitService
         private readonly VisitorService $visitorService,
         private readonly WhatsAppService $whatsAppService,
         private readonly DutyScheduleService $dutyScheduleService,
+        private readonly MessageTemplateService $messageTemplateService,
     ) {}
 
     /**
@@ -205,8 +206,12 @@ class VisitService
         }
 
         if ($visit->status === VisitStatusEnum::MENUNGGU && $newStatus === VisitStatusEnum::DILAYANI) {
-            $updates['called_at'] = now();
+            $now = now();
+            $updates['called_at'] = $now;
             $updates['call_count'] = 1;
+            if ($visit->served_at === null) {
+                $updates['served_at'] = $now;
+            }
         }
 
         if ($newStatus === VisitStatusEnum::SELESAI) {
@@ -325,13 +330,21 @@ class VisitService
             'visit' => $visit->visit_code,
         ]);
 
+        $appName = filled($satker->app_name) ? $satker->app_name : (string) config('app.name', 'MAYURA');
         $serviceName = $visit->serviceType->name ?? $visit->visit_category->label();
-        $messageBody = "[MAYURA {$satker->code}] Pengingat Survei Kepuasan Masyarakat\n"
-            ."Yth. {$visitor->full_name},\n\n"
-            ."Terima kasih telah berkunjung ke {$satker->name} ({$visit->visit_code} · {$serviceName}).\n"
-            ."Mohon kesediaan Anda meluangkan waktu sejenak untuk memberikan penilaian terhadap petugas kami serta sarana dan prasarana kami melalui tautan berikut:\n"
-            ."{$surveyUrl}\n\n"
-            .'Masukan Anda sangat membantu peningkatan kualitas pelayanan kami.';
+        $messageBody = $this->messageTemplateService->renderWhatsApp(
+            $satker,
+            WaTemplateTypeEnum::PENGINGAT_SURVEI,
+            [
+                'app_name' => $appName,
+                'satker_code' => $satker->code,
+                'satker_name' => $satker->name,
+                'visitor_name' => $visitor->full_name,
+                'visit_code' => $visit->visit_code,
+                'service_name' => $serviceName,
+                'survey_url' => $surveyUrl,
+            ],
+        );
 
         $log = $this->whatsAppService->dispatch(
             $satker,
@@ -385,8 +398,10 @@ class VisitService
 
             $nextCallCount = $locked->call_count + 1;
 
+            $now = now();
             $locked->update([
-                'called_at' => now(),
+                'called_at' => $now,
+                'served_at' => $locked->served_at ?? $now,
                 'call_count' => $nextCallCount,
                 'handled_by' => $locked->handled_by ?? $actor->id,
             ]);
@@ -780,15 +795,25 @@ class VisitService
             ? "{$visitor->institution_type->value} ({$visitor->institution_name})"
             : $visitor->institution_type->value;
 
+        $appName = filled($satker->app_name) ? $satker->app_name : (string) config('app.name', 'MAYURA');
         $serviceName = $visit->serviceType->name ?? 'Urusan Kantor';
         $purpose = $visit->purpose_detail ?: '-';
 
-        $messageBody = "[MAYURA {$satker->code}] Tamu Datang ({$visit->visit_code})\n"
-            ."Nama: {$visitor->full_name}\n"
-            ."Instansi: {$institution}\n"
-            ."Tujuan: {$targetLabel}\n"
-            ."Keperluan: {$serviceName}\n"
-            ."Catatan: {$purpose}";
+        $messageBody = $this->messageTemplateService->renderWhatsApp(
+            $satker,
+            WaTemplateTypeEnum::TAMU_DATANG,
+            [
+                'app_name' => $appName,
+                'satker_code' => $satker->code,
+                'satker_name' => $satker->name,
+                'visit_code' => $visit->visit_code,
+                'visitor_name' => $visitor->full_name,
+                'institution' => $institution,
+                'target_label' => $targetLabel,
+                'service_name' => $serviceName,
+                'purpose' => $purpose,
+            ],
+        );
 
         $this->whatsAppService->dispatch(
             $satker,

@@ -9,6 +9,7 @@ use App\Models\Satker;
 use App\Models\User;
 use App\Services\WhatsAppService;
 use App\Support\AuditLogger;
+use App\Support\PhoneNormalizer;
 use App\Support\SatkerContext;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -29,6 +30,12 @@ class MasterSettingsController extends Controller
         abort_unless($satker instanceof Satker, 404);
 
         $gateway = $whatsAppService->resolveGatewayConfig($satker);
+        $rawDefaultPhone = trim((string) ($actor->phone_wa ?: $satker->phone ?: ''));
+        $defaultTestPhone = str_starts_with($rawDefaultPhone, '08')
+            || str_starts_with($rawDefaultPhone, '628')
+            || str_starts_with($rawDefaultPhone, '+628')
+            ? PhoneNormalizer::toInternational($rawDefaultPhone)
+            : $rawDefaultPhone;
 
         return Inertia::render('master-settings/index', [
             'settings' => [
@@ -48,7 +55,7 @@ class MasterSettingsController extends Controller
                 'configured' => $gateway['driver'] === 'webhook' && $gateway['webhook_url'] !== '',
                 'usingSatkerUrl' => filled($satker->wa_gateway_url),
             ],
-            'defaultTestPhone' => $actor->phone_wa ?: $satker->phone,
+            'defaultTestPhone' => $defaultTestPhone,
             'waTestResult' => $request->session()->get('waTestResult'),
         ]);
     }
@@ -131,6 +138,11 @@ class MasterSettingsController extends Controller
         $validated = $request->validated();
         $appName = filled($satker->app_name) ? $satker->app_name : (string) config('app.name', 'MAYURA');
         $testPhone = trim((string) $validated['test_phone']);
+        $testType = isset($validated['test_type']) && $validated['test_type'] === 'file' ? 'file' : 'text';
+        $testFileUrl = isset($validated['test_file_url']) && trim((string) $validated['test_file_url']) !== ''
+            ? trim((string) $validated['test_file_url'])
+            : null;
+        $testUploadedFile = $request->file('test_file');
         $customMessage = isset($validated['test_message']) && trim((string) $validated['test_message']) !== ''
             ? trim((string) $validated['test_message'])
             : "[{$appName}] Pesan uji coba koneksi WhatsApp Gateway dari {$satker->name} (BPS {$satker->code}).";
@@ -148,6 +160,9 @@ class MasterSettingsController extends Controller
             $customMessage,
             $overrideUrl,
             $overrideApiKey,
+            $testType,
+            $testFileUrl,
+            $testUploadedFile,
         );
 
         AuditLogger::record(
@@ -159,6 +174,7 @@ class MasterSettingsController extends Controller
             $satker->id,
             [
                 'recipient_phone' => $result['phone'],
+                'type' => $result['type'],
                 'success' => $result['success'],
                 'http_status' => $result['http_status'],
             ],

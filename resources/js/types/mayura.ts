@@ -52,6 +52,9 @@ export type UnitItem = {
     is_pst: boolean;
     is_active: boolean;
     users_count?: number;
+    events_count?: number;
+    assigned_requests_count?: number;
+    visits_count?: number;
     satker?: SatkerSummary | null;
 };
 
@@ -213,6 +216,8 @@ export type VisitorVisitHistoryItem = {
     attachment_url: string | null;
     photo_url?: string | null;
     checkin_at: string;
+    called_at?: string | null;
+    served_at?: string | null;
     checkout_at: string | null;
     service_type: { id: number; name: string } | null;
     target_unit: { id: number; code: string; name: string } | null;
@@ -269,6 +274,7 @@ export type VisitItem = {
     linked_request_id: number | null;
     checkin_at: string;
     called_at?: string | null;
+    served_at?: string | null;
     call_count?: number;
     checkout_at: string | null;
     feedback_reminded_at?: string | null;
@@ -318,13 +324,35 @@ export type VisitStats = {
 
 export type EventStatus = 'DRAFT' | 'ACTIVE' | 'COMPLETED' | 'CANCELLED';
 
+export type EventInvitationMode = 'DIRECT' | 'CONFIRMATION';
+
+export type EventInstitutionQuotaItem = {
+    id: number;
+    institution_name: string;
+    quota: number;
+    used: number;
+    remaining?: number;
+};
+
 export type EventRequirementStage = 'PRE_EVENT' | 'EXECUTION' | 'POST_EVENT';
+
+export type EventRequirementFileItem = {
+    id: number;
+    original_filename: string;
+    mime_type: string | null;
+    file_size: number | null;
+    is_image: boolean;
+    preview_url: string;
+    download_url: string;
+    uploaded_at: string | null;
+};
 
 export type EventRequirementItem = {
     id: number;
     event_id: number;
     title: string;
     category: string;
+    is_documentation: boolean;
     stage: EventRequirementStage;
     stage_label: string;
     is_required: boolean;
@@ -333,10 +361,12 @@ export type EventRequirementItem = {
     original_filename: string | null;
     mime_type: string | null;
     file_size: number | null;
+    external_url: string | null;
     notes: string | null;
     uploaded_at: string | null;
     uploader: { id: number; full_name: string } | null;
     download_url: string | null;
+    files: EventRequirementFileItem[];
 };
 
 export type EventItem = {
@@ -350,6 +380,13 @@ export type EventItem = {
     end_time: string | null;
     location: string;
     unit_id: number | null;
+    max_participants?: number | null;
+    invitation_mode?: EventInvitationMode;
+    invitation_mode_label?: string;
+    lock_institutions?: boolean;
+    attendance_pdf_columns?: string[];
+    confirmation_url?: string;
+    institution_quotas?: EventInstitutionQuotaItem[];
     status: EventStatus;
     invitations_count?: number;
     attended_count?: number;
@@ -365,15 +402,24 @@ export type EventItem = {
 export type InvitationItem = {
     id: number;
     event_id: number;
+    event_institution_quota_id?: number | null;
     invitee_name: string;
+    invitee_gender?: 'L' | 'P' | null;
     invitee_institution: string | null;
+    invitee_position?: string | null;
     invitee_phone_wa: string;
+    invitee_email?: string | null;
     invite_code: string;
     qr_token: string;
     wa_sent_status: 'PENDING' | 'SENT' | 'FAILED';
     wa_sent_at: string | null;
+    email_sent_at?: string | null;
+    confirmed_at?: string | null;
     checkin_status: 'BELUM_HADIR' | 'HADIR';
     checkin_at: string | null;
+    has_signature?: boolean;
+    signed_at?: string | null;
+    signature_url?: string | null;
     verifier: { id: number; full_name: string } | null;
 };
 
@@ -395,12 +441,18 @@ export type VerificationResult = {
     invitation?: {
         id: number;
         invitee_name: string;
+        invitee_gender?: 'L' | 'P' | null;
         invitee_institution: string | null;
+        invitee_position?: string | null;
         invitee_phone_wa: string;
+        invitee_email?: string | null;
         invite_code: string;
         checkin_status: string;
         checkin_at: string | null;
         verified_by: string | null;
+        has_signature?: boolean;
+        signed_at?: string | null;
+        signature_url?: string | null;
         event: {
             id: number;
             event_code: string;
@@ -687,11 +739,35 @@ export type VisitTrendPoint = {
     total: number;
 };
 
-export type InstitutionBreakdownItem = {
-    type: string;
-    label: string;
-    count: number;
-    percentage: number;
+export type DashboardRecentVisitItem = {
+    id: number;
+    visit_code: string;
+    queue_number: string | null;
+    visitor_name: string;
+    institution_name: string | null;
+    visit_category: 'PST' | 'URUSAN_KANTOR' | 'UNDANGAN';
+    service_name: string | null;
+    status: 'MENUNGGU' | 'DILAYANI' | 'SELESAI' | 'BATAL';
+    checkin_at: string;
+    served_at: string | null;
+    checkout_at: string | null;
+    handler_name: string | null;
+};
+
+export type DashboardUpcomingEventItem = {
+    id: number;
+    event_code: string;
+    title: string;
+    event_date: string;
+    event_date_day: string;
+    event_date_month: string;
+    start_time: string;
+    location: string;
+    invitation_mode: EventInvitationMode;
+    max_participants: number | null;
+    invitations_count: number;
+    attended_count: number;
+    is_today: boolean;
 };
 
 export type SlaPerformanceItem = {
@@ -769,6 +845,27 @@ export type DailyDutyRoster = {
     total_assigned: number;
     is_complete: boolean;
     all_notified: boolean;
+};
+
+export type MessageTemplatePlaceholder = {
+    key: string;
+    label: string;
+    sample: string;
+};
+
+export type MessageTemplateItem = {
+    channel: 'whatsapp' | 'email';
+    template_key: string;
+    title: string;
+    description: string;
+    subject: string | null;
+    body: string;
+    default_subject: string | null;
+    default_body: string;
+    is_custom: boolean;
+    updated_at: string | null;
+    updated_by_name: string | null;
+    placeholders: MessageTemplatePlaceholder[];
 };
 
 export type QueueStatusPayload = {

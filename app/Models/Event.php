@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Concerns\BelongsToSatker;
+use App\Enums\EventInvitationModeEnum;
 use App\Enums\EventStatusEnum;
 use Database\Factories\EventFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -23,6 +24,10 @@ use Illuminate\Support\Carbon;
  * @property string|null $end_time
  * @property string $location
  * @property int|null $unit_id
+ * @property int|null $max_participants
+ * @property EventInvitationModeEnum $invitation_mode
+ * @property bool $lock_institutions
+ * @property list<string>|null $attendance_pdf_columns
  * @property EventStatusEnum $status
  * @property int $created_by
  * @property Carbon|null $created_at
@@ -38,6 +43,10 @@ use Illuminate\Support\Carbon;
     'end_time',
     'location',
     'unit_id',
+    'max_participants',
+    'invitation_mode',
+    'lock_institutions',
+    'attendance_pdf_columns',
     'status',
     'created_by',
 ])]
@@ -49,12 +58,46 @@ class Event extends Model
     use HasFactory;
 
     /**
+     * Optional columns selectable per event for the attendance PDF.
+     * Note: "No" and "Nama Lengkap" are always locked on the far left.
+     *
+     * @var array<string, string>
+     */
+    public const array ATTENDANCE_PDF_COLUMN_LABELS = [
+        'gender' => 'Jenis Kelamin',
+        'institution' => 'Instansi',
+        'position' => 'Jabatan',
+        'phone_wa' => 'No. WhatsApp',
+        'email' => 'Email',
+        'invite_code' => 'Kode Undangan',
+        'checkin_at' => 'Waktu Check-In',
+        'verifier' => 'Verifikator',
+        'signature' => 'Tanda Tangan',
+    ];
+
+    /**
+     * @var list<string>
+     */
+    public const array DEFAULT_ATTENDANCE_PDF_COLUMNS = [
+        'gender',
+        'institution',
+        'position',
+        'phone_wa',
+        'checkin_at',
+        'signature',
+    ];
+
+    /**
      * @return array<string, string>
      */
     protected function casts(): array
     {
         return [
             'event_date' => 'date',
+            'max_participants' => 'integer',
+            'invitation_mode' => EventInvitationModeEnum::class,
+            'lock_institutions' => 'boolean',
+            'attendance_pdf_columns' => 'array',
             'status' => EventStatusEnum::class,
         ];
     }
@@ -91,5 +134,34 @@ class Event extends Model
         return $this->hasMany(EventRequirement::class)
             ->orderBy('sort_order')
             ->orderBy('id');
+    }
+
+    /**
+     * @return HasMany<EventInstitutionQuota, $this>
+     */
+    public function institutionQuotas(): HasMany
+    {
+        return $this->hasMany(EventInstitutionQuota::class)
+            ->orderBy('institution_name');
+    }
+
+    /**
+     * Resolve validated optional columns for attendance PDF rendering.
+     *
+     * @return list<string>
+     */
+    public function resolvedAttendancePdfColumns(): array
+    {
+        $configured = $this->attendance_pdf_columns;
+        if (! is_array($configured)) {
+            return self::DEFAULT_ATTENDANCE_PDF_COLUMNS;
+        }
+
+        $allowed = array_keys(self::ATTENDANCE_PDF_COLUMN_LABELS);
+
+        return array_values(array_unique(array_filter(
+            $configured,
+            fn (mixed $key): bool => is_string($key) && in_array($key, $allowed, true),
+        )));
     }
 }

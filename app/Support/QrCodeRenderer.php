@@ -21,9 +21,11 @@ class QrCodeRenderer
             'outputInterface' => $isPng ? QRGdImagePNG::class : QRMarkupSVG::class,
             'outputBase64' => $base64DataUri,
             'eccLevel' => EccLevel::M,
-            'scale' => $isPng ? 8 : 6,
+            'scale' => $isPng ? 10 : 6,
             'addQuietzone' => true,
-            'quietzoneSize' => 2,
+            'quietzoneSize' => $isPng ? 4 : 2,
+            'imageTransparent' => false,
+            'bgColor' => $isPng ? [255, 255, 255] : null,
         ]);
 
         return (string) (new QRCode($options))->render($payload);

@@ -4,7 +4,6 @@ namespace App\Services;
 
 use App\Enums\CheckinStatusEnum;
 use App\Enums\EventStatusEnum;
-use App\Enums\InstitutionTypeEnum;
 use App\Enums\RequestChannelEnum;
 use App\Enums\RequestStatusEnum;
 use App\Enums\RoleEnum;
@@ -124,6 +123,10 @@ class AnalyticsService
             ? $this->dutyScheduleService->getDailyRoster($activeSatker)
             : null;
 
+        $serviceTimingAverages = $canViewVisits
+            ? $this->buildVisitTimingAverages()
+            : ['avgWaitMinutes' => null, 'avgServiceMinutes' => null];
+
         return [
             'stats' => [
                 'satkersCount' => ($multiSatker && $isSuperAdmin) ? Satker::query()->count() : null,
@@ -136,6 +139,15 @@ class AnalyticsService
                 'todayVisitsCount' => $canViewVisits ? Visit::query()->whereDate('checkin_at', today())->count() : null,
                 'monthVisitsCount' => $canViewVisits ? Visit::query()->where('checkin_at', '>=', $monthStart)->count() : null,
                 'waitingVisitsCount' => $canViewVisits ? Visit::query()->where('status', VisitStatusEnum::MENUNGGU)->count() : null,
+                'servingVisitsCount' => $canViewVisits ? Visit::query()->where('status', VisitStatusEnum::DILAYANI)->count() : null,
+                'completedTodayVisitsCount' => $canViewVisits
+                    ? Visit::query()
+                        ->where('status', VisitStatusEnum::SELESAI)
+                        ->whereDate('checkin_at', today())
+                        ->count()
+                    : null,
+                'avgWaitMinutes' => $serviceTimingAverages['avgWaitMinutes'],
+                'avgServiceMinutes' => $serviceTimingAverages['avgServiceMinutes'],
                 'walkInTicketsCount' => $canViewRequests
                     ? ServiceRequest::query()->where('channel', RequestChannelEnum::WALK_IN_PST)->count()
                     : null,
@@ -165,7 +177,8 @@ class AnalyticsService
             ],
             'dailyTrends' => $canViewVisits ? $this->buildVisitTrends(14, false) : [],
             'monthlyTrends' => $canViewVisits ? $this->buildVisitTrends(6, true) : [],
-            'institutionBreakdown' => $canViewVisitors ? $this->buildInstitutionBreakdown() : [],
+            'recentVisits' => $canViewVisits ? $this->buildRecentVisits() : [],
+            'upcomingEvents' => $canViewEvents ? $this->buildUpcomingEvents() : [],
             'slaPerformance' => $canViewRequests ? $this->buildSlaPerformance($multiSatker) : [],
             'todayDutyRoster' => $todayDutyRoster,
         ];
@@ -226,30 +239,128 @@ class AnalyticsService
     }
 
     /**
-     * Rekap asal instansi pengunjung.
+     * Compute average wait time (Datang -> Dilayani) and service time (Dilayani -> Selesai)
+     * in minutes over the last 30 days.
      *
-     * @return list<array{type: string, label: string, count: int, percentage: float}>
+     * @return array{avgWaitMinutes: int|null, avgServiceMinutes: int|null}
      */
-    private function buildInstitutionBreakdown(): array
+    private function buildVisitTimingAverages(): array
     {
-        $counts = Visitor::query()
-            ->selectRaw('institution_type, COUNT(*) as aggregate')
-            ->groupBy('institution_type')
-            ->pluck('aggregate', 'institution_type')
+        $since = now()->subDays(30);
+        $visits = Visit::query()
+            ->where('checkin_at', '>=', $since)
+            ->where(function ($query): void {
+                $query->whereNotNull('served_at')
+                    ->orWhereNotNull('called_at')
+                    ->orWhereNotNull('checkout_at');
+            })
+            ->get(['checkin_at', 'served_at', 'called_at', 'checkout_at']);
+
+        $waitTotal = 0.0;
+        $waitCount = 0;
+        $serviceTotal = 0.0;
+        $serviceCount = 0;
+
+        foreach ($visits as $visit) {
+            $servedAt = $visit->served_at ?? $visit->called_at;
+
+            if ($servedAt !== null && $servedAt->greaterThanOrEqualTo($visit->checkin_at)) {
+                $waitDiff = $visit->checkin_at->diffInSeconds($servedAt) / 60;
+                if ($waitDiff <= 480) {
+                    $waitTotal += $waitDiff;
+                    $waitCount++;
+                }
+            }
+
+            if ($visit->checkout_at !== null) {
+                $serviceStart = $servedAt ?? $visit->checkin_at;
+                if ($visit->checkout_at->greaterThanOrEqualTo($serviceStart)) {
+                    $serviceDiff = $serviceStart->diffInSeconds($visit->checkout_at) / 60;
+                    if ($serviceDiff <= 480) {
+                        $serviceTotal += $serviceDiff;
+                        $serviceCount++;
+                    }
+                }
+            }
+        }
+
+        return [
+            'avgWaitMinutes' => $waitCount > 0 ? (int) round($waitTotal / $waitCount) : null,
+            'avgServiceMinutes' => $serviceCount > 0 ? (int) round($serviceTotal / $serviceCount) : null,
+        ];
+    }
+
+    /**
+     * Latest lobby visits for real-time operational pulse on the dashboard.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private function buildRecentVisits(): array
+    {
+        return Visit::query()
+            ->with([
+                'visitor:id,full_name,institution_name,institution_type',
+                'serviceType:id,name',
+                'handler:id,full_name',
+            ])
+            ->orderByDesc('checkin_at')
+            ->limit(5)
+            ->get()
+            ->map(fn (Visit $visit): array => [
+                'id' => $visit->id,
+                'visit_code' => $visit->visit_code,
+                'queue_number' => $visit->queue_number,
+                'visitor_name' => $visit->visitor?->full_name ?? 'Tamu',
+                'institution_name' => $visit->visitor?->institution_name ?: $visit->visitor?->institution_type?->value,
+                'visit_category' => $visit->visit_category->value,
+                'service_name' => $visit->serviceType?->name,
+                'status' => $visit->status->value,
+                'checkin_at' => $visit->checkin_at->toIso8601String(),
+                'served_at' => ($visit->served_at ?? $visit->called_at)?->toIso8601String(),
+                'checkout_at' => $visit->checkout_at?->toIso8601String(),
+                'handler_name' => $visit->handler?->full_name,
+            ])
+            ->values()
             ->all();
+    }
 
-        $total = array_sum(array_map('intval', $counts));
+    /**
+     * Active & upcoming events summary for the dashboard Events spotlight.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private function buildUpcomingEvents(): array
+    {
+        $today = now()->toDateString();
 
-        return array_map(function (InstitutionTypeEnum $type) use ($counts, $total): array {
-            $count = (int) ($counts[$type->value] ?? 0);
-
-            return [
-                'type' => $type->value,
-                'label' => $type->label(),
-                'count' => $count,
-                'percentage' => $total > 0 ? round(($count / $total) * 100, 1) : 0.0,
-            ];
-        }, InstitutionTypeEnum::cases());
+        return Event::query()
+            ->where('status', EventStatusEnum::ACTIVE->value)
+            ->withCount([
+                'invitations',
+                'invitations as attended_count' => fn ($q) => $q->where('checkin_status', CheckinStatusEnum::HADIR->value),
+            ])
+            ->orderByRaw('CASE WHEN event_date >= ? THEN 0 ELSE 1 END ASC', [$today])
+            ->orderBy('event_date')
+            ->orderBy('start_time')
+            ->limit(4)
+            ->get()
+            ->map(fn (Event $event): array => [
+                'id' => $event->id,
+                'event_code' => $event->event_code,
+                'title' => $event->title,
+                'event_date' => $event->event_date->format('Y-m-d'),
+                'event_date_day' => $event->event_date->format('d'),
+                'event_date_month' => $event->event_date->translatedFormat('M'),
+                'start_time' => substr((string) $event->start_time, 0, 5),
+                'location' => $event->location,
+                'invitation_mode' => $event->invitation_mode->value,
+                'max_participants' => $event->max_participants,
+                'invitations_count' => (int) ($event->getAttribute('invitations_count') ?? 0),
+                'attended_count' => (int) ($event->getAttribute('attended_count') ?? 0),
+                'is_today' => $event->event_date->isToday(),
+            ])
+            ->values()
+            ->all();
     }
 
     /**

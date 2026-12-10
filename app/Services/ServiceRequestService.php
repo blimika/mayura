@@ -25,6 +25,7 @@ class ServiceRequestService
     public function __construct(
         private readonly VisitorService $visitorService,
         private readonly WhatsAppService $whatsAppService,
+        private readonly MessageTemplateService $messageTemplateService,
     ) {}
 
     /**
@@ -85,16 +86,24 @@ class ServiceRequestService
                     'created_at' => now(),
                 ]);
 
+                $appName = filled($satker->app_name) ? $satker->app_name : (string) config('app.name', 'MAYURA');
                 $trackingUrl = route('public.tracking.index', ['satker' => $satker->slug]);
-                $messageBody = "[MAYURA {$satker->code}] Tiket Layanan Online Baru\n"
-                    ."Yth. {$visitor->full_name},\n"
-                    ."Permintaan layanan Anda telah kami terima.\n\n"
-                    ."Nomor Tiket: {$serviceRequest->ticket_number}\n"
-                    ."PIN Lacak: {$serviceRequest->tracking_pin}\n"
-                    ."Jenis Layanan: {$serviceType->name}\n"
-                    ."Subjek: {$serviceRequest->subject}\n"
-                    ."Estimasi Selesai: {$dueDate->format('d/m/Y')}\n"
-                    ."Lacak Status: {$trackingUrl}";
+                $messageBody = $this->messageTemplateService->renderWhatsApp(
+                    $satker,
+                    WaTemplateTypeEnum::TIKET_BARU,
+                    [
+                        'app_name' => $appName,
+                        'satker_code' => $satker->code,
+                        'satker_name' => $satker->name,
+                        'visitor_name' => $visitor->full_name,
+                        'ticket_number' => $serviceRequest->ticket_number,
+                        'tracking_pin' => $serviceRequest->tracking_pin,
+                        'service_name' => $serviceType->name,
+                        'subject' => $serviceRequest->subject,
+                        'due_date' => $dueDate->format('d/m/Y'),
+                        'tracking_url' => $trackingUrl,
+                    ],
+                );
 
                 $this->whatsAppService->dispatch(
                     $satker,
@@ -312,12 +321,23 @@ class ServiceRequestService
                 ]);
 
                 if ($serviceRequest->visitor !== null) {
+                    $appName = filled($satker->app_name) ? $satker->app_name : (string) config('app.name', 'MAYURA');
                     $trackingUrl = route('public.tracking.index', ['satker' => $satker->slug]);
-                    $messageBody = "[MAYURA {$satker->code}] Pembaruan Status Tiket {$serviceRequest->ticket_number}\n"
-                        ."Yth. {$serviceRequest->visitor->full_name},\n"
-                        ."Status terbaru: {$newStatus->label()}\n"
-                        .($isVisible ? "Catatan: {$finalPublicNote}\n" : '')
-                        ."Lacak & detail: {$trackingUrl}";
+                    $messageBody = $this->messageTemplateService->renderWhatsApp(
+                        $satker,
+                        WaTemplateTypeEnum::UPDATE_STATUS,
+                        [
+                            'app_name' => $appName,
+                            'satker_code' => $satker->code,
+                            'satker_name' => $satker->name,
+                            'visitor_name' => $serviceRequest->visitor->full_name,
+                            'ticket_number' => $serviceRequest->ticket_number,
+                            'status_label' => $newStatus->label(),
+                            'public_note' => $isVisible ? (string) $finalPublicNote : '',
+                            'public_note_line' => $isVisible ? "Catatan: {$finalPublicNote}\n" : '',
+                            'tracking_url' => $trackingUrl,
+                        ],
+                    );
 
                     $this->whatsAppService->dispatch(
                         $satker,

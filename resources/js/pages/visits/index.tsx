@@ -6,6 +6,7 @@ import {
     Camera,
     CheckCheck,
     ClipboardCheck,
+    Clock,
     ExternalLink,
     Eye,
     FileText,
@@ -18,12 +19,14 @@ import {
     Sparkles,
     Star,
     TicketPlus,
+    Trash2,
     Users,
     Volume2,
     XCircle,
     ZoomIn,
 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
+import { ConfirmDeleteDialog } from '@/components/confirm-delete-dialog';
 import {
     CustomFieldsRenderer,
     formatCustomAnswersForDisplay,
@@ -67,6 +70,7 @@ import {
     show as showVisitor,
 } from '@/routes/visitors';
 import {
+    destroy as destroyVisit,
     escalate,
     index,
     recall as recallVisit,
@@ -128,13 +132,70 @@ const statusBadgeVariant = (
     }
 };
 
-const formatDateTime = (iso: string | null) => {
+const formatDateTime = (iso: string | null | undefined) => {
     if (!iso) return '—';
     return new Date(iso).toLocaleString('id-ID', {
         dateStyle: 'short',
         timeStyle: 'short',
     });
 };
+
+const formatShortDate = (iso: string | null | undefined) => {
+    if (!iso) return '—';
+    return new Date(iso).toLocaleDateString('id-ID', {
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+    });
+};
+
+const formatStageTime = (
+    iso: string | null | undefined,
+    baseIso?: string | null,
+) => {
+    if (!iso) return '—';
+    const d = new Date(iso);
+    const timeStr = d.toLocaleTimeString('id-ID', {
+        hour: '2-digit',
+        minute: '2-digit',
+    });
+
+    if (baseIso) {
+        const base = new Date(baseIso);
+        const sameDay =
+            d.getFullYear() === base.getFullYear() &&
+            d.getMonth() === base.getMonth() &&
+            d.getDate() === base.getDate();
+        if (sameDay) {
+            return timeStr;
+        }
+        const shortDay = d.toLocaleDateString('id-ID', {
+            day: '2-digit',
+            month: '2-digit',
+        });
+        return `${shortDay} ${timeStr}`;
+    }
+
+    return timeStr;
+};
+
+const formatDurationLabel = (
+    startIso: string | null | undefined,
+    endIso: string | null | undefined,
+): string | null => {
+    if (!startIso || !endIso) return null;
+    const diffMs = new Date(endIso).getTime() - new Date(startIso).getTime();
+    if (!Number.isFinite(diffMs) || diffMs < 0) return null;
+    const totalMinutes = Math.round(diffMs / 60000);
+    if (totalMinutes < 1) return '< 1 mnt';
+    if (totalMinutes < 60) return `${totalMinutes} mnt`;
+    const hours = Math.floor(totalMinutes / 60);
+    const mins = totalMinutes % 60;
+    return mins > 0 ? `${hours}j ${mins}m` : `${hours} jam`;
+};
+
+const getServedAt = (visit: VisitItem): string | null =>
+    visit.served_at ?? visit.called_at ?? null;
 
 const getVisitFeedback = (visit: VisitItem): VisitFeedbackSummary | null => {
     if (visit.feedbacks && visit.feedbacks.length > 0) {
@@ -168,11 +229,13 @@ export default function VisitsIndex({
 }: Props) {
     const { auth, satkerContext } = usePage().props;
     const permissions = auth.user?.permissions ?? [];
+    const roles = auth.user?.roles ?? [];
     const isMultiSatker = satkerContext?.multiSatker ?? false;
     const isSuperAdmin = satkerContext?.isSuperAdmin ?? false;
     const showSatkerField = isMultiSatker && isSuperAdmin;
     const canCreate = permissions.includes('visits.create');
     const canUpdate = permissions.includes('visits.update');
+    const canDelete = roles.includes('super_admin') || roles.includes('admin');
     const canEscalate =
         canUpdate && permissions.includes('service_requests.create');
 
@@ -198,6 +261,7 @@ export default function VisitsIndex({
     const [remindingVisitId, setRemindingVisitId] = useState<number | null>(
         null,
     );
+    const [deletingVisit, setDeletingVisit] = useState<VisitItem | null>(null);
 
     const detailVisit =
         detailVisitId !== null
@@ -835,21 +899,23 @@ export default function VisitsIndex({
                         <table className="w-full text-left text-sm">
                             <thead className="border-b bg-muted/50 text-xs text-muted-foreground uppercase">
                                 <tr>
-                                    <th className="px-4 py-3">Antrian</th>
-                                    <th className="px-4 py-3">
-                                        Kode &amp; Waktu
+                                    <th className="px-3 py-3 whitespace-nowrap">
+                                        Antrian &amp; Kode
                                     </th>
-                                    <th className="px-4 py-3">Pengunjung</th>
-                                    <th className="px-4 py-3">
+                                    <th className="px-3 py-3 whitespace-nowrap">
+                                        Waktu Layanan
+                                    </th>
+                                    <th className="px-3 py-3">Pengunjung</th>
+                                    <th className="px-3 py-3">
                                         Jalur &amp; Keperluan
                                     </th>
                                     {showSatkerField && (
-                                        <th className="px-4 py-3">Satker</th>
+                                        <th className="px-3 py-3">Satker</th>
                                     )}
-                                    <th className="px-4 py-3">
+                                    <th className="px-3 py-3">
                                         Status &amp; Tiket
                                     </th>
-                                    <th className="px-4 py-3 text-right">
+                                    <th className="sticky right-0 z-10 border-l bg-muted/95 px-3 py-3 text-right backdrop-blur-xs">
                                         Aksi Layanan
                                     </th>
                                 </tr>
@@ -868,59 +934,174 @@ export default function VisitsIndex({
                                     visits.data.map((visit) => {
                                         const visitFeedback =
                                             getVisitFeedback(visit);
+                                        const servedAt = getServedAt(visit);
+                                        const waitDuration =
+                                            formatDurationLabel(
+                                                visit.checkin_at,
+                                                servedAt,
+                                            );
+                                        const serviceDuration =
+                                            formatDurationLabel(
+                                                servedAt ?? visit.checkin_at,
+                                                visit.checkout_at,
+                                            );
                                         return (
                                             <tr
                                                 key={visit.id}
                                                 className="align-top hover:bg-muted/30"
                                             >
-                                                <td className="px-4 py-3 whitespace-nowrap">
-                                                    {visit.queue_number ? (
-                                                        <Badge
-                                                            variant="outline"
-                                                            className={`font-mono text-sm font-bold tracking-wider ${
-                                                                visit.visit_category ===
-                                                                'PST'
-                                                                    ? 'border-mayura-teal/50 bg-teal-50 text-mayura-teal dark:bg-teal-950/40 dark:text-teal-300'
-                                                                    : 'border-mayura-orange/50 bg-orange-50 text-mayura-orange dark:bg-orange-950/40 dark:text-orange-300'
-                                                            }`}
-                                                            data-test={`visit-queue-${visit.id}`}
-                                                        >
-                                                            {visit.queue_number}
-                                                        </Badge>
-                                                    ) : (
-                                                        <span className="font-mono text-xs text-muted-foreground">
-                                                            —
-                                                        </span>
-                                                    )}
-                                                </td>
-                                                <td className="px-4 py-3">
-                                                    <button
-                                                        type="button"
-                                                        onClick={() =>
-                                                            openDetailDrawer(
-                                                                visit,
-                                                            )
-                                                        }
-                                                        className="font-mono text-xs font-semibold text-mayura-navy hover:underline dark:text-teal-300"
-                                                    >
-                                                        {visit.visit_code}
-                                                    </button>
-                                                    <div className="mt-1 text-xs text-muted-foreground">
-                                                        Masuk:{' '}
-                                                        {formatDateTime(
-                                                            visit.checkin_at,
+                                                <td className="px-3 py-2.5 whitespace-nowrap">
+                                                    <div className="flex items-center gap-1.5">
+                                                        {visit.queue_number && (
+                                                            <Badge
+                                                                variant="outline"
+                                                                className={`font-mono text-xs font-bold tracking-wider ${
+                                                                    visit.visit_category ===
+                                                                    'PST'
+                                                                        ? 'border-mayura-teal/50 bg-teal-50 text-mayura-teal dark:bg-teal-950/40 dark:text-teal-300'
+                                                                        : 'border-mayura-orange/50 bg-orange-50 text-mayura-orange dark:bg-orange-950/40 dark:text-orange-300'
+                                                                }`}
+                                                                data-test={`visit-queue-${visit.id}`}
+                                                            >
+                                                                {
+                                                                    visit.queue_number
+                                                                }
+                                                            </Badge>
                                                         )}
+                                                        <button
+                                                            type="button"
+                                                            onClick={() =>
+                                                                openDetailDrawer(
+                                                                    visit,
+                                                                )
+                                                            }
+                                                            className="font-mono text-xs font-semibold text-mayura-navy hover:underline dark:text-teal-300"
+                                                        >
+                                                            {visit.visit_code}
+                                                        </button>
                                                     </div>
-                                                    {visit.checkout_at && (
-                                                        <div className="text-xs text-muted-foreground">
-                                                            Selesai:{' '}
-                                                            {formatDateTime(
-                                                                visit.checkout_at,
+                                                    <div className="mt-1 flex items-center gap-1 text-[11px] text-muted-foreground">
+                                                        <Calendar className="size-3 shrink-0 opacity-70" />
+                                                        <span>
+                                                            {formatShortDate(
+                                                                visit.checkin_at,
+                                                            )}
+                                                        </span>
+                                                    </div>
+                                                </td>
+                                                <td
+                                                    className="px-3 py-2.5 whitespace-nowrap"
+                                                    data-test={`visit-times-${visit.id}`}
+                                                >
+                                                    <div className="space-y-1 text-[11px]">
+                                                        <div
+                                                            className="flex items-center justify-between gap-3"
+                                                            title={`Datang (selesai buku tamu): ${formatDateTime(visit.checkin_at)}`}
+                                                        >
+                                                            <span className="inline-flex items-center gap-1.5 text-muted-foreground">
+                                                                <span className="size-1.5 rounded-full bg-slate-500 dark:bg-slate-400" />
+                                                                Datang
+                                                            </span>
+                                                            <span
+                                                                className="font-mono font-semibold text-foreground"
+                                                                data-test={`visit-time-datang-${visit.id}`}
+                                                            >
+                                                                {formatStageTime(
+                                                                    visit.checkin_at,
+                                                                    visit.checkin_at,
+                                                                )}
+                                                            </span>
+                                                        </div>
+                                                        <div
+                                                            className="flex items-center justify-between gap-3"
+                                                            title={`Dilayani (mulai dilayani): ${formatDateTime(servedAt)}`}
+                                                        >
+                                                            <span className="inline-flex items-center gap-1.5 text-muted-foreground">
+                                                                <span
+                                                                    className={`size-1.5 rounded-full ${
+                                                                        servedAt
+                                                                            ? 'bg-mayura-teal'
+                                                                            : 'bg-muted-foreground/30'
+                                                                    }`}
+                                                                />
+                                                                Dilayani
+                                                            </span>
+                                                            <span
+                                                                className={`font-mono ${
+                                                                    servedAt
+                                                                        ? 'font-semibold text-mayura-teal dark:text-teal-300'
+                                                                        : 'text-muted-foreground/60'
+                                                                }`}
+                                                                data-test={`visit-time-dilayani-${visit.id}`}
+                                                            >
+                                                                {formatStageTime(
+                                                                    servedAt,
+                                                                    visit.checkin_at,
+                                                                )}
+                                                            </span>
+                                                        </div>
+                                                        <div
+                                                            className="flex items-center justify-between gap-3"
+                                                            title={`Selesai (selesai dilayani): ${formatDateTime(visit.checkout_at)}`}
+                                                        >
+                                                            <span className="inline-flex items-center gap-1.5 text-muted-foreground">
+                                                                <span
+                                                                    className={`size-1.5 rounded-full ${
+                                                                        visit.checkout_at
+                                                                            ? 'bg-emerald-500'
+                                                                            : 'bg-muted-foreground/30'
+                                                                    }`}
+                                                                />
+                                                                Selesai
+                                                            </span>
+                                                            <span
+                                                                className={`font-mono ${
+                                                                    visit.checkout_at
+                                                                        ? 'font-semibold text-emerald-700 dark:text-emerald-400'
+                                                                        : 'text-muted-foreground/60'
+                                                                }`}
+                                                                data-test={`visit-time-selesai-${visit.id}`}
+                                                            >
+                                                                {formatStageTime(
+                                                                    visit.checkout_at,
+                                                                    visit.checkin_at,
+                                                                )}
+                                                            </span>
+                                                        </div>
+                                                    </div>
+                                                    {(waitDuration ||
+                                                        serviceDuration) && (
+                                                        <div className="mt-1.5 flex flex-wrap gap-1 border-t border-dashed pt-1 text-[10px] text-muted-foreground">
+                                                            {waitDuration && (
+                                                                <span>
+                                                                    Tunggu{' '}
+                                                                    <strong className="font-mono text-foreground">
+                                                                        {
+                                                                            waitDuration
+                                                                        }
+                                                                    </strong>
+                                                                </span>
+                                                            )}
+                                                            {waitDuration &&
+                                                                serviceDuration && (
+                                                                    <span>
+                                                                        ·
+                                                                    </span>
+                                                                )}
+                                                            {serviceDuration && (
+                                                                <span>
+                                                                    Layanan{' '}
+                                                                    <strong className="font-mono text-foreground">
+                                                                        {
+                                                                            serviceDuration
+                                                                        }
+                                                                    </strong>
+                                                                </span>
                                                             )}
                                                         </div>
                                                     )}
                                                 </td>
-                                                <td className="px-4 py-3">
+                                                <td className="max-w-[200px] px-3 py-2.5">
                                                     {visit.visitor ? (
                                                         <>
                                                             <Link
@@ -929,7 +1110,12 @@ export default function VisitsIndex({
                                                                         .visitor
                                                                         .id,
                                                                 )}
-                                                                className="font-medium hover:underline"
+                                                                className="block truncate font-medium hover:underline"
+                                                                title={
+                                                                    visit
+                                                                        .visitor
+                                                                        .full_name
+                                                                }
                                                             >
                                                                 {
                                                                     visit
@@ -944,7 +1130,7 @@ export default function VisitsIndex({
                                                                         .phone_wa
                                                                 }
                                                             </div>
-                                                            <div className="text-xs text-muted-foreground">
+                                                            <div className="truncate text-xs text-muted-foreground">
                                                                 {
                                                                     visit
                                                                         .visitor
@@ -960,7 +1146,7 @@ export default function VisitsIndex({
                                                         '—'
                                                     )}
                                                 </td>
-                                                <td className="px-4 py-3 text-xs">
+                                                <td className="max-w-[260px] px-3 py-2.5 text-xs">
                                                     <div className="mb-1 flex flex-wrap items-center gap-1.5">
                                                         <Badge
                                                             variant="outline"
@@ -1011,7 +1197,7 @@ export default function VisitsIndex({
                                                     </div>
                                                     {(visit.target_unit ||
                                                         visit.target_employee) && (
-                                                        <div className="text-muted-foreground">
+                                                        <div className="truncate text-muted-foreground">
                                                             Tujuan:{' '}
                                                             {visit.target_unit
                                                                 ? `${visit.target_unit.code} (${visit.target_unit.name})`
@@ -1028,7 +1214,7 @@ export default function VisitsIndex({
                                                             }
                                                         </p>
                                                     )}
-                                                    <div className="mt-1 flex flex-wrap items-center gap-3">
+                                                    <div className="mt-1 flex flex-wrap items-center gap-2">
                                                         {visit.attachment_url && (
                                                             <a
                                                                 href={
@@ -1050,7 +1236,7 @@ export default function VisitsIndex({
                                                                         visit,
                                                                     )
                                                                 }
-                                                                className="group inline-flex items-center gap-1.5 rounded-md border border-mayura-teal/35 bg-teal-50/50 px-2 py-1 text-xs font-medium text-mayura-teal transition hover:bg-teal-100/70 dark:bg-teal-950/30"
+                                                                className="group inline-flex items-center gap-1.5 rounded-md border border-mayura-teal/35 bg-teal-50/50 px-2 py-0.5 text-xs font-medium text-mayura-teal transition hover:bg-teal-100/70 dark:bg-teal-950/30"
                                                                 data-test={`visit-photo-preview-${visit.id}`}
                                                             >
                                                                 <img
@@ -1061,7 +1247,7 @@ export default function VisitsIndex({
                                                                     className="size-5 rounded object-cover"
                                                                 />
                                                                 <span>
-                                                                    Foto Tamu
+                                                                    Foto
                                                                 </span>
                                                                 <ZoomIn className="size-3 transition-transform group-hover:scale-110" />
                                                             </button>
@@ -1069,13 +1255,13 @@ export default function VisitsIndex({
                                                     </div>
                                                 </td>
                                                 {showSatkerField && (
-                                                    <td className="px-4 py-3 text-xs text-muted-foreground">
+                                                    <td className="px-3 py-2.5 text-xs text-muted-foreground">
                                                         {visit.satker
                                                             ? `${visit.satker.code} · ${visit.satker.name}`
                                                             : '—'}
                                                     </td>
                                                 )}
-                                                <td className="px-4 py-3">
+                                                <td className="max-w-[190px] px-3 py-2.5">
                                                     <div className="flex flex-wrap items-center gap-1.5">
                                                         <Badge
                                                             variant={statusBadgeVariant(
@@ -1100,7 +1286,7 @@ export default function VisitsIndex({
                                                         )}
                                                     </div>
                                                     {visit.handler && (
-                                                        <div className="mt-1 text-xs text-muted-foreground">
+                                                        <div className="mt-1 truncate text-xs text-muted-foreground">
                                                             Operator:{' '}
                                                             {
                                                                 visit.handler
@@ -1190,12 +1376,13 @@ export default function VisitsIndex({
                                                         </div>
                                                     )}
                                                 </td>
-                                                <td className="px-4 py-3 text-right">
+                                                <td className="sticky right-0 z-10 border-l bg-card/95 px-3 py-2.5 text-right backdrop-blur-xs">
                                                     <div className="flex flex-wrap justify-end gap-1.5">
                                                         <Button
                                                             type="button"
                                                             size="sm"
-                                                            variant="ghost"
+                                                            variant="outline"
+                                                            className="h-7 px-2 text-xs"
                                                             onClick={() =>
                                                                 openDetailDrawer(
                                                                     visit,
@@ -1206,6 +1393,7 @@ export default function VisitsIndex({
                                                             <Eye className="mr-1 size-3.5" />
                                                             Detail
                                                         </Button>
+
                                                         {canUpdate &&
                                                             visit.visit_category ===
                                                                 'PST' &&
@@ -1214,7 +1402,7 @@ export default function VisitsIndex({
                                                                 <Button
                                                                     size="sm"
                                                                     variant="outline"
-                                                                    className="border-mayura-gold/60 bg-amber-50/70 text-amber-800 hover:bg-amber-100 dark:bg-amber-950/30 dark:text-amber-300"
+                                                                    className="h-7 border-mayura-gold/60 bg-amber-50/70 px-2 text-xs text-amber-800 hover:bg-amber-100 dark:bg-amber-950/30 dark:text-amber-300"
                                                                     onClick={() =>
                                                                         handleRecall(
                                                                             visit,
@@ -1227,12 +1415,13 @@ export default function VisitsIndex({
                                                                     Ulang
                                                                 </Button>
                                                             )}
+
                                                         {canUpdate &&
                                                             visit.status ===
                                                                 'MENUNGGU' && (
                                                                 <Button
                                                                     size="sm"
-                                                                    className="bg-mayura-navy text-white hover:bg-mayura-navy/90"
+                                                                    className="h-7 bg-mayura-navy px-2 text-xs text-white hover:bg-mayura-navy/90"
                                                                     onClick={() =>
                                                                         handleStatusChange(
                                                                             visit,
@@ -1241,7 +1430,6 @@ export default function VisitsIndex({
                                                                     }
                                                                 >
                                                                     <Play className="mr-1 size-3.5" />
-                                                                    Panggil /
                                                                     Layani
                                                                 </Button>
                                                             )}
@@ -1255,6 +1443,7 @@ export default function VisitsIndex({
                                                                     <Button
                                                                         size="sm"
                                                                         variant="secondary"
+                                                                        className="h-7 px-2 text-xs"
                                                                         onClick={() =>
                                                                             openCompleteModal(
                                                                                 visit,
@@ -1273,7 +1462,7 @@ export default function VisitsIndex({
                                                                             null && (
                                                                             <Button
                                                                                 size="sm"
-                                                                                className="bg-mayura-teal text-white hover:bg-teal-600"
+                                                                                className="h-7 bg-mayura-teal px-2 text-xs text-white hover:bg-teal-600"
                                                                                 onClick={() =>
                                                                                     openEscalateModal(
                                                                                         visit,
@@ -1282,15 +1471,14 @@ export default function VisitsIndex({
                                                                                 data-test={`escalate-visit-${visit.id}`}
                                                                             >
                                                                                 <TicketPlus className="mr-1 size-3.5" />
-                                                                                Buat
                                                                                 Tiket
-                                                                                Lanjutan
                                                                             </Button>
                                                                         )}
 
                                                                     <Button
                                                                         size="sm"
                                                                         variant="ghost"
+                                                                        className="h-7 px-1.5"
                                                                         onClick={() =>
                                                                             handleStatusChange(
                                                                                 visit,
@@ -1306,6 +1494,27 @@ export default function VisitsIndex({
 
                                                         {canUpdate &&
                                                             visit.status ===
+                                                                'SELESAI' && (
+                                                                <Button
+                                                                    type="button"
+                                                                    size="sm"
+                                                                    variant="secondary"
+                                                                    className="h-7 px-2 text-xs"
+                                                                    onClick={() =>
+                                                                        openDetailDrawer(
+                                                                            visit,
+                                                                        )
+                                                                    }
+                                                                    data-test={`followup-visit-${visit.id}`}
+                                                                >
+                                                                    <ClipboardCheck className="mr-1 size-3.5 text-mayura-teal" />
+                                                                    Tindak
+                                                                    Lanjut
+                                                                </Button>
+                                                            )}
+
+                                                        {canUpdate &&
+                                                            visit.status ===
                                                                 'SELESAI' &&
                                                             !visitFeedback && (
                                                                 <Button
@@ -1316,7 +1525,7 @@ export default function VisitsIndex({
                                                                         remindingVisitId ===
                                                                         visit.id
                                                                     }
-                                                                    className="border-amber-400/70 bg-amber-50/80 text-amber-900 hover:bg-amber-100 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-200"
+                                                                    className="h-7 border-amber-400/70 bg-amber-50/80 px-2 text-xs text-amber-900 hover:bg-amber-100 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-200"
                                                                     onClick={() =>
                                                                         handleRemindFeedback(
                                                                             visit,
@@ -1330,7 +1539,27 @@ export default function VisitsIndex({
                                                                         ? 'Mengirim...'
                                                                         : visit.feedback_reminded_at
                                                                           ? 'Ingatkan Lagi'
-                                                                          : 'Ingatkan Penilaian'}
+                                                                          : 'Ingatkan SKM'}
+                                                                </Button>
+                                                            )}
+
+                                                        {canDelete &&
+                                                            visit.linked_request_id ===
+                                                                null && (
+                                                                <Button
+                                                                    type="button"
+                                                                    size="sm"
+                                                                    variant="ghost"
+                                                                    className="h-7 px-1.5 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                                                                    onClick={() =>
+                                                                        setDeletingVisit(
+                                                                            visit,
+                                                                        )
+                                                                    }
+                                                                    title="Hapus Data Kunjungan"
+                                                                    data-test={`delete-visit-${visit.id}`}
+                                                                >
+                                                                    <Trash2 className="size-3.5" />
                                                                 </Button>
                                                             )}
                                                     </div>
@@ -1398,15 +1627,74 @@ export default function VisitsIndex({
                                         'Detail Kunjungan Tamu'}
                                 </SheetTitle>
                                 <SheetDescription className="text-left">
-                                    Check-in:{' '}
-                                    {formatDateTime(detailVisit.checkin_at)}
-                                    {detailVisit.checkout_at
-                                        ? ` · Selesai: ${formatDateTime(detailVisit.checkout_at)}`
-                                        : ''}
+                                    Tanggal Kunjungan:{' '}
+                                    {formatShortDate(detailVisit.checkin_at)}
                                 </SheetDescription>
                             </SheetHeader>
 
                             <div className="space-y-5 p-4 text-sm">
+                                {/* Ringkasan 3 Tahap Waktu Layanan */}
+                                <div className="rounded-xl border bg-card p-3.5">
+                                    <div className="mb-2.5 flex items-center gap-1.5 text-xs font-semibold text-muted-foreground uppercase">
+                                        <Clock className="size-3.5 text-mayura-teal" />
+                                        <span>Linimasa Waktu Layanan</span>
+                                    </div>
+                                    <div className="grid grid-cols-3 gap-2">
+                                        <div className="rounded-lg border bg-muted/30 p-2.5">
+                                            <div className="flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground">
+                                                <span className="size-1.5 rounded-full bg-slate-500" />
+                                                Datang
+                                            </div>
+                                            <div className="mt-1 font-mono text-xs font-semibold text-foreground">
+                                                {formatDateTime(
+                                                    detailVisit.checkin_at,
+                                                )}
+                                            </div>
+                                            <div className="mt-0.5 text-[10px] text-muted-foreground">
+                                                Selesai buku tamu
+                                            </div>
+                                        </div>
+                                        <div className="rounded-lg border bg-teal-50/40 p-2.5 dark:bg-teal-950/20">
+                                            <div className="flex items-center gap-1.5 text-[11px] font-medium text-mayura-teal dark:text-teal-300">
+                                                <span className="size-1.5 rounded-full bg-mayura-teal" />
+                                                Dilayani
+                                            </div>
+                                            <div className="mt-1 font-mono text-xs font-semibold text-foreground">
+                                                {formatDateTime(
+                                                    getServedAt(detailVisit),
+                                                )}
+                                            </div>
+                                            <div className="mt-0.5 text-[10px] text-muted-foreground">
+                                                {formatDurationLabel(
+                                                    detailVisit.checkin_at,
+                                                    getServedAt(detailVisit),
+                                                )
+                                                    ? `Tunggu ${formatDurationLabel(detailVisit.checkin_at, getServedAt(detailVisit))}`
+                                                    : 'Mulai dilayani'}
+                                            </div>
+                                        </div>
+                                        <div className="rounded-lg border bg-emerald-50/40 p-2.5 dark:bg-emerald-950/20">
+                                            <div className="flex items-center gap-1.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
+                                                <span className="size-1.5 rounded-full bg-emerald-500" />
+                                                Selesai
+                                            </div>
+                                            <div className="mt-1 font-mono text-xs font-semibold text-foreground">
+                                                {formatDateTime(
+                                                    detailVisit.checkout_at,
+                                                )}
+                                            </div>
+                                            <div className="mt-0.5 text-[10px] text-muted-foreground">
+                                                {formatDurationLabel(
+                                                    getServedAt(detailVisit) ??
+                                                        detailVisit.checkin_at,
+                                                    detailVisit.checkout_at,
+                                                )
+                                                    ? `Durasi ${formatDurationLabel(getServedAt(detailVisit) ?? detailVisit.checkin_at, detailVisit.checkout_at)}`
+                                                    : 'Selesai dilayani'}
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
                                 <dl className="grid gap-3 rounded-xl border bg-muted/30 p-4 sm:grid-cols-2">
                                     <div className="sm:col-span-2">
                                         <dt className="text-xs text-muted-foreground">
@@ -3023,6 +3311,22 @@ export default function VisitsIndex({
                     )}
                 </DialogContent>
             </Dialog>
+
+            <ConfirmDeleteDialog
+                open={deletingVisit !== null}
+                onOpenChange={(open) => {
+                    if (!open) setDeletingVisit(null);
+                }}
+                title="Hapus Data Kunjungan?"
+                description={
+                    deletingVisit
+                        ? `Yakin ingin menghapus data kunjungan ${deletingVisit.visit_code} (${deletingVisit.visitor?.full_name ?? 'Tamu'})?`
+                        : ''
+                }
+                deleteUrl={
+                    deletingVisit ? destroyVisit.url(deletingVisit.id) : null
+                }
+            />
         </>
     );
 }

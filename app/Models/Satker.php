@@ -159,4 +159,12 @@ class Satker extends Model
     {
         return $this->hasMany(DutySchedule::class);
     }
+
+    /**
+     * @return HasMany<MessageTemplate, $this>
+     */
+    public function messageTemplates(): HasMany
+    {
+        return $this->hasMany(MessageTemplate::class);
+    }
 }

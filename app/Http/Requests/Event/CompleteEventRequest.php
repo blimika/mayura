@@ -29,6 +29,16 @@ class CompleteEventRequest extends FormRequest
                 'mimes:pdf,doc,docx,xls,xlsx,ppt,pptx,jpg,jpeg,png,webp',
                 'max:10240',
             ],
+            'multi_files' => ['nullable', 'array'],
+            'multi_files.*' => ['nullable', 'array', 'max:20'],
+            'multi_files.*.*' => [
+                'required',
+                'file',
+                'mimes:pdf,doc,docx,xls,xlsx,ppt,pptx,jpg,jpeg,png,webp',
+                'max:10240',
+            ],
+            'links' => ['nullable', 'array'],
+            'links.*' => ['nullable', 'url:http,https', 'max:1000'],
         ];
     }
 }

@@ -9,6 +9,7 @@ import {
     FileSpreadsheet,
     History,
     LayoutGrid,
+    MailPlus,
     MessageSquareText,
     Network,
     QrCode,
@@ -36,6 +37,7 @@ import {
     SidebarMenu,
     SidebarMenuButton,
     SidebarMenuItem,
+    SidebarSeparator,
     SidebarTrigger,
 } from '@/components/ui/sidebar';
 import { useCurrentUrl } from '@/hooks/use-current-url';
@@ -45,6 +47,7 @@ import { index as dutySchedulesIndex } from '@/routes/duty-schedules';
 import { index as eventsIndex } from '@/routes/events';
 import { verify as invitationsVerify } from '@/routes/invitations';
 import { edit as masterSettingsEdit } from '@/routes/master-settings';
+import { index as messageTemplatesIndex } from '@/routes/message-templates';
 import { index as notificationsIndex } from '@/routes/notifications';
 import { index as reportsIndex } from '@/routes/reports';
 import { index as requestsIndex } from '@/routes/requests';
@@ -106,10 +109,13 @@ export function AuthenticatedLayout({
             href: visitsIndex(),
             icon: BookOpenCheck,
         });
+    }
+
+    if (hasPermission('service_requests.view')) {
         operationalNavItems.push({
-            title: 'Jadwal Petugas Jaga',
-            href: dutySchedulesIndex(),
-            icon: CalendarClock,
+            title: 'Tiket Layanan',
+            href: requestsIndex(),
+            icon: Ticket,
         });
     }
 
@@ -121,27 +127,11 @@ export function AuthenticatedLayout({
         });
     }
 
-    if (hasPermission('events.view')) {
+    if (hasPermission('visits.view')) {
         operationalNavItems.push({
-            title: 'Agenda & Undangan',
-            href: eventsIndex(),
-            icon: CalendarDays,
-        });
-    }
-
-    if (hasPermission('invitations.verify')) {
-        operationalNavItems.push({
-            title: 'Verifikasi Undangan',
-            href: invitationsVerify(),
-            icon: QrCode,
-        });
-    }
-
-    if (hasPermission('service_requests.view')) {
-        operationalNavItems.push({
-            title: 'Tiket Layanan',
-            href: requestsIndex(),
-            icon: Ticket,
+            title: 'Jadwal Petugas Jaga',
+            href: dutySchedulesIndex(),
+            icon: CalendarClock,
         });
     }
 
@@ -153,6 +143,24 @@ export function AuthenticatedLayout({
             title: 'Laporan & Ekspor',
             href: reportsIndex(),
             icon: FileSpreadsheet,
+        });
+    }
+
+    const eventNavItems: NavItem[] = [];
+
+    if (hasPermission('events.view')) {
+        eventNavItems.push({
+            title: 'Agenda & Undangan',
+            href: eventsIndex(),
+            icon: CalendarDays,
+        });
+    }
+
+    if (hasPermission('invitations.verify')) {
+        eventNavItems.push({
+            title: 'Verifikasi Undangan',
+            href: invitationsVerify(),
+            icon: QrCode,
         });
     }
 
@@ -223,6 +231,11 @@ export function AuthenticatedLayout({
 
     if (hasRole('super_admin') || hasRole('admin')) {
         masterNavItems.push({
+            title: 'Template Pesan WA & Email',
+            href: messageTemplatesIndex(),
+            icon: MailPlus,
+        });
+        masterNavItems.push({
             title: 'Settings',
             href: masterSettingsEdit(),
             icon: Settings,
@@ -275,29 +288,81 @@ export function AuthenticatedLayout({
                     </SidebarGroup>
 
                     {operationalNavItems.length > 0 && (
-                        <SidebarGroup className="px-2 py-0">
-                            <SidebarGroupLabel className="text-[11px] font-semibold tracking-wider text-sidebar-foreground/60 uppercase">
-                                Operasional Layanan
-                            </SidebarGroupLabel>
-                            <SidebarMenu>
-                                {operationalNavItems.map((item) => (
-                                    <SidebarMenuItem key={item.title}>
-                                        <SidebarMenuButton
-                                            asChild
-                                            isActive={isCurrentUrl(item.href)}
-                                            tooltip={{ children: item.title }}
-                                            className="data-[active=true]:bg-mayura-teal data-[active=true]:font-semibold data-[active=true]:text-white data-[active=true]:shadow-xs"
-                                        >
-                                            <Link href={item.href} prefetch>
-                                                {item.icon && <item.icon />}
-                                                <span>{item.title}</span>
-                                            </Link>
-                                        </SidebarMenuButton>
-                                    </SidebarMenuItem>
-                                ))}
-                            </SidebarMenu>
+                        <SidebarGroup
+                            className="px-2 py-0"
+                            data-test="sidebar-group-operasional"
+                        >
+                            <div className="rounded-xl border border-teal-400/20 bg-teal-500/[0.07] p-1.5 group-data-[collapsible=icon]:border-0 group-data-[collapsible=icon]:bg-transparent group-data-[collapsible=icon]:p-0">
+                                <SidebarGroupLabel className="h-7 gap-2 px-2 text-[11px] font-bold tracking-wider text-teal-300 uppercase">
+                                    <span className="size-2 shrink-0 rounded-full bg-teal-400 shadow-[0_0_6px_rgba(45,212,191,0.8)]" />
+                                    <span>Operasional Layanan</span>
+                                </SidebarGroupLabel>
+                                <SidebarMenu>
+                                    {operationalNavItems.map((item) => (
+                                        <SidebarMenuItem key={item.title}>
+                                            <SidebarMenuButton
+                                                asChild
+                                                isActive={isCurrentUrl(
+                                                    item.href,
+                                                )}
+                                                tooltip={{
+                                                    children: item.title,
+                                                }}
+                                                className="data-[active=true]:bg-mayura-teal data-[active=true]:font-semibold data-[active=true]:text-white data-[active=true]:shadow-xs"
+                                            >
+                                                <Link href={item.href} prefetch>
+                                                    {item.icon && <item.icon />}
+                                                    <span>{item.title}</span>
+                                                </Link>
+                                            </SidebarMenuButton>
+                                        </SidebarMenuItem>
+                                    ))}
+                                </SidebarMenu>
+                            </div>
                         </SidebarGroup>
                     )}
+
+                    {eventNavItems.length > 0 && (
+                        <SidebarGroup
+                            className="px-2 py-0"
+                            data-test="sidebar-group-events"
+                        >
+                            <div className="rounded-xl border border-amber-400/25 bg-amber-500/[0.08] p-1.5 group-data-[collapsible=icon]:border-0 group-data-[collapsible=icon]:bg-transparent group-data-[collapsible=icon]:p-0">
+                                <SidebarGroupLabel className="h-7 gap-2 px-2 text-[11px] font-bold tracking-wider text-amber-300 uppercase">
+                                    <span className="size-2 shrink-0 rounded-full bg-amber-400 shadow-[0_0_6px_rgba(251,191,36,0.8)]" />
+                                    <span>Events / Kegiatan</span>
+                                </SidebarGroupLabel>
+                                <SidebarMenu>
+                                    {eventNavItems.map((item) => (
+                                        <SidebarMenuItem key={item.title}>
+                                            <SidebarMenuButton
+                                                asChild
+                                                isActive={isCurrentUrl(
+                                                    item.href,
+                                                )}
+                                                tooltip={{
+                                                    children: item.title,
+                                                }}
+                                                className="data-[active=true]:bg-mayura-gold data-[active=true]:font-semibold data-[active=true]:text-white data-[active=true]:shadow-xs"
+                                            >
+                                                <Link href={item.href} prefetch>
+                                                    {item.icon && <item.icon />}
+                                                    <span>{item.title}</span>
+                                                </Link>
+                                            </SidebarMenuButton>
+                                        </SidebarMenuItem>
+                                    ))}
+                                </SidebarMenu>
+                            </div>
+                        </SidebarGroup>
+                    )}
+
+                    {(operationalNavItems.length > 0 ||
+                        eventNavItems.length > 0) &&
+                        (masterNavItems.length > 0 ||
+                            monitoringNavItems.length > 0) && (
+                            <SidebarSeparator className="mx-3 my-0.5 bg-white/10" />
+                        )}
 
                     {masterNavItems.length > 0 && (
                         <SidebarGroup className="px-2 py-0">

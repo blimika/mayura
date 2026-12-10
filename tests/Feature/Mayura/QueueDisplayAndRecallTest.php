@@ -210,7 +210,7 @@ class QueueDisplayAndRecallTest extends TestCase
             ->post(route('visits.recall', $visitA))
             ->assertSessionHasErrors('visit');
 
-        // Transition MENUNGGU -> DILAYANI fills called_at and call_count = 1
+        // Transition MENUNGGU -> DILAYANI fills called_at, served_at, and call_count = 1
         $this->actingAs($operatorA)
             ->patch(route('visits.update-status', $visitA), ['status' => VisitStatusEnum::DILAYANI->value])
             ->assertRedirect();
@@ -218,10 +218,13 @@ class QueueDisplayAndRecallTest extends TestCase
         $visitA->refresh();
         $this->assertSame(VisitStatusEnum::DILAYANI, $visitA->status);
         $this->assertNotNull($visitA->called_at);
+        $this->assertNotNull($visitA->served_at);
         $this->assertSame(1, $visitA->call_count);
 
         $firstCalledAt = $visitA->called_at;
+        $firstServedAt = $visitA->served_at;
         $this->assertNotNull($firstCalledAt);
+        $this->assertNotNull($firstServedAt);
         $this->travel(5)->seconds();
 
         // Viewer cannot recall
@@ -243,6 +246,21 @@ class QueueDisplayAndRecallTest extends TestCase
         $this->assertSame(2, $visitA->call_count);
         $this->assertNotNull($visitA->called_at);
         $this->assertTrue($visitA->called_at->gt($firstCalledAt));
+        // Recall must NOT overwrite original served_at (mulai dilayani)
+        $this->assertNotNull($visitA->served_at);
+        $this->assertTrue($visitA->served_at->equalTo($firstServedAt));
+
+        // Transition DILAYANI -> SELESAI records checkout_at while keeping checkin_at & served_at
+        $this->travel(10)->seconds();
+        $this->actingAs($operatorA)
+            ->patch(route('visits.update-status', $visitA), ['status' => VisitStatusEnum::SELESAI->value])
+            ->assertRedirect();
+
+        $visitA->refresh();
+        $this->assertSame(VisitStatusEnum::SELESAI, $visitA->status);
+        $this->assertNotNull($visitA->checkout_at);
+        $this->assertTrue($visitA->checkout_at->gt($firstServedAt));
+        $this->assertTrue($visitA->served_at?->equalTo($firstServedAt));
 
         $this->assertTrue(
             AuditLog::withoutGlobalScopes()
