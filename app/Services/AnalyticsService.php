@@ -311,7 +311,7 @@ class AnalyticsService
                 'visit_code' => $visit->visit_code,
                 'queue_number' => $visit->queue_number,
                 'visitor_name' => $visit->visitor?->full_name ?? 'Tamu',
-                'institution_name' => $visit->visitor?->institution_name ?: $visit->visitor?->institution_type?->value,
+                'institution_name' => $visit->visitor?->institution_name,
                 'visit_category' => $visit->visit_category->value,
                 'service_name' => $visit->serviceType?->name,
                 'status' => $visit->status->value,

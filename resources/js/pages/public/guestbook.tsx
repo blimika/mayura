@@ -3,19 +3,19 @@ import {
     ArrowLeft,
     ArrowRight,
     BarChart3,
+    BellRing,
     Briefcase,
     Check,
     CheckCircle2,
+    Clock3,
     Copy,
     FileUp,
-    Loader2,
-    Phone,
+    Mail,
     Printer,
     RotateCcw,
     Search,
     Sparkles,
     User,
-    UserCheck,
     Users,
 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
@@ -42,6 +42,7 @@ import {
     SelectTrigger,
     SelectValue,
 } from '@/components/ui/select';
+import { VisitorBiodataFields } from '@/components/VisitorBiodataFields';
 import { useVisitorLookup } from '@/hooks/use-visitor-lookup';
 import PublicSatkerLayout from '@/layouts/PublicSatkerLayout';
 import { store as storeGuestbook } from '@/routes/public/guestbook';
@@ -114,7 +115,6 @@ export default function PublicGuestbook({
         guestbookReceipt ?? null,
     );
     const [copiedCode, setCopiedCode] = useState(false);
-
     const currentYear = new Date().getFullYear();
 
     useEffect(() => {
@@ -456,6 +456,16 @@ export default function PublicGuestbook({
                                     {receipt.phone_wa ?? '-'}
                                 </dd>
                             </div>
+                            {receipt.email && (
+                                <div>
+                                    <dt className="text-xs text-muted-foreground">
+                                        Email
+                                    </dt>
+                                    <dd className="mt-0.5 font-medium break-all">
+                                        {receipt.email}
+                                    </dd>
+                                </div>
+                            )}
                             <div>
                                 <dt className="text-xs text-muted-foreground">
                                     Jalur Kunjungan
@@ -566,6 +576,28 @@ export default function PublicGuestbook({
                                 </div>
                             )}
 
+                        <Alert className="print:hidden">
+                            <Mail className="size-4" />
+                            <AlertTitle>
+                                {receipt.email
+                                    ? 'Notifikasi WhatsApp & Email'
+                                    : 'Notifikasi WhatsApp'}
+                            </AlertTitle>
+                            <AlertDescription>
+                                Bukti pendaftaran kunjungan dan nomor antrian
+                                Anda telah dikirim ke WhatsApp{' '}
+                                <strong>{receipt.phone_wa}</strong>
+                                {receipt.email ? (
+                                    <>
+                                        {' '}
+                                        dan email{' '}
+                                        <strong>{receipt.email}</strong>
+                                    </>
+                                ) : null}
+                                .
+                            </AlertDescription>
+                        </Alert>
+
                         <div className="flex flex-col gap-3 sm:flex-row print:hidden">
                             <Button
                                 type="button"
@@ -600,67 +632,144 @@ export default function PublicGuestbook({
                 </Card>
             ) : (
                 <div className="space-y-6">
-                    <div className="flex flex-col justify-between gap-4 rounded-2xl border bg-card p-5 shadow-xs sm:flex-row sm:items-center sm:p-6">
-                        <div className="space-y-1">
-                            <Badge className="bg-mayura-teal/15 text-mayura-teal hover:bg-mayura-teal/20">
-                                Portal Registrasi Lobi · {satker.code}
-                            </Badge>
-                            <h1 className="text-2xl font-bold tracking-tight text-mayura-navy sm:text-3xl dark:text-white">
-                                Buku Tamu Pengunjung
-                            </h1>
-                            <p className="text-sm text-muted-foreground">
-                                Silakan lengkapi identitas dan keperluan
-                                kunjungan Anda di {satker.name}.
-                            </p>
+                    {/* Hero Banner — Cantik, Menarik & Informatif */}
+                    <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-mayura-navy via-[#12365f] to-teal-800 p-6 text-white shadow-md sm:p-8">
+                        <div className="pointer-events-none absolute -top-20 -right-16 size-64 rounded-full bg-teal-400/20 blur-3xl" />
+                        <div className="pointer-events-none absolute -bottom-24 left-12 size-56 rounded-full bg-amber-400/15 blur-3xl" />
+
+                        <div className="relative flex flex-col justify-between gap-6 lg:flex-row lg:items-center">
+                            <div className="space-y-2.5">
+                                <div className="flex flex-wrap items-center gap-2">
+                                    <Badge className="border-teal-300/30 bg-teal-400/20 text-teal-100 hover:bg-teal-400/25">
+                                        Portal Registrasi Lobi · BPS{' '}
+                                        {satker.code}
+                                    </Badge>
+                                    <Badge className="border-amber-300/30 bg-amber-400/15 text-amber-100 hover:bg-amber-400/20">
+                                        {pstServices.length} Layanan PST ·{' '}
+                                        {officeServices.length} Urusan Kantor
+                                    </Badge>
+                                </div>
+                                <h1 className="text-2xl font-bold tracking-tight text-white sm:text-3xl">
+                                    Selamat Datang di Buku Tamu Pengunjung
+                                </h1>
+                                <p className="max-w-2xl text-sm leading-relaxed text-slate-200">
+                                    Lengkapi biodata dan pilih keperluan
+                                    kunjungan Anda di{' '}
+                                    <strong className="text-white">
+                                        {satker.name}
+                                    </strong>{' '}
+                                    untuk mendapatkan nomor antrian lobi secara
+                                    instan.
+                                </p>
+                            </div>
+
+                            {/* Step Indicator */}
+                            <div className="flex shrink-0 items-center gap-2 rounded-2xl border border-white/15 bg-white/10 p-2 backdrop-blur-xs">
+                                <button
+                                    type="button"
+                                    onClick={() => setStep(1)}
+                                    className={`flex items-center gap-2 rounded-xl px-3.5 py-2.5 text-sm font-semibold transition ${
+                                        step === 1
+                                            ? 'bg-white text-mayura-navy shadow-xs'
+                                            : 'text-teal-200 hover:bg-white/10'
+                                    }`}
+                                >
+                                    <span className="flex size-6 items-center justify-center rounded-full bg-mayura-teal/20 font-mono text-xs font-bold text-mayura-teal">
+                                        {step > 1 ? '✓' : '1'}
+                                    </span>
+                                    <span>Biodata</span>
+                                </button>
+                                <ArrowRight className="size-4 text-white/50" />
+                                <div
+                                    className={`flex items-center gap-2 rounded-xl px-3.5 py-2.5 text-sm font-semibold ${
+                                        step === 2
+                                            ? 'bg-white text-mayura-navy shadow-xs'
+                                            : 'text-white/70'
+                                    }`}
+                                >
+                                    <span
+                                        className={`flex size-6 items-center justify-center rounded-full font-mono text-xs font-bold ${
+                                            step === 2
+                                                ? 'bg-mayura-teal text-white'
+                                                : 'bg-white/15 text-white/80'
+                                        }`}
+                                    >
+                                        2
+                                    </span>
+                                    <span>Keperluan</span>
+                                </div>
+                            </div>
                         </div>
 
-                        <div className="flex items-center gap-2 text-sm font-medium">
-                            <div
-                                className={`flex items-center gap-2 rounded-xl border px-3.5 py-2.5 ${
-                                    step === 1
-                                        ? 'border-mayura-navy bg-mayura-navy text-white'
-                                        : 'border-mayura-teal/40 bg-teal-50 text-mayura-teal dark:bg-teal-950/30'
-                                }`}
-                            >
-                                <span className="font-mono text-xs font-bold">
-                                    01
-                                </span>
-                                <span>Identitas</span>
+                        {/* Info Highlights Strip */}
+                        <div className="relative mt-6 grid gap-3 border-t border-white/15 pt-5 sm:grid-cols-3">
+                            <div className="flex items-start gap-3 rounded-xl bg-white/10 p-3 backdrop-blur-xs">
+                                <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-teal-400/20 text-teal-200">
+                                    <Sparkles className="size-4" />
+                                </div>
+                                <div className="text-xs">
+                                    <div className="font-semibold text-white">
+                                        Isi Otomatis via WhatsApp
+                                    </div>
+                                    <p className="mt-0.5 text-slate-200/90">
+                                        Tamu yang pernah berkunjung cukup
+                                        masukkan nomor WA untuk auto-fill
+                                        biodata.
+                                    </p>
+                                </div>
                             </div>
-                            <span className="text-muted-foreground">→</span>
-                            <div
-                                className={`flex items-center gap-2 rounded-xl border px-3.5 py-2.5 ${
-                                    step === 2
-                                        ? 'border-mayura-navy bg-mayura-navy text-white'
-                                        : 'bg-muted/40 text-muted-foreground'
-                                }`}
-                            >
-                                <span className="font-mono text-xs font-bold">
-                                    02
-                                </span>
-                                <span>Keperluan</span>
+                            <div className="flex items-start gap-3 rounded-xl bg-white/10 p-3 backdrop-blur-xs">
+                                <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-amber-400/20 text-amber-200">
+                                    <BellRing className="size-4" />
+                                </div>
+                                <div className="text-xs">
+                                    <div className="font-semibold text-white">
+                                        Antrian &amp; Notifikasi Instan
+                                    </div>
+                                    <p className="mt-0.5 text-slate-200/90">
+                                        Nomor antrian otomatis dikirim ke
+                                        WhatsApp serta Email (jika diisi).
+                                    </p>
+                                </div>
+                            </div>
+                            <div className="flex items-start gap-3 rounded-xl bg-white/10 p-3 backdrop-blur-xs">
+                                <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-sky-400/20 text-sky-200">
+                                    <Clock3 className="size-4" />
+                                </div>
+                                <div className="text-xs">
+                                    <div className="font-semibold text-white">
+                                        Layanan PST &amp; Urusan Kantor
+                                    </div>
+                                    <p className="mt-0.5 text-slate-200/90">
+                                        Mendukung kunjungan perorangan maupun
+                                        rombongan/kelompok secara terdata.
+                                    </p>
+                                </div>
                             </div>
                         </div>
                     </div>
 
                     <form onSubmit={handleSubmit}>
                         {step === 1 && (
-                            <Card className="shadow-sm">
-                                <CardHeader className="space-y-1 p-5 sm:p-6">
-                                    <CardTitle className="flex items-center gap-2.5 text-xl">
-                                        <div className="flex size-10 items-center justify-center rounded-xl bg-mayura-navy/10 text-mayura-navy dark:bg-mayura-teal/20 dark:text-teal-300">
-                                            <Phone className="size-5" />
+                            <Card className="overflow-hidden border-mayura-navy/10 shadow-sm">
+                                <CardHeader className="space-y-1 border-b bg-muted/20 p-5 sm:p-6">
+                                    <CardTitle className="flex items-center gap-2.5 text-xl text-mayura-navy dark:text-white">
+                                        <div className="flex size-10 items-center justify-center rounded-xl bg-mayura-teal/15 text-mayura-teal">
+                                            <User className="size-5" />
                                         </div>
-                                        <span>Langkah 1 — Data Pengunjung</span>
+                                        <span>
+                                            Langkah 1 — Biodata Pengunjung
+                                        </span>
                                     </CardTitle>
                                     <CardDescription className="text-sm">
                                         Masukkan nomor WhatsApp aktif Anda. Jika
-                                        pernah berkunjung sebelumnya, profil
-                                        akan terisi otomatis.
+                                        pernah berkunjung atau mengajukan
+                                        layanan sebelumnya, biodata akan terisi
+                                        otomatis.
                                     </CardDescription>
                                 </CardHeader>
 
-                                <CardContent className="space-y-6 p-5 pt-0 sm:p-6 sm:pt-0">
+                                <CardContent className="space-y-6 p-5 sm:p-6">
                                     {stepOneError && (
                                         <Alert variant="destructive">
                                             <AlertTitle>
@@ -672,339 +781,42 @@ export default function PublicGuestbook({
                                         </Alert>
                                     )}
 
-                                    <div className="space-y-3 rounded-xl border bg-muted/25 p-4 sm:p-5">
-                                        <Label
-                                            htmlFor="guest-wa"
-                                            className="text-sm font-semibold"
-                                        >
-                                            Nomor WhatsApp *
-                                        </Label>
-                                        <div className="flex flex-col gap-3 sm:flex-row">
-                                            <Input
-                                                id="guest-wa"
-                                                value={form.data.phone_wa}
-                                                onChange={(e) =>
-                                                    form.setData(
-                                                        'phone_wa',
-                                                        e.target.value,
-                                                    )
-                                                }
-                                                placeholder="081234567890"
-                                                autoFocus
-                                                required
-                                                className="min-h-[52px] flex-1 bg-card font-mono text-lg tracking-wide"
-                                                data-test="guestbook-phone-input"
-                                            />
-                                            <Button
-                                                type="button"
-                                                variant="outline"
-                                                onClick={() =>
-                                                    void triggerLookup(
-                                                        form.data.phone_wa,
-                                                        true,
-                                                    )
-                                                }
-                                                disabled={
-                                                    lookupStatus === 'loading'
-                                                }
-                                                className="min-h-[52px] bg-card px-5 text-sm font-semibold"
-                                            >
-                                                {lookupStatus === 'loading' ? (
-                                                    <Loader2 className="size-5 animate-spin text-mayura-teal" />
-                                                ) : (
-                                                    <Search className="size-5 text-mayura-navy dark:text-teal-300" />
-                                                )}
-                                                <span className="ml-2">
-                                                    Cek Nomor WA
-                                                </span>
-                                            </Button>
-                                        </div>
-                                        <InputError
-                                            message={form.errors.phone_wa}
-                                        />
-
-                                        {lookupStatus === 'found' && (
-                                            <div className="flex items-start gap-2.5 rounded-xl border border-mayura-teal/40 bg-teal-50 p-3.5 text-sm font-medium text-teal-900 dark:border-teal-800 dark:bg-teal-950/40 dark:text-teal-100">
-                                                <Sparkles className="mt-0.5 size-5 shrink-0 text-mayura-teal" />
-                                                <span>
-                                                    Data pengunjung ditemukan
-                                                    dan diisi otomatis! Silakan
-                                                    periksa kembali sebelum
-                                                    melanjutkan.
-                                                </span>
-                                            </div>
-                                        )}
-                                        {lookupStatus === 'not_found' && (
-                                            <div className="flex items-start gap-2.5 rounded-xl border bg-card p-3.5 text-sm text-muted-foreground">
-                                                <UserCheck className="mt-0.5 size-5 shrink-0 text-mayura-navy dark:text-teal-300" />
-                                                <span>
-                                                    Nomor belum terdaftar —
-                                                    silakan lengkapi profil
-                                                    pengunjung baru di bawah.
-                                                </span>
-                                            </div>
-                                        )}
-                                    </div>
-
-                                    <div className="grid gap-5 sm:grid-cols-2">
-                                        <div className="grid gap-2">
-                                            <Label
-                                                htmlFor="guest-name"
-                                                className="text-sm font-medium"
-                                            >
-                                                Nama Lengkap *
-                                            </Label>
-                                            <Input
-                                                id="guest-name"
-                                                value={form.data.full_name}
-                                                onChange={(e) =>
-                                                    form.setData(
-                                                        'full_name',
-                                                        e.target.value,
-                                                    )
-                                                }
-                                                placeholder="Nama lengkap sesuai identitas"
-                                                className="min-h-[52px] text-base"
-                                                required
-                                            />
-                                            <InputError
-                                                message={form.errors.full_name}
-                                            />
-                                        </div>
-
-                                        <div className="grid gap-2">
-                                            <Label
-                                                htmlFor="guest-birth-year"
-                                                className="text-sm font-medium"
-                                            >
-                                                Tahun Lahir
-                                            </Label>
-                                            <Input
-                                                id="guest-birth-year"
-                                                type="number"
-                                                min={1920}
-                                                max={currentYear}
-                                                value={form.data.birth_year}
-                                                onChange={(e) =>
-                                                    form.setData(
-                                                        'birth_year',
-                                                        e.target.value,
-                                                    )
-                                                }
-                                                placeholder="Contoh: 1995"
-                                                className="min-h-[52px] font-mono text-base"
-                                            />
-                                            <InputError
-                                                message={form.errors.birth_year}
-                                            />
-                                        </div>
-                                    </div>
-
-                                    <div className="grid gap-5 sm:grid-cols-2">
-                                        <div className="grid gap-2">
-                                            <Label
-                                                htmlFor="guest-gender"
-                                                className="text-sm font-medium"
-                                            >
-                                                Jenis Kelamin *
-                                            </Label>
-                                            <Select
-                                                value={
-                                                    form.data.gender ||
-                                                    undefined
-                                                }
-                                                onValueChange={(value) =>
-                                                    form.setData(
-                                                        'gender',
-                                                        value,
-                                                    )
-                                                }
-                                            >
-                                                <SelectTrigger
-                                                    id="guest-gender"
-                                                    className="min-h-[52px] text-base"
-                                                >
-                                                    <SelectValue placeholder="Pilih jenis kelamin" />
-                                                </SelectTrigger>
-                                                <SelectContent>
-                                                    {genders.map((item) => (
-                                                        <SelectItem
-                                                            key={item.value}
-                                                            value={item.value}
-                                                        >
-                                                            {item.label}
-                                                        </SelectItem>
-                                                    ))}
-                                                </SelectContent>
-                                            </Select>
-                                            <InputError
-                                                message={form.errors.gender}
-                                            />
-                                        </div>
-
-                                        <div className="grid gap-2">
-                                            <Label
-                                                htmlFor="guest-education"
-                                                className="text-sm font-medium"
-                                            >
-                                                Pendidikan Terakhir *
-                                            </Label>
-                                            <Select
-                                                value={
-                                                    form.data.education ||
-                                                    undefined
-                                                }
-                                                onValueChange={(value) =>
-                                                    form.setData(
-                                                        'education',
-                                                        value,
-                                                    )
-                                                }
-                                            >
-                                                <SelectTrigger
-                                                    id="guest-education"
-                                                    className="min-h-[52px] text-base"
-                                                >
-                                                    <SelectValue placeholder="Pilih pendidikan terakhir" />
-                                                </SelectTrigger>
-                                                <SelectContent>
-                                                    {educations.map((item) => (
-                                                        <SelectItem
-                                                            key={item.value}
-                                                            value={item.value}
-                                                        >
-                                                            {item.label}
-                                                        </SelectItem>
-                                                    ))}
-                                                </SelectContent>
-                                            </Select>
-                                            <InputError
-                                                message={form.errors.education}
-                                            />
-                                        </div>
-                                    </div>
-
-                                    <div className="grid gap-5 sm:grid-cols-2">
-                                        <div className="grid gap-2">
-                                            <Label
-                                                htmlFor="guest-occupation"
-                                                className="text-sm font-medium"
-                                            >
-                                                Pekerjaan *
-                                            </Label>
-                                            <Select
-                                                value={
-                                                    form.data.occupation ||
-                                                    undefined
-                                                }
-                                                onValueChange={(value) =>
-                                                    form.setData(
-                                                        'occupation',
-                                                        value,
-                                                    )
-                                                }
-                                            >
-                                                <SelectTrigger
-                                                    id="guest-occupation"
-                                                    className="min-h-[52px] text-base"
-                                                >
-                                                    <SelectValue placeholder="Pilih pekerjaan" />
-                                                </SelectTrigger>
-                                                <SelectContent>
-                                                    {occupations.map((item) => (
-                                                        <SelectItem
-                                                            key={item.value}
-                                                            value={item.value}
-                                                        >
-                                                            {item.label}
-                                                        </SelectItem>
-                                                    ))}
-                                                </SelectContent>
-                                            </Select>
-                                            <InputError
-                                                message={form.errors.occupation}
-                                            />
-                                        </div>
-
-                                        <div className="grid gap-2">
-                                            <Label
-                                                htmlFor="guest-inst-name"
-                                                className="text-sm font-medium"
-                                            >
-                                                Nama Instansi / Kampus /
-                                                Organisasi
-                                            </Label>
-                                            <Input
-                                                id="guest-inst-name"
-                                                value={
-                                                    form.data.institution_name
-                                                }
-                                                onChange={(e) =>
-                                                    form.setData(
-                                                        'institution_name',
-                                                        e.target.value,
-                                                    )
-                                                }
-                                                placeholder="Contoh: Bappeda Kota Mataram"
-                                                className="min-h-[52px] text-base"
-                                            />
-                                            <InputError
-                                                message={
-                                                    form.errors.institution_name
-                                                }
-                                            />
-                                        </div>
-                                    </div>
-
-                                    <div className="grid gap-2">
-                                        <Label
-                                            htmlFor="guest-email"
-                                            className="text-sm font-medium"
-                                        >
-                                            Email (Opsional)
-                                        </Label>
-                                        <Input
-                                            id="guest-email"
-                                            type="email"
-                                            value={form.data.email}
-                                            onChange={(e) =>
-                                                form.setData(
-                                                    'email',
-                                                    e.target.value,
-                                                )
-                                            }
-                                            placeholder="nama@instansi.go.id"
-                                            className="min-h-[52px] text-base"
-                                        />
-                                        <InputError
-                                            message={form.errors.email}
-                                        />
-                                    </div>
-
-                                    <div className="grid gap-2">
-                                        <Label
-                                            htmlFor="guest-address"
-                                            className="text-sm font-medium"
-                                        >
-                                            Alamat Lengkap (Opsional)
-                                        </Label>
-                                        <textarea
-                                            id="guest-address"
-                                            rows={2}
-                                            value={form.data.address}
-                                            onChange={(e) =>
-                                                form.setData(
-                                                    'address',
-                                                    e.target.value,
-                                                )
-                                            }
-                                            placeholder="Contoh: Jl. Pejanggik No. 12, Kec. Mataram, Kota Mataram"
-                                            className="flex min-h-[76px] w-full rounded-xl border border-input bg-transparent px-4 py-3 text-base shadow-xs placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
-                                        />
-                                        <InputError
-                                            message={form.errors.address}
-                                        />
-                                    </div>
+                                    <VisitorBiodataFields
+                                        idPrefix="guest"
+                                        values={{
+                                            phone_wa: form.data.phone_wa,
+                                            full_name: form.data.full_name,
+                                            birth_year: form.data.birth_year,
+                                            gender: form.data.gender,
+                                            education: form.data.education,
+                                            occupation: form.data.occupation,
+                                            institution_name:
+                                                form.data.institution_name,
+                                            email: form.data.email,
+                                            address: form.data.address,
+                                        }}
+                                        errors={form.errors}
+                                        onChange={(field, value) =>
+                                            form.setData((prev) => ({
+                                                ...prev,
+                                                [field]: value,
+                                            }))
+                                        }
+                                        genders={genders}
+                                        educations={educations}
+                                        occupations={occupations}
+                                        lookupStatus={lookupStatus}
+                                        onLookupClick={() =>
+                                            void triggerLookup(
+                                                form.data.phone_wa,
+                                                true,
+                                            )
+                                        }
+                                        requireDemographics
+                                        autoFocusPhone
+                                        phoneTestId="guestbook-phone-input"
+                                        emailHint="Jika diisi, bukti kunjungan lobi dan pengingat survei kepuasan juga akan dikirim ke email Anda."
+                                    />
 
                                     {photoEnabled && (
                                         <GuestbookPhotoCapture
@@ -1018,11 +830,18 @@ export default function PublicGuestbook({
                                         />
                                     )}
 
-                                    <div className="flex justify-end pt-2">
+                                    <div className="flex flex-col items-center justify-between gap-3 border-t pt-4 sm:flex-row">
+                                        <p className="text-xs text-muted-foreground">
+                                            Tanda{' '}
+                                            <span className="font-semibold text-foreground">
+                                                *
+                                            </span>{' '}
+                                            menandakan isian wajib dilengkapi.
+                                        </p>
                                         <Button
                                             type="button"
                                             onClick={handleNextStep}
-                                            className="min-h-[52px] w-full bg-mayura-navy px-8 text-base font-semibold text-white hover:bg-mayura-navy/90 sm:w-auto"
+                                            className="min-h-[52px] w-full bg-mayura-navy px-8 text-base font-semibold text-white shadow-xs hover:bg-mayura-navy/90 sm:w-auto"
                                             data-test="guestbook-next-step"
                                         >
                                             Lanjut ke Keperluan

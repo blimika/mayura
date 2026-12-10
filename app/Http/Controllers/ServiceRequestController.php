@@ -270,7 +270,7 @@ class ServiceRequestController extends Controller
                     'email' => $serviceRequest->visitor->email,
                     'institution_type' => $serviceRequest->visitor->institution_type->value,
                     'institution_name' => $serviceRequest->visitor->institution_name,
-                    'occupation' => $serviceRequest->visitor->occupation?->value,
+                    'occupation' => $serviceRequest->visitor->occupation,
                 ] : null,
                 'service_type' => $serviceRequest->serviceType ? [
                     'id' => $serviceRequest->serviceType->id,

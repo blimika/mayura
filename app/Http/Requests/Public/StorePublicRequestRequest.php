@@ -35,7 +35,7 @@ class StorePublicRequestRequest extends FormRequest
         $satkerId = $satker?->id;
 
         return [
-            ...$this->visitorProfileRules(),
+            ...$this->visitorProfileRules($satker),
             'service_type_id' => [
                 'required',
                 'integer',

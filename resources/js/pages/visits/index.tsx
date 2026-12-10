@@ -104,7 +104,6 @@ type Props = {
     };
     categories: SelectOption[];
     statuses: SelectOption[];
-    institutionTypes: SelectOption[];
     genders: SelectOption[];
     occupations?: SelectOption[];
     educations?: SelectOption[];
@@ -216,7 +215,6 @@ export default function VisitsIndex({
     filters,
     categories,
     statuses,
-    institutionTypes,
     genders,
     occupations = [],
     educations = [],
@@ -291,7 +289,6 @@ export default function VisitsIndex({
         gender: '',
         education: '',
         occupation: '',
-        institution_type: 'Umum',
         institution_name: '',
         address: '',
         visit_category: 'PST' as 'PST' | 'URUSAN_KANTOR',
@@ -339,8 +336,6 @@ export default function VisitsIndex({
                 gender: visitor.gender ?? '',
                 education: visitor.education ?? '',
                 occupation: visitor.occupation ?? '',
-                institution_type:
-                    visitor.institution_type ?? prev.institution_type,
                 institution_name: visitor.institution_name ?? '',
                 address: visitor.address ?? '',
             }));
@@ -461,7 +456,6 @@ export default function VisitsIndex({
             gender: '',
             education: '',
             occupation: '',
-            institution_type: 'Umum',
             institution_name: '',
             address: '',
             visit_category: 'PST',
@@ -1130,17 +1124,16 @@ export default function VisitsIndex({
                                                                         .phone_wa
                                                                 }
                                                             </div>
-                                                            <div className="truncate text-xs text-muted-foreground">
-                                                                {
-                                                                    visit
-                                                                        .visitor
-                                                                        .institution_type
-                                                                }
-                                                                {visit.visitor
-                                                                    .institution_name
-                                                                    ? ` · ${visit.visitor.institution_name}`
-                                                                    : ''}
-                                                            </div>
+                                                            {visit.visitor
+                                                                .institution_name && (
+                                                                <div className="truncate text-xs text-muted-foreground">
+                                                                    {
+                                                                        visit
+                                                                            .visitor
+                                                                            .institution_name
+                                                                    }
+                                                                </div>
+                                                            )}
                                                         </>
                                                     ) : (
                                                         '—'
@@ -1776,11 +1769,7 @@ export default function VisitsIndex({
                                         </dt>
                                         <dd className="font-medium">
                                             {detailVisit.visitor
-                                                ?.institution_type ?? '—'}
-                                            {detailVisit.visitor
-                                                ?.institution_name
-                                                ? ` · ${detailVisit.visitor.institution_name}`
-                                                : ''}
+                                                ?.institution_name || '—'}
                                         </dd>
                                     </div>
                                     {detailVisit.visitor?.address && (
@@ -2528,8 +2517,8 @@ export default function VisitsIndex({
                             </div>
                         </div>
 
-                        <div className="grid gap-4 sm:grid-cols-3">
-                            <div className="grid gap-2">
+                        <div className="grid gap-4 sm:grid-cols-2">
+                            <div className="grid min-w-0 gap-2">
                                 <Label htmlFor="m-occ">Pekerjaan</Label>
                                 <Select
                                     value={
@@ -2558,39 +2547,7 @@ export default function VisitsIndex({
                                 />
                             </div>
 
-                            <div className="grid gap-2">
-                                <Label htmlFor="m-inst-type">
-                                    Kategori Instansi *
-                                </Label>
-                                <Select
-                                    value={manualForm.data.institution_type}
-                                    onValueChange={(value) =>
-                                        manualForm.setData(
-                                            'institution_type',
-                                            value,
-                                        )
-                                    }
-                                >
-                                    <SelectTrigger id="m-inst-type">
-                                        <SelectValue />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                        {institutionTypes.map((item) => (
-                                            <SelectItem
-                                                key={item.value}
-                                                value={item.value}
-                                            >
-                                                {item.label}
-                                            </SelectItem>
-                                        ))}
-                                    </SelectContent>
-                                </Select>
-                                <InputError
-                                    message={manualForm.errors.institution_type}
-                                />
-                            </div>
-
-                            <div className="grid gap-2">
+                            <div className="grid min-w-0 gap-2">
                                 <Label htmlFor="m-inst-name">
                                     Nama Instansi
                                 </Label>
@@ -2968,22 +2925,23 @@ export default function VisitsIndex({
                     if (!open) setEscalatingVisit(null);
                 }}
             >
-                <DialogContent className="sm:max-w-lg">
+                <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
                     <DialogHeader>
                         <DialogTitle>Buat Tiket Layanan Lanjutan</DialogTitle>
                         <DialogDescription>
                             Eskalasi kunjungan{' '}
-                            <span className="font-mono font-semibold">
+                            <span className="font-mono font-semibold text-foreground">
                                 {escalatingVisit?.visit_code}
                             </span>{' '}
                             ({escalatingVisit?.visitor?.full_name}) menjadi
-                            tiket tracking `WALK_IN_PST`. PIN tracking otomatis
-                            menggunakan 4 digit akhir WhatsApp pengunjung.
+                            tiket layanan lanjutan (Walk-in PST). PIN lacak
+                            otomatis menggunakan 4 digit akhir WhatsApp
+                            pengunjung.
                         </DialogDescription>
                     </DialogHeader>
 
                     <form onSubmit={handleEscalateSubmit} className="space-y-4">
-                        <div className="grid gap-2">
+                        <div className="grid min-w-0 gap-2">
                             <Label htmlFor="esc-service">
                                 Jenis Layanan PST
                             </Label>
@@ -2996,7 +2954,10 @@ export default function VisitsIndex({
                                     )
                                 }
                             >
-                                <SelectTrigger id="esc-service">
+                                <SelectTrigger
+                                    id="esc-service"
+                                    className="w-full"
+                                >
                                     <SelectValue placeholder="Pilih layanan PST" />
                                 </SelectTrigger>
                                 <SelectContent>
@@ -3015,7 +2976,7 @@ export default function VisitsIndex({
                             />
                         </div>
 
-                        <div className="grid gap-2">
+                        <div className="grid min-w-0 gap-2">
                             <Label htmlFor="esc-subject">
                                 Subjek Permohonan
                             </Label>
@@ -3033,7 +2994,7 @@ export default function VisitsIndex({
                             <InputError message={escalateForm.errors.subject} />
                         </div>
 
-                        <div className="grid gap-2">
+                        <div className="grid min-w-0 gap-2">
                             <Label htmlFor="esc-desc">Rincian Kebutuhan</Label>
                             <textarea
                                 id="esc-desc"
@@ -3053,7 +3014,7 @@ export default function VisitsIndex({
                         </div>
 
                         <div className="grid gap-4 sm:grid-cols-2">
-                            <div className="grid gap-2">
+                            <div className="grid min-w-0 gap-2">
                                 <Label htmlFor="esc-unit">Unit Pelaksana</Label>
                                 <Select
                                     value={
@@ -3067,7 +3028,10 @@ export default function VisitsIndex({
                                         )
                                     }
                                 >
-                                    <SelectTrigger id="esc-unit">
+                                    <SelectTrigger
+                                        id="esc-unit"
+                                        className="w-full"
+                                    >
                                         <SelectValue />
                                     </SelectTrigger>
                                     <SelectContent>
@@ -3091,7 +3055,7 @@ export default function VisitsIndex({
                                 />
                             </div>
 
-                            <div className="grid gap-2">
+                            <div className="grid min-w-0 gap-2">
                                 <Label htmlFor="esc-assignee">
                                     Petugas Penanggung Jawab
                                 </Label>
@@ -3106,7 +3070,10 @@ export default function VisitsIndex({
                                         )
                                     }
                                 >
-                                    <SelectTrigger id="esc-assignee">
+                                    <SelectTrigger
+                                        id="esc-assignee"
+                                        className="w-full"
+                                    >
                                         <SelectValue />
                                     </SelectTrigger>
                                     <SelectContent>

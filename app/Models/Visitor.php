@@ -3,10 +3,8 @@
 namespace App\Models;
 
 use App\Concerns\BelongsToSatker;
-use App\Enums\EducationEnum;
 use App\Enums\GenderEnum;
 use App\Enums\InstitutionTypeEnum;
-use App\Enums\OccupationEnum;
 use Database\Factories\VisitorFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -24,8 +22,8 @@ use Illuminate\Support\Carbon;
  * @property int|null $birth_year
  * @property InstitutionTypeEnum $institution_type
  * @property string|null $institution_name
- * @property OccupationEnum|null $occupation
- * @property EducationEnum|null $education
+ * @property string|null $occupation
+ * @property string|null $education
  * @property string|null $address
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
@@ -59,8 +57,6 @@ class Visitor extends Model
             'gender' => GenderEnum::class,
             'birth_year' => 'integer',
             'institution_type' => InstitutionTypeEnum::class,
-            'occupation' => OccupationEnum::class,
-            'education' => EducationEnum::class,
         ];
     }
 

@@ -3,12 +3,11 @@
 namespace App\Http\Requests\Public;
 
 use App\Concerns\WalkInVisitValidationRules;
-use App\Enums\EducationEnum;
 use App\Enums\GenderEnum;
 use App\Enums\InstitutionTypeEnum;
-use App\Enums\OccupationEnum;
 use App\Enums\VisitPartyTypeEnum;
 use App\Models\Satker;
+use App\Services\VisitorOptionService;
 use App\Support\SatkerContext;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
@@ -49,13 +48,15 @@ class PublicGuestbookRequest extends FormRequest
     {
         /** @var Satker|null $satker */
         $satker = $this->route('satker');
+        /** @var VisitorOptionService $optionService */
+        $optionService = app(VisitorOptionService::class);
 
         return [
             ...$this->walkInRules($satker?->id),
             'institution_type' => ['nullable', Rule::enum(InstitutionTypeEnum::class)],
             'gender' => ['required', Rule::enum(GenderEnum::class)],
-            'education' => ['required', Rule::enum(EducationEnum::class)],
-            'occupation' => ['required', Rule::enum(OccupationEnum::class)],
+            'education' => ['required', 'string', 'max:80', Rule::in($optionService->educationsFor($satker))],
+            'occupation' => ['required', 'string', 'max:80', Rule::in($optionService->occupationsFor($satker))],
         ];
     }
 

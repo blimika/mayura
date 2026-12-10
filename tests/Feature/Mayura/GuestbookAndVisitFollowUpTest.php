@@ -11,6 +11,7 @@ use App\Enums\VisitPartyTypeEnum;
 use App\Enums\VisitStatusEnum;
 use App\Enums\WaLogStatusEnum;
 use App\Enums\WaTemplateTypeEnum;
+use App\Mail\FeedbackReminderMail;
 use App\Models\AuditLog;
 use App\Models\Feedback;
 use App\Models\Satker;
@@ -23,6 +24,7 @@ use App\Models\WaNotificationLog;
 use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Storage;
 use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
@@ -370,6 +372,8 @@ class GuestbookAndVisitFollowUpTest extends TestCase
 
     public function test_operator_can_remind_visitor_for_pending_feedback_and_visits_index_exposes_feedback_and_photo(): void
     {
+        Mail::fake();
+
         $satker = Satker::factory()->create(['code' => '5271', 'slug' => 'mataram']);
         $operator = User::factory()->withRole(RoleEnum::OPERATOR)->create(['satker_id' => $satker->id]);
         $viewer = User::factory()->withRole(RoleEnum::VIEWER)->create(['satker_id' => $satker->id]);
@@ -377,6 +381,7 @@ class GuestbookAndVisitFollowUpTest extends TestCase
             'satker_id' => $satker->id,
             'full_name' => 'Rina Pengunjung',
             'phone_wa' => '081234500999',
+            'email' => 'rina@example.id',
         ]);
         $service = ServiceType::factory()->create([
             'satker_id' => $satker->id,
@@ -423,6 +428,9 @@ class GuestbookAndVisitFollowUpTest extends TestCase
         $this->assertSame('081234500999', $waLog->recipient_phone);
         $this->assertSame(WaLogStatusEnum::SENT, $waLog->status);
         $this->assertStringContainsString($completedPendingFeedback->visit_code, $waLog->message_body);
+
+        Mail::assertSent(FeedbackReminderMail::class, fn (FeedbackReminderMail $mail): bool => $mail->hasTo('rina@example.id')
+            && str_contains($mail->envelope()->subject, $completedPendingFeedback->visit_code));
 
         $this->assertDatabaseHas('audit_logs', [
             'action' => 'REMIND_FEEDBACK',

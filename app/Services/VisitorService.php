@@ -102,8 +102,8 @@ class VisitorService
                         ? trim((string) $data['institution_name'])
                         : null)
                     : $existing?->institution_name,
-                'occupation' => array_key_exists('occupation', $data) ? $occupationValue : $existing?->occupation?->value,
-                'education' => array_key_exists('education', $data) ? $educationValue : $existing?->education?->value,
+                'occupation' => array_key_exists('occupation', $data) ? $occupationValue : $existing?->occupation,
+                'education' => array_key_exists('education', $data) ? $educationValue : $existing?->education,
                 'address' => array_key_exists('address', $data)
                     ? (isset($data['address']) && trim((string) $data['address']) !== ''
                         ? trim((string) $data['address'])

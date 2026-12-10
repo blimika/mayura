@@ -2,16 +2,15 @@
 
 namespace App\Http\Controllers;
 
-use App\Enums\EducationEnum;
 use App\Enums\GenderEnum;
 use App\Enums\InstitutionTypeEnum;
-use App\Enums\OccupationEnum;
 use App\Enums\RequestChannelEnum;
 use App\Enums\ServiceCategoryEnum;
 use App\Http\Requests\Public\StorePublicRequestRequest;
 use App\Models\Satker;
 use App\Models\ServiceType;
 use App\Services\ServiceRequestService;
+use App\Services\VisitorOptionService;
 use App\Support\SatkerContext;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -20,7 +19,7 @@ use Inertia\Response;
 
 class PublicRequestController extends Controller
 {
-    public function create(Request $request, Satker $satker): Response
+    public function create(Request $request, Satker $satker, VisitorOptionService $optionService): Response
     {
         abort_unless($satker->is_active, 404);
 
@@ -68,20 +67,8 @@ class PublicRequestController extends Controller
                 ],
                 GenderEnum::cases(),
             ),
-            'occupations' => array_map(
-                fn (OccupationEnum $occupation): array => [
-                    'value' => $occupation->value,
-                    'label' => $occupation->label(),
-                ],
-                OccupationEnum::cases(),
-            ),
-            'educations' => array_map(
-                fn (EducationEnum $education): array => [
-                    'value' => $education->value,
-                    'label' => $education->label(),
-                ],
-                EducationEnum::cases(),
-            ),
+            'occupations' => $optionService->occupationSelectOptions($satker),
+            'educations' => $optionService->educationSelectOptions($satker),
             'requestReceipt' => $request->session()->get('requestReceipt'),
         ]);
     }
@@ -107,6 +94,7 @@ class PublicRequestController extends Controller
             'tracking_pin' => $serviceRequest->tracking_pin,
             'visitor_name' => $serviceRequest->visitor?->full_name,
             'phone_wa' => $serviceRequest->visitor?->phone_wa,
+            'email' => $serviceRequest->visitor?->email,
             'service_type_name' => $serviceRequest->serviceType?->name,
             'subject' => $serviceRequest->subject,
             'due_date' => $serviceRequest->due_date?->format('Y-m-d'),

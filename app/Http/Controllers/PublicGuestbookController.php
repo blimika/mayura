@@ -2,10 +2,8 @@
 
 namespace App\Http\Controllers;
 
-use App\Enums\EducationEnum;
 use App\Enums\GenderEnum;
 use App\Enums\InstitutionTypeEnum;
-use App\Enums\OccupationEnum;
 use App\Enums\ServiceCategoryEnum;
 use App\Enums\VisitPartyTypeEnum;
 use App\Http\Requests\Public\PublicGuestbookRequest;
@@ -13,6 +11,7 @@ use App\Models\Satker;
 use App\Models\ServiceType;
 use App\Models\Unit;
 use App\Models\User;
+use App\Services\VisitorOptionService;
 use App\Services\VisitService;
 use App\Support\CustomFieldValidator;
 use App\Support\SatkerContext;
@@ -23,7 +22,7 @@ use Inertia\Response;
 
 class PublicGuestbookController extends Controller
 {
-    public function create(Request $request, Satker $satker): Response
+    public function create(Request $request, Satker $satker, VisitorOptionService $optionService): Response
     {
         abort_unless($satker->is_active, 404);
 
@@ -103,20 +102,8 @@ class PublicGuestbookController extends Controller
                 ],
                 GenderEnum::cases(),
             ),
-            'occupations' => array_map(
-                fn (OccupationEnum $occupation): array => [
-                    'value' => $occupation->value,
-                    'label' => $occupation->label(),
-                ],
-                OccupationEnum::cases(),
-            ),
-            'educations' => array_map(
-                fn (EducationEnum $education): array => [
-                    'value' => $education->value,
-                    'label' => $education->label(),
-                ],
-                EducationEnum::cases(),
-            ),
+            'occupations' => $optionService->occupationSelectOptions($satker),
+            'educations' => $optionService->educationSelectOptions($satker),
             'partyTypes' => array_map(
                 fn (VisitPartyTypeEnum $partyType): array => [
                     'value' => $partyType->value,
@@ -152,6 +139,7 @@ class PublicGuestbookController extends Controller
             'queue_number' => $visit->queue_number,
             'visitor_name' => $visit->visitor?->full_name,
             'phone_wa' => $visit->visitor?->phone_wa,
+            'email' => $visit->visitor?->email,
             'visit_category' => $visit->visit_category->value,
             'visit_party_type' => $visit->visit_party_type->value,
             'male_count' => $visit->male_count,

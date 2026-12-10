@@ -443,7 +443,10 @@ export default function MessageTemplatesIndex({ satker, templates }: Props) {
                                                             e.target.value,
                                                         )
                                                     }
-                                                    placeholder="[{{app_name}}] Undangan Kegiatan: {{event_title}}"
+                                                    placeholder={
+                                                        selectedTemplate.default_subject ??
+                                                        '[{{app_name}}] Subjek Email'
+                                                    }
                                                     className="font-mono text-sm"
                                                     data-test="template-subject-input"
                                                 />
@@ -624,71 +627,14 @@ export default function MessageTemplatesIndex({ satker, templates }: Props) {
                                             </div>
                                         </div>
                                     ) : (
-                                        <div className="overflow-hidden rounded-xl border bg-white text-slate-800 shadow-2xs dark:bg-slate-950 dark:text-slate-100">
-                                            <div className="border-b bg-muted/40 px-4 py-2.5 text-xs">
-                                                <span className="font-semibold text-muted-foreground">
-                                                    Subjek:{' '}
-                                                </span>
-                                                <span className="font-bold text-foreground">
-                                                    {previewSubject || '(kosong)'}
-                                                </span>
-                                            </div>
-                                            <div className="bg-[#0b2447] px-5 py-4 text-white">
-                                                <div className="text-[11px] tracking-wider text-teal-300 uppercase">
-                                                    Undangan Resmi ·{' '}
-                                                    {satker.name} ({satker.code}
-                                                    )
-                                                </div>
-                                                <div className="mt-1 text-base font-bold">
-                                                    Sosialisasi Sensus Ekonomi
-                                                    2026
-                                                </div>
-                                            </div>
-                                            <div className="space-y-4 p-5 text-sm leading-relaxed">
-                                                <div>
-                                                    Yth.{' '}
-                                                    <strong>
-                                                        Lalu Muhammad
-                                                    </strong>
-                                                    <div className="text-xs text-muted-foreground">
-                                                        Kepala Bidang · Bappeda
-                                                        Kota Mataram
-                                                    </div>
-                                                </div>
-                                                <div className="whitespace-pre-line text-foreground/90">
-                                                    {previewBody}
-                                                </div>
-                                                <div className="rounded-lg border bg-muted/30 p-3 text-xs">
-                                                    <div className="grid grid-cols-3 gap-1.5">
-                                                        <span className="font-semibold text-muted-foreground">
-                                                            Tanggal / Waktu
-                                                        </span>
-                                                        <span className="col-span-2">
-                                                            15/12/2026 · 09:00 -
-                                                            12:00 WITA
-                                                        </span>
-                                                        <span className="font-semibold text-muted-foreground">
-                                                            Lokasi
-                                                        </span>
-                                                        <span className="col-span-2">
-                                                            Aula {satker.name}
-                                                        </span>
-                                                        <span className="font-semibold text-muted-foreground">
-                                                            Kode Undangan
-                                                        </span>
-                                                        <span className="col-span-2 font-mono font-bold text-mayura-teal">
-                                                            MAT-8K49
-                                                        </span>
-                                                    </div>
-                                                </div>
-                                                <div className="inline-flex items-center gap-1.5 rounded-lg border bg-muted/40 px-3 py-1.5 text-xs">
-                                                    <Paperclip className="size-3.5 text-mayura-teal" />
-                                                    <span className="font-mono font-medium">
-                                                        qr-MAT-8K49.png
-                                                    </span>
-                                                </div>
-                                            </div>
-                                        </div>
+                                        <EmailTemplatePreview
+                                            templateKey={
+                                                selectedTemplate.template_key
+                                            }
+                                            satker={satker}
+                                            previewSubject={previewSubject}
+                                            previewBody={previewBody}
+                                        />
                                     )}
                                 </CardContent>
                             </Card>
@@ -706,3 +652,239 @@ MessageTemplatesIndex.layout = {
         { title: 'Template Pesan WA & Email', href: messageTemplatesIndex() },
     ],
 };
+
+function EmailTemplatePreview({
+    templateKey,
+    satker,
+    previewSubject,
+    previewBody,
+}: {
+    templateKey: string;
+    satker: SatkerInfo;
+    previewSubject: string;
+    previewBody: string;
+}) {
+    const meta: {
+        eyebrow: string;
+        heading: string;
+        recipientName: string;
+        recipientSubtitle: string | null;
+        rows: Array<{
+            label: string;
+            value: string;
+            highlight?: boolean;
+            mono?: boolean;
+        }>;
+        ctaLabel: string | null;
+        attachmentLabel: string | null;
+    } = (() => {
+        switch (templateKey) {
+            case 'KUNJUNGAN_BARU':
+                return {
+                    eyebrow: `Bukti Kunjungan Lobi · ${satker.name} (${satker.code})`,
+                    heading: 'Nomor Antrian: PST-001',
+                    recipientName: 'Andi Wijaya',
+                    recipientSubtitle: 'Universitas Mataram',
+                    rows: [
+                        {
+                            label: 'Nomor Antrian',
+                            value: 'PST-001',
+                            highlight: true,
+                        },
+                        {
+                            label: 'Kode Kunjungan',
+                            value: `VIS-${satker.code}-20261210-001`,
+                            mono: true,
+                        },
+                        {
+                            label: 'Kategori',
+                            value: 'Pelayanan Statistik Terpadu (PST)',
+                        },
+                        {
+                            label: 'Layanan / Keperluan',
+                            value: 'Konsultasi Statistik',
+                        },
+                        {
+                            label: 'Tujuan',
+                            value: 'Pelayanan Statistik Terpadu',
+                        },
+                        {
+                            label: 'Waktu Check-in',
+                            value: '10/12/2026 09:15 WITA',
+                        },
+                    ],
+                    ctaLabel: null,
+                    attachmentLabel: null,
+                };
+            case 'TIKET_BARU':
+                return {
+                    eyebrow: `Tiket Permintaan Layanan · ${satker.name} (${satker.code})`,
+                    heading: `PST-${satker.code}-2026-00001`,
+                    recipientName: 'Baiq Kartika',
+                    recipientSubtitle: 'Bappeda Kota Mataram',
+                    rows: [
+                        {
+                            label: 'Nomor Tiket',
+                            value: `PST-${satker.code}-2026-00001`,
+                            highlight: true,
+                        },
+                        { label: 'PIN Lacak', value: '4829', mono: true },
+                        {
+                            label: 'Jenis Layanan',
+                            value: 'Permintaan Data Mikro',
+                        },
+                        {
+                            label: 'Subjek',
+                            value: 'Data Susenas Kota Mataram 2025',
+                        },
+                        { label: 'Estimasi Selesai', value: '18/12/2026' },
+                    ],
+                    ctaLabel: 'Lacak Status Permintaan',
+                    attachmentLabel: null,
+                };
+            case 'UPDATE_STATUS':
+                return {
+                    eyebrow: `Pembaruan Status Tiket · ${satker.name} (${satker.code})`,
+                    heading: `PST-${satker.code}-2026-00001`,
+                    recipientName: 'Baiq Kartika',
+                    recipientSubtitle: 'Bappeda Kota Mataram',
+                    rows: [
+                        {
+                            label: 'Nomor Tiket',
+                            value: `PST-${satker.code}-2026-00001`,
+                            highlight: true,
+                        },
+                        {
+                            label: 'Status Terbaru',
+                            value: 'Selesai',
+                            highlight: true,
+                        },
+                        {
+                            label: 'Jenis Layanan',
+                            value: 'Permintaan Data Mikro',
+                        },
+                        {
+                            label: 'Catatan Petugas',
+                            value: 'Data telah siap diunduh melalui tautan pelacakan.',
+                        },
+                    ],
+                    ctaLabel: 'Lihat Detail & Lacak Tiket',
+                    attachmentLabel: null,
+                };
+            case 'PENGINGAT_SURVEI':
+                return {
+                    eyebrow: `Survei Kepuasan Masyarakat (SKM) · ${satker.name} (${satker.code})`,
+                    heading: 'Penilaian Layanan Kunjungan',
+                    recipientName: 'Rina Handayani',
+                    recipientSubtitle: null,
+                    rows: [
+                        {
+                            label: 'Kode Kunjungan',
+                            value: `VIS-${satker.code}-20261210-004`,
+                            highlight: true,
+                        },
+                        {
+                            label: 'Jenis Layanan',
+                            value: 'Konsultasi Statistik',
+                        },
+                        {
+                            label: 'Tanggal Kunjungan',
+                            value: '10/12/2026 09:30 WITA',
+                        },
+                    ],
+                    ctaLabel: 'Isi Survei Kepuasan Masyarakat',
+                    attachmentLabel: null,
+                };
+            default:
+                return {
+                    eyebrow: `Undangan Resmi · ${satker.name} (${satker.code})`,
+                    heading: 'Sosialisasi Sensus Ekonomi 2026',
+                    recipientName: 'Lalu Muhammad',
+                    recipientSubtitle: 'Kepala Bidang · Bappeda Kota Mataram',
+                    rows: [
+                        {
+                            label: 'Tanggal / Waktu',
+                            value: '15/12/2026 · 09:00 - 12:00 WITA',
+                        },
+                        { label: 'Lokasi', value: `Aula ${satker.name}` },
+                        {
+                            label: 'Kode Undangan',
+                            value: 'MAT-8K49',
+                            highlight: true,
+                        },
+                    ],
+                    ctaLabel: null,
+                    attachmentLabel: 'qr-MAT-8K49.png',
+                };
+        }
+    })();
+
+    return (
+        <div className="overflow-hidden rounded-xl border bg-white text-slate-800 shadow-2xs dark:bg-slate-950 dark:text-slate-100">
+            <div className="border-b bg-muted/40 px-4 py-2.5 text-xs">
+                <span className="font-semibold text-muted-foreground">
+                    Subjek:{' '}
+                </span>
+                <span className="font-bold text-foreground">
+                    {previewSubject || '(kosong)'}
+                </span>
+            </div>
+            <div className="bg-[#0b2447] px-5 py-4 text-white">
+                <div className="text-[11px] tracking-wider text-teal-300 uppercase">
+                    {meta.eyebrow}
+                </div>
+                <div className="mt-1 text-base font-bold">{meta.heading}</div>
+            </div>
+            <div className="space-y-4 p-5 text-sm leading-relaxed">
+                <div>
+                    Yth. <strong>{meta.recipientName}</strong>
+                    {meta.recipientSubtitle && (
+                        <div className="text-xs text-muted-foreground">
+                            {meta.recipientSubtitle}
+                        </div>
+                    )}
+                </div>
+                <div className="whitespace-pre-line text-foreground/90">
+                    {previewBody}
+                </div>
+                <div className="rounded-lg border bg-muted/30 p-3 text-xs">
+                    <div className="grid grid-cols-3 gap-1.5">
+                        {meta.rows.map((row) => (
+                            <div key={row.label} className="contents">
+                                <span className="font-semibold text-muted-foreground">
+                                    {row.label}
+                                </span>
+                                <span
+                                    className={`col-span-2 ${
+                                        row.highlight
+                                            ? 'font-mono font-bold text-mayura-teal'
+                                            : row.mono
+                                              ? 'font-mono font-semibold'
+                                              : ''
+                                    }`}
+                                >
+                                    {row.value}
+                                </span>
+                            </div>
+                        ))}
+                    </div>
+                </div>
+                {meta.ctaLabel && (
+                    <div className="pt-1 text-center">
+                        <span className="inline-block rounded-lg bg-[#0d9488] px-4 py-2 text-xs font-semibold text-white">
+                            {meta.ctaLabel}
+                        </span>
+                    </div>
+                )}
+                {meta.attachmentLabel && (
+                    <div className="inline-flex items-center gap-1.5 rounded-lg border bg-muted/40 px-3 py-1.5 text-xs">
+                        <Paperclip className="size-3.5 text-mayura-teal" />
+                        <span className="font-mono font-medium">
+                            {meta.attachmentLabel}
+                        </span>
+                    </div>
+                )}
+            </div>
+        </div>
+    );
+}

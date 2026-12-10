@@ -73,11 +73,7 @@ class ReportExportService
                     'checkout_at' => $visit->checkout_at?->format('d/m/Y H:i') ?? '-',
                     'visitor_name' => $visit->visitor->full_name ?? '-',
                     'phone_wa' => $visit->visitor->phone_wa ?? '-',
-                    'institution' => $visit->visitor
-                        ? ($visit->visitor->institution_name
-                            ? "{$visit->visitor->institution_type->value} ({$visit->visitor->institution_name})"
-                            : $visit->visitor->institution_type->value)
-                        : '-',
+                    'institution' => $visit->visitor?->institution_name ?: '-',
                     'category' => $visit->visit_category->value,
                     'party_type' => $partyLabel,
                     'service_name' => $visit->serviceType->name ?? $visit->purpose_detail ?? '-',

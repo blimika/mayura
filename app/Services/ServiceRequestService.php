@@ -5,6 +5,8 @@ namespace App\Services;
 use App\Enums\RequestChannelEnum;
 use App\Enums\RequestStatusEnum;
 use App\Enums\WaTemplateTypeEnum;
+use App\Mail\ServiceRequestCreatedMail;
+use App\Mail\ServiceRequestStatusUpdatedMail;
 use App\Models\RequestTrackingLog;
 use App\Models\Satker;
 use App\Models\Scopes\SatkerScope;
@@ -12,13 +14,17 @@ use App\Models\ServiceRequest;
 use App\Models\ServiceType;
 use App\Models\Unit;
 use App\Models\User;
+use App\Models\Visitor;
 use App\Support\AuditLogger;
 use App\Support\PhoneNormalizer;
 use App\Support\SatkerContext;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Validation\ValidationException;
+use Throwable;
 
 class ServiceRequestService
 {
@@ -86,31 +92,7 @@ class ServiceRequestService
                     'created_at' => now(),
                 ]);
 
-                $appName = filled($satker->app_name) ? $satker->app_name : (string) config('app.name', 'MAYURA');
-                $trackingUrl = route('public.tracking.index', ['satker' => $satker->slug]);
-                $messageBody = $this->messageTemplateService->renderWhatsApp(
-                    $satker,
-                    WaTemplateTypeEnum::TIKET_BARU,
-                    [
-                        'app_name' => $appName,
-                        'satker_code' => $satker->code,
-                        'satker_name' => $satker->name,
-                        'visitor_name' => $visitor->full_name,
-                        'ticket_number' => $serviceRequest->ticket_number,
-                        'tracking_pin' => $serviceRequest->tracking_pin,
-                        'service_name' => $serviceType->name,
-                        'subject' => $serviceRequest->subject,
-                        'due_date' => $dueDate->format('d/m/Y'),
-                        'tracking_url' => $trackingUrl,
-                    ],
-                );
-
-                $this->whatsAppService->dispatch(
-                    $satker,
-                    $visitor->phone_wa,
-                    WaTemplateTypeEnum::TIKET_BARU,
-                    $messageBody,
-                );
+                $this->dispatchTicketCreatedNotifications($satker, $serviceRequest, $visitor, $serviceType);
 
                 AuditLogger::record(
                     $request,
@@ -323,28 +305,51 @@ class ServiceRequestService
                 if ($serviceRequest->visitor !== null) {
                     $appName = filled($satker->app_name) ? $satker->app_name : (string) config('app.name', 'MAYURA');
                     $trackingUrl = route('public.tracking.index', ['satker' => $satker->slug]);
-                    $messageBody = $this->messageTemplateService->renderWhatsApp(
-                        $satker,
-                        WaTemplateTypeEnum::UPDATE_STATUS,
-                        [
-                            'app_name' => $appName,
-                            'satker_code' => $satker->code,
-                            'satker_name' => $satker->name,
-                            'visitor_name' => $serviceRequest->visitor->full_name,
-                            'ticket_number' => $serviceRequest->ticket_number,
-                            'status_label' => $newStatus->label(),
-                            'public_note' => $isVisible ? (string) $finalPublicNote : '',
-                            'public_note_line' => $isVisible ? "Catatan: {$finalPublicNote}\n" : '',
-                            'tracking_url' => $trackingUrl,
-                        ],
-                    );
 
-                    $this->whatsAppService->dispatch(
-                        $satker,
-                        $serviceRequest->visitor->phone_wa,
-                        WaTemplateTypeEnum::UPDATE_STATUS,
-                        $messageBody,
-                    );
+                    if (filled($serviceRequest->visitor->phone_wa)) {
+                        $messageBody = $this->messageTemplateService->renderWhatsApp(
+                            $satker,
+                            WaTemplateTypeEnum::UPDATE_STATUS,
+                            [
+                                'app_name' => $appName,
+                                'satker_code' => $satker->code,
+                                'satker_name' => $satker->name,
+                                'visitor_name' => $serviceRequest->visitor->full_name,
+                                'ticket_number' => $serviceRequest->ticket_number,
+                                'status_label' => $newStatus->label(),
+                                'public_note' => $isVisible ? (string) $finalPublicNote : '',
+                                'public_note_line' => $isVisible ? "Catatan: {$finalPublicNote}\n" : '',
+                                'tracking_url' => $trackingUrl,
+                            ],
+                        );
+
+                        $this->whatsAppService->dispatch(
+                            $satker,
+                            $serviceRequest->visitor->phone_wa,
+                            WaTemplateTypeEnum::UPDATE_STATUS,
+                            $messageBody,
+                        );
+                    }
+
+                    if (filled($serviceRequest->visitor->email)) {
+                        try {
+                            Mail::to((string) $serviceRequest->visitor->email)->send(
+                                new ServiceRequestStatusUpdatedMail(
+                                    $serviceRequest,
+                                    $trackingUrl,
+                                    (string) $finalPublicNote,
+                                    $isVisible,
+                                ),
+                            );
+                        } catch (Throwable $exception) {
+                            Log::warning('[MAYURA Mail] Gagal mengirim email pembaruan status tiket.', [
+                                'service_request_id' => $serviceRequest->id,
+                                'ticket_number' => $serviceRequest->ticket_number,
+                                'email' => $serviceRequest->visitor->email,
+                                'error' => $exception->getMessage(),
+                            ]);
+                        }
+                    }
                 }
 
                 AuditLogger::record(
@@ -450,6 +455,59 @@ class ServiceRequestService
                 return $serviceRequest->refresh();
             });
         });
+    }
+
+    /**
+     * Send new service request ticket notifications via WhatsApp (if phone available) and Email (if email filled).
+     */
+    public function dispatchTicketCreatedNotifications(
+        Satker $satker,
+        ServiceRequest $serviceRequest,
+        Visitor $visitor,
+        ServiceType $serviceType,
+    ): void {
+        $appName = filled($satker->app_name) ? $satker->app_name : (string) config('app.name', 'MAYURA');
+        $trackingUrl = route('public.tracking.index', ['satker' => $satker->slug]);
+        $dueDateLabel = $serviceRequest->due_date?->format('d/m/Y') ?? '-';
+
+        if (filled($visitor->phone_wa)) {
+            $messageBody = $this->messageTemplateService->renderWhatsApp(
+                $satker,
+                WaTemplateTypeEnum::TIKET_BARU,
+                [
+                    'app_name' => $appName,
+                    'satker_code' => $satker->code,
+                    'satker_name' => $satker->name,
+                    'visitor_name' => $visitor->full_name,
+                    'ticket_number' => $serviceRequest->ticket_number,
+                    'tracking_pin' => $serviceRequest->tracking_pin,
+                    'service_name' => $serviceType->name,
+                    'subject' => $serviceRequest->subject,
+                    'due_date' => $dueDateLabel,
+                    'tracking_url' => $trackingUrl,
+                ],
+            );
+
+            $this->whatsAppService->dispatch(
+                $satker,
+                $visitor->phone_wa,
+                WaTemplateTypeEnum::TIKET_BARU,
+                $messageBody,
+            );
+        }
+
+        if (filled($visitor->email)) {
+            try {
+                Mail::to((string) $visitor->email)->send(new ServiceRequestCreatedMail($serviceRequest, $trackingUrl));
+            } catch (Throwable $exception) {
+                Log::warning('[MAYURA Mail] Gagal mengirim email tiket permintaan layanan baru.', [
+                    'service_request_id' => $serviceRequest->id,
+                    'ticket_number' => $serviceRequest->ticket_number,
+                    'email' => $visitor->email,
+                    'error' => $exception->getMessage(),
+                ]);
+            }
+        }
     }
 
     /**

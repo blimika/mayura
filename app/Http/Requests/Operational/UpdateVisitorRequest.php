@@ -39,7 +39,11 @@ class UpdateVisitorRequest extends FormRequest
         $visitor = $this->route('visitor');
 
         return [
-            ...$this->visitorProfileRules(),
+            ...$this->visitorProfileRules(
+                $visitor?->satker_id,
+                $visitor?->occupation,
+                $visitor?->education,
+            ),
             'phone_wa' => [
                 'required',
                 'string',

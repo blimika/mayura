@@ -3,15 +3,14 @@
 namespace App\Http\Controllers;
 
 use App\Concerns\ResolvesTargetSatker;
-use App\Enums\EducationEnum;
 use App\Enums\GenderEnum;
 use App\Enums\InstitutionTypeEnum;
-use App\Enums\OccupationEnum;
 use App\Http\Requests\Operational\UpdateVisitorRequest;
 use App\Models\Satker;
 use App\Models\ServiceRequest;
 use App\Models\Visit;
 use App\Models\Visitor;
+use App\Services\VisitorOptionService;
 use App\Services\VisitorService;
 use App\Support\AuditLogger;
 use Illuminate\Database\Eloquent\Builder;
@@ -100,7 +99,7 @@ class VisitorController extends Controller
         ]);
     }
 
-    public function show(Visitor $visitor): Response
+    public function show(Visitor $visitor, VisitorOptionService $optionService): Response
     {
         $this->authorize('view', $visitor);
 
@@ -198,8 +197,8 @@ class VisitorController extends Controller
                 'birth_year' => $visitor->birth_year,
                 'institution_type' => $visitor->institution_type->value,
                 'institution_name' => $visitor->institution_name,
-                'occupation' => $visitor->occupation?->value,
-                'education' => $visitor->education?->value,
+                'occupation' => $visitor->occupation,
+                'education' => $visitor->education,
                 'address' => $visitor->address,
                 'created_at' => $visitor->created_at?->toIso8601String(),
                 'updated_at' => $visitor->updated_at?->toIso8601String(),
@@ -225,20 +224,8 @@ class VisitorController extends Controller
                 ],
                 GenderEnum::cases(),
             ),
-            'occupations' => array_map(
-                fn (OccupationEnum $occupation): array => [
-                    'value' => $occupation->value,
-                    'label' => $occupation->label(),
-                ],
-                OccupationEnum::cases(),
-            ),
-            'educations' => array_map(
-                fn (EducationEnum $education): array => [
-                    'value' => $education->value,
-                    'label' => $education->label(),
-                ],
-                EducationEnum::cases(),
-            ),
+            'occupations' => $optionService->occupationSelectOptions($visitor->satker, $visitor->occupation),
+            'educations' => $optionService->educationSelectOptions($visitor->satker, $visitor->education),
         ]);
     }
 
@@ -259,7 +246,12 @@ class VisitorController extends Controller
             'address',
         ]);
 
-        $visitor->update($request->validated());
+        $validated = $request->validated();
+        if (! isset($validated['institution_type']) || $validated['institution_type'] === '') {
+            unset($validated['institution_type']);
+        }
+
+        $visitor->update($validated);
 
         AuditLogger::record(
             $request,
@@ -296,8 +288,8 @@ class VisitorController extends Controller
                 'birth_year' => $visitor->birth_year,
                 'institution_type' => $visitor->institution_type->value,
                 'institution_name' => $visitor->institution_name,
-                'occupation' => $visitor->occupation?->value,
-                'education' => $visitor->education?->value,
+                'occupation' => $visitor->occupation,
+                'education' => $visitor->education,
                 'address' => $visitor->address,
             ],
         ];

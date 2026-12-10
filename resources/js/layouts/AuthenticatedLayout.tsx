@@ -1,6 +1,7 @@
 import { Link, usePage } from '@inertiajs/react';
 import {
     BookOpenCheck,
+    Briefcase,
     Building2,
     CalendarClock,
     CalendarDays,
@@ -49,6 +50,7 @@ import { verify as invitationsVerify } from '@/routes/invitations';
 import { edit as masterSettingsEdit } from '@/routes/master-settings';
 import { index as messageTemplatesIndex } from '@/routes/message-templates';
 import { index as notificationsIndex } from '@/routes/notifications';
+import { index as profileOptionsIndex } from '@/routes/profile-options';
 import { index as reportsIndex } from '@/routes/reports';
 import { index as requestsIndex } from '@/routes/requests';
 import { index as satkersIndex } from '@/routes/satkers';
@@ -231,6 +233,11 @@ export function AuthenticatedLayout({
 
     if (hasRole('super_admin') || hasRole('admin')) {
         masterNavItems.push({
+            title: 'Pekerjaan & Pendidikan',
+            href: profileOptionsIndex(),
+            icon: Briefcase,
+        });
+        masterNavItems.push({
             title: 'Template Pesan WA & Email',
             href: messageTemplatesIndex(),
             icon: MailPlus,
@@ -263,7 +270,7 @@ export function AuthenticatedLayout({
                     </SidebarMenu>
                 </SidebarHeader>
 
-                <SidebarContent className="gap-3 pt-2">
+                <SidebarContent className="gap-2.5 pt-2 pb-3">
                     <SidebarGroup className="px-2 py-0">
                         <SidebarGroupLabel className="text-[11px] font-semibold tracking-wider text-sidebar-foreground/60 uppercase">
                             Menu Utama
@@ -275,7 +282,7 @@ export function AuthenticatedLayout({
                                         asChild
                                         isActive={isCurrentUrl(item.href)}
                                         tooltip={{ children: item.title }}
-                                        className="data-[active=true]:bg-mayura-teal data-[active=true]:font-semibold data-[active=true]:text-white data-[active=true]:shadow-xs"
+                                        className="rounded-lg transition-colors hover:bg-white/10 hover:text-white data-[active=true]:bg-mayura-teal data-[active=true]:font-semibold data-[active=true]:text-white data-[active=true]:shadow-xs"
                                     >
                                         <Link href={item.href} prefetch>
                                             {item.icon && <item.icon />}
@@ -308,7 +315,7 @@ export function AuthenticatedLayout({
                                                 tooltip={{
                                                     children: item.title,
                                                 }}
-                                                className="data-[active=true]:bg-mayura-teal data-[active=true]:font-semibold data-[active=true]:text-white data-[active=true]:shadow-xs"
+                                                className="rounded-lg transition-colors hover:bg-white/10 hover:text-white data-[active=true]:bg-mayura-teal data-[active=true]:font-semibold data-[active=true]:text-white data-[active=true]:shadow-xs"
                                             >
                                                 <Link href={item.href} prefetch>
                                                     {item.icon && <item.icon />}
@@ -343,7 +350,7 @@ export function AuthenticatedLayout({
                                                 tooltip={{
                                                     children: item.title,
                                                 }}
-                                                className="data-[active=true]:bg-mayura-gold data-[active=true]:font-semibold data-[active=true]:text-white data-[active=true]:shadow-xs"
+                                                className="rounded-lg transition-colors hover:bg-white/10 hover:text-white data-[active=true]:bg-mayura-gold data-[active=true]:font-semibold data-[active=true]:text-white data-[active=true]:shadow-xs"
                                             >
                                                 <Link href={item.href} prefetch>
                                                     {item.icon && <item.icon />}
@@ -376,7 +383,7 @@ export function AuthenticatedLayout({
                                             asChild
                                             isActive={isCurrentUrl(item.href)}
                                             tooltip={{ children: item.title }}
-                                            className="data-[active=true]:bg-mayura-teal data-[active=true]:font-semibold data-[active=true]:text-white data-[active=true]:shadow-xs"
+                                            className="rounded-lg transition-colors hover:bg-white/10 hover:text-white data-[active=true]:bg-mayura-teal data-[active=true]:font-semibold data-[active=true]:text-white data-[active=true]:shadow-xs"
                                         >
                                             <Link href={item.href} prefetch>
                                                 {item.icon && <item.icon />}
@@ -401,7 +408,7 @@ export function AuthenticatedLayout({
                                             asChild
                                             isActive={isCurrentUrl(item.href)}
                                             tooltip={{ children: item.title }}
-                                            className="data-[active=true]:bg-mayura-teal data-[active=true]:font-semibold data-[active=true]:text-white data-[active=true]:shadow-xs"
+                                            className="rounded-lg transition-colors hover:bg-white/10 hover:text-white data-[active=true]:bg-mayura-teal data-[active=true]:font-semibold data-[active=true]:text-white data-[active=true]:shadow-xs"
                                         >
                                             <Link href={item.href} prefetch>
                                                 {item.icon && <item.icon />}

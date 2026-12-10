@@ -769,11 +769,7 @@ export default function ServiceRequestsIndex({
                                             </dt>
                                             <dd className="font-medium">
                                                 {drawerItem.visitor
-                                                    ?.institution_type ?? '—'}
-                                                {drawerItem.visitor
-                                                    ?.institution_name
-                                                    ? ` · ${drawerItem.visitor.institution_name}`
-                                                    : ''}
+                                                    ?.institution_name || '—'}
                                             </dd>
                                         </div>
                                         <div>

@@ -8,6 +8,8 @@ enum OccupationEnum: string
     case PELAJAR_MAHASISWA = 'Pelajar/Mahasiswa';
     case ASN = 'ASN';
     case TNI_POLRI = 'TNI/POLRI';
+    case PEGAWAI_BUMN_BUMD = 'Pegawai BUMN/D';
+    case PENELITI_DOSEN = 'Peneliti/Dosen';
     case WIRASWASTA = 'Wiraswasta';
     case LAINNYA = 'Lainnya';
 

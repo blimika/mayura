@@ -26,6 +26,7 @@ use App\Http\Controllers\UnitController;
 use App\Http\Controllers\UserController;
 use App\Http\Controllers\VisitController;
 use App\Http\Controllers\VisitorController;
+use App\Http\Controllers\VisitorOptionController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/', HomeController::class)->name('home');
@@ -61,6 +62,14 @@ Route::middleware(['auth', 'verified', 'satker.context'])->group(function () {
     Route::delete('message-templates/{channel}/{templateKey}', [MessageTemplateController::class, 'reset'])
         ->whereIn('channel', ['whatsapp', 'email'])
         ->name('message-templates.reset');
+
+    Route::get('profile-options', [VisitorOptionController::class, 'index'])
+        ->name('profile-options.index');
+    Route::put('profile-options', [VisitorOptionController::class, 'update'])
+        ->name('profile-options.update');
+    Route::delete('profile-options/{group}', [VisitorOptionController::class, 'reset'])
+        ->whereIn('group', ['occupations', 'educations'])
+        ->name('profile-options.reset');
 
     Route::prefix('dashboard')->group(function () {
         Route::get('visitors/lookup', [VisitorController::class, 'internalLookup'])

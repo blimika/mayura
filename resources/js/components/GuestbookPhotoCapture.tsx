@@ -86,8 +86,8 @@ export function GuestbookPhotoCapture({
                 const stream = await navigator.mediaDevices.getUserMedia({
                     video: {
                         facingMode: { ideal: requestedFacing },
-                        width: { ideal: 720 },
-                        height: { ideal: 540 },
+                        width: { ideal: 1280 },
+                        height: { ideal: 720 },
                     },
                     audio: false,
                 });
@@ -197,19 +197,21 @@ export function GuestbookPhotoCapture({
 
     return (
         <div
-            className="space-y-4 rounded-xl border bg-muted/20 p-4 sm:p-5"
+            className="space-y-4 rounded-2xl border border-mayura-teal/25 bg-gradient-to-b from-teal-50/40 via-card to-card p-5 shadow-2xs sm:p-6 dark:from-teal-950/20"
             data-test="guestbook-photo-section"
         >
             <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                    <Label className="flex items-center gap-2 text-sm font-semibold">
-                        <Camera className="size-4 text-mayura-teal" />
+                    <Label className="flex items-center gap-2 text-base font-semibold text-mayura-navy dark:text-white">
+                        <span className="flex size-8 items-center justify-center rounded-lg bg-mayura-teal/15 text-mayura-teal">
+                            <Camera className="size-4" />
+                        </span>
                         <span>Foto Pengunjung (Opsional)</span>
                     </Label>
-                    <p className="mt-0.5 text-xs text-muted-foreground">
-                        Gunakan kamera / webcam untuk dokumentasi kunjungan,
-                        atau pilih &ldquo;Tidak Bersedia Foto&rdquo; apabila
-                        tidak berkenan.
+                    <p className="mt-1 text-xs text-muted-foreground">
+                        Posisikan wajah pada bingkai kamera untuk dokumentasi
+                        kunjungan, atau pilih &ldquo;Tidak Bersedia Foto&rdquo;
+                        jika tidak berkenan.
                     </p>
                 </div>
 
@@ -239,18 +241,18 @@ export function GuestbookPhotoCapture({
             />
 
             {declined ? (
-                <div className="flex flex-col items-center justify-between gap-3 rounded-xl border border-dashed bg-card p-5 text-center sm:flex-row sm:text-left">
+                <div className="flex flex-col items-center justify-between gap-3 rounded-xl border border-dashed bg-muted/20 p-5 text-center sm:flex-row sm:text-left">
                     <div className="flex items-center gap-3">
-                        <div className="flex size-10 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground">
+                        <div className="flex size-11 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground">
                             <CameraOff className="size-5" />
                         </div>
                         <div className="text-sm">
-                            <div className="font-medium">
+                            <div className="font-semibold">
                                 Anda memilih tidak menyertakan foto.
                             </div>
                             <div className="text-xs text-muted-foreground">
-                                Anda tetap dapat melanjutkan pengisian buku tamu
-                                tanpa foto.
+                                Anda tetap dapat melanjutkan pendaftaran buku
+                                tamu tanpa foto.
                             </div>
                         </div>
                     </div>
@@ -267,20 +269,24 @@ export function GuestbookPhotoCapture({
                 </div>
             ) : previewUrl ? (
                 <div className="space-y-4">
-                    <div className="mx-auto max-w-sm overflow-hidden rounded-xl border bg-black/5">
+                    <div className="relative mx-auto w-full max-w-2xl overflow-hidden rounded-2xl border-2 border-mayura-teal/40 bg-slate-950 shadow-sm">
                         <img
                             src={previewUrl}
                             alt="Pratinjau foto pengunjung"
-                            className="aspect-[4/3] w-full object-cover"
+                            className="aspect-[16/10] w-full object-cover"
                             data-test="guestbook-photo-preview"
                         />
+                        <div className="absolute top-3 left-3 inline-flex items-center gap-1.5 rounded-full bg-mayura-teal/90 px-3 py-1 text-xs font-semibold text-white shadow-xs backdrop-blur-xs">
+                            <CheckCircle2 className="size-3.5" />
+                            <span>Pratinjau Foto</span>
+                        </div>
                     </div>
                     <div className="flex flex-wrap items-center justify-center gap-2.5">
                         <Button
                             type="button"
                             variant="outline"
                             onClick={handleRetake}
-                            className="min-h-11"
+                            className="min-h-11 px-5"
                             data-test="photo-retake-btn"
                         >
                             <RefreshCw className="mr-1.5 size-4" />
@@ -300,20 +306,31 @@ export function GuestbookPhotoCapture({
                 </div>
             ) : (
                 <div className="space-y-4">
-                    <div className="relative mx-auto max-w-sm overflow-hidden rounded-xl border bg-slate-950">
+                    <div className="relative mx-auto w-full max-w-2xl overflow-hidden rounded-2xl border-2 border-slate-200 bg-slate-950 shadow-sm dark:border-slate-700">
                         <video
                             ref={videoRef}
                             autoPlay
                             playsInline
                             muted
-                            className={`aspect-[4/3] w-full object-cover ${
+                            className={`aspect-[16/10] w-full object-cover ${
                                 facingMode === 'user' ? '-scale-x-100' : ''
                             } ${cameraReady ? 'opacity-100' : 'opacity-30'}`}
                         />
+                        {cameraReady && (
+                            <>
+                                <div className="pointer-events-none absolute top-3 left-3 inline-flex items-center gap-1.5 rounded-full bg-black/55 px-3 py-1 text-[11px] font-medium text-white backdrop-blur-xs">
+                                    <span className="size-2 animate-pulse rounded-full bg-emerald-400" />
+                                    <span>Kamera Aktif</span>
+                                </div>
+                                <div className="pointer-events-none absolute inset-4 rounded-xl border border-white/20" />
+                            </>
+                        )}
                         {!cameraReady && (
-                            <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 p-4 text-center text-xs text-slate-200">
-                                <Camera className="size-8 text-mayura-teal" />
-                                <span>
+                            <div className="absolute inset-0 flex flex-col items-center justify-center gap-2.5 p-6 text-center text-xs text-slate-200">
+                                <div className="flex size-12 items-center justify-center rounded-full bg-white/10">
+                                    <Camera className="size-6 text-mayura-teal" />
+                                </div>
+                                <span className="max-w-md leading-relaxed">
                                     {cameraLoading
                                         ? 'Menyiapkan kamera...'
                                         : (cameraError ??
@@ -329,7 +346,7 @@ export function GuestbookPhotoCapture({
                                 <Button
                                     type="button"
                                     onClick={handleCapture}
-                                    className="min-h-11 bg-mayura-teal px-5 text-white hover:bg-teal-600"
+                                    className="min-h-11 bg-mayura-teal px-6 font-semibold text-white shadow-xs hover:bg-teal-600"
                                     data-test="photo-capture-btn"
                                 >
                                     <Camera className="mr-1.5 size-4" />

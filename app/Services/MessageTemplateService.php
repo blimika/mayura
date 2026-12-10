@@ -57,6 +57,35 @@ class MessageTemplateService
                         ['key' => 'invite_code', 'label' => 'Kode Undangan', 'sample' => 'MAT-8K49'],
                     ],
                 ],
+                WaTemplateTypeEnum::KUNJUNGAN_BARU->value => [
+                    'title' => 'Bukti Kunjungan Lobi (Pengunjung)',
+                    'description' => 'Dikirim otomatis ke WhatsApp pengunjung saat pendaftaran kunjungan lobi (PST maupun Urusan Kantor) tercatat.',
+                    'default_subject' => null,
+                    'default_body' => "[{{app_name}} {{satker_code}}] Bukti Kunjungan Lobi\n"
+                        ."Yth. {{visitor_name}},\n"
+                        ."Kunjungan Anda di {{satker_name}} telah kami catat.\n\n"
+                        ."Nomor Antrian: {{queue_number}}\n"
+                        ."Kode Kunjungan: {{visit_code}}\n"
+                        ."Kategori: {{visit_category}}\n"
+                        ."Layanan / Keperluan: {{service_name}}\n"
+                        ."Tujuan: {{target_label}}\n"
+                        ."Waktu Check-in: {{checkin_time}} WITA\n"
+                        ."Catatan: {{purpose}}\n\n"
+                        .'Mohon menunggu panggilan petugas di ruang tunggu. Terima kasih.',
+                    'placeholders' => [
+                        ['key' => 'app_name', 'label' => 'Nama Aplikasi', 'sample' => 'MAYURA'],
+                        ['key' => 'satker_code', 'label' => 'Kode Satker', 'sample' => '5271'],
+                        ['key' => 'satker_name', 'label' => 'Nama Satker', 'sample' => 'BPS Kota Mataram'],
+                        ['key' => 'visitor_name', 'label' => 'Nama Pengunjung', 'sample' => 'Andi Wijaya'],
+                        ['key' => 'queue_number', 'label' => 'Nomor Antrian', 'sample' => 'PST-001'],
+                        ['key' => 'visit_code', 'label' => 'Kode Kunjungan', 'sample' => 'VIS-5271-20261210-001'],
+                        ['key' => 'visit_category', 'label' => 'Kategori Kunjungan', 'sample' => 'Pelayanan Statistik Terpadu (PST)'],
+                        ['key' => 'service_name', 'label' => 'Jenis Layanan', 'sample' => 'Konsultasi Statistik'],
+                        ['key' => 'target_label', 'label' => 'Unit / Pegawai Tujuan', 'sample' => 'Pelayanan Statistik Terpadu'],
+                        ['key' => 'checkin_time', 'label' => 'Waktu Check-in', 'sample' => '10/12/2026 09:15'],
+                        ['key' => 'purpose', 'label' => 'Detail Keperluan', 'sample' => 'Konsultasi data Susenas Kota Mataram 2025'],
+                    ],
+                ],
                 WaTemplateTypeEnum::TIKET_BARU->value => [
                     'title' => 'Tiket Layanan Baru',
                     'description' => 'Dikirim otomatis ke pemohon saat tiket permintaan layanan (online atau walk-in PST) dibuat.',
@@ -90,7 +119,7 @@ class MessageTemplateService
                     'default_body' => "[{{app_name}} {{satker_code}}] Pembaruan Status Tiket {{ticket_number}}\n"
                         ."Yth. {{visitor_name}},\n"
                         ."Status terbaru: {{status_label}}\n"
-                        ."{{public_note_line}}"
+                        .'{{public_note_line}}'
                         .'Lacak & detail: {{tracking_url}}',
                     'placeholders' => [
                         ['key' => 'app_name', 'label' => 'Nama Aplikasi', 'sample' => 'MAYURA'],
@@ -120,7 +149,7 @@ class MessageTemplateService
                         ['key' => 'satker_name', 'label' => 'Nama Satker', 'sample' => 'BPS Kota Mataram'],
                         ['key' => 'visit_code', 'label' => 'Kode Kunjungan', 'sample' => 'VIS-5271-20261210-001'],
                         ['key' => 'visitor_name', 'label' => 'Nama Tamu', 'sample' => 'I Wayan Sudiarta'],
-                        ['key' => 'institution', 'label' => 'Instansi Tamu', 'sample' => 'OPD/Pemerintah (Dinas Kominfo)'],
+                        ['key' => 'institution', 'label' => 'Instansi Tamu', 'sample' => 'Dinas Kominfo'],
                         ['key' => 'target_label', 'label' => 'Pegawai / Unit Tujuan', 'sample' => 'Kepala Subbagian Umum'],
                         ['key' => 'service_name', 'label' => 'Jenis Keperluan', 'sample' => 'Koordinasi Dinas'],
                         ['key' => 'purpose', 'label' => 'Detail Keperluan', 'sample' => 'Koordinasi integrasi data sektoral'],
@@ -155,7 +184,7 @@ class MessageTemplateService
                         ."Anda terjadwal bertugas hari ini ({{date_label}}) di {{satker_name}} sebagai:\n"
                         ."*{{role_label}}*\n\n"
                         ."Tim Petugas Jaga Hari Ini:\n"
-                        ."{{team_summary}}"
+                        .'{{team_summary}}'
                         ."{{notes_section}}\n\n"
                         .'Mohon bersiap sebelum layanan dimulai pukul 08.00 WITA. Terima kasih.',
                     'placeholders' => [
@@ -190,6 +219,79 @@ class MessageTemplateService
                         ['key' => 'event_time', 'label' => 'Rentang Waktu', 'sample' => '09:00 - 12:00'],
                         ['key' => 'event_location', 'label' => 'Lokasi Kegiatan', 'sample' => 'Aula BPS Kota Mataram'],
                         ['key' => 'invite_code', 'label' => 'Kode Undangan', 'sample' => 'MAT-8K49'],
+                    ],
+                ],
+                WaTemplateTypeEnum::KUNJUNGAN_BARU->value => [
+                    'title' => 'Email Bukti Kunjungan Lobi',
+                    'description' => 'Dikirim otomatis ke email pengunjung (jika email diisi) saat kunjungan lobi (PST maupun Urusan Kantor) tercatat.',
+                    'default_subject' => '[{{app_name}}] Bukti Kunjungan Lobi — {{queue_number}}',
+                    'default_body' => "Terima kasih telah berkunjung ke {{satker_name}}. Pendaftaran kunjungan lobi Anda telah kami terima dengan nomor antrian {{queue_number}} (Kode Kunjungan: {{visit_code}}).\n\n"
+                        .'Mohon menunggu panggilan petugas kami di ruang tunggu sesuai nomor antrian yang tertera pada ringkasan di bawah ini.',
+                    'placeholders' => [
+                        ['key' => 'app_name', 'label' => 'Nama Aplikasi', 'sample' => 'MAYURA'],
+                        ['key' => 'satker_code', 'label' => 'Kode Satker', 'sample' => '5271'],
+                        ['key' => 'satker_name', 'label' => 'Nama Satker', 'sample' => 'BPS Kota Mataram'],
+                        ['key' => 'visitor_name', 'label' => 'Nama Pengunjung', 'sample' => 'Andi Wijaya'],
+                        ['key' => 'queue_number', 'label' => 'Nomor Antrian', 'sample' => 'PST-001'],
+                        ['key' => 'visit_code', 'label' => 'Kode Kunjungan', 'sample' => 'VIS-5271-20261210-001'],
+                        ['key' => 'visit_category', 'label' => 'Kategori Kunjungan', 'sample' => 'Pelayanan Statistik Terpadu (PST)'],
+                        ['key' => 'service_name', 'label' => 'Jenis Layanan', 'sample' => 'Konsultasi Statistik'],
+                        ['key' => 'target_label', 'label' => 'Unit / Pegawai Tujuan', 'sample' => 'Pelayanan Statistik Terpadu'],
+                        ['key' => 'checkin_time', 'label' => 'Waktu Check-in', 'sample' => '10/12/2026 09:15'],
+                        ['key' => 'purpose', 'label' => 'Detail Keperluan', 'sample' => 'Konsultasi data Susenas Kota Mataram 2025'],
+                    ],
+                ],
+                WaTemplateTypeEnum::TIKET_BARU->value => [
+                    'title' => 'Email Tiket Permintaan Layanan Baru',
+                    'description' => 'Dikirim otomatis ke email pemohon (jika email diisi) saat tiket permintaan layanan online atau walk-in PST dibuat.',
+                    'default_subject' => '[{{app_name}}] Tiket Permintaan Layanan {{ticket_number}}',
+                    'default_body' => "Permintaan layanan Anda di {{satker_name}} telah kami terima dan tercatat dengan nomor tiket {{ticket_number}}.\n\n"
+                        .'Simpan nomor tiket dan PIN lacak ({{tracking_pin}}) untuk memantau perkembangan layanan Anda secara daring melalui tautan pelacakan di bawah ini.',
+                    'placeholders' => [
+                        ['key' => 'app_name', 'label' => 'Nama Aplikasi', 'sample' => 'MAYURA'],
+                        ['key' => 'satker_code', 'label' => 'Kode Satker', 'sample' => '5271'],
+                        ['key' => 'satker_name', 'label' => 'Nama Satker', 'sample' => 'BPS Kota Mataram'],
+                        ['key' => 'visitor_name', 'label' => 'Nama Pemohon', 'sample' => 'Baiq Kartika'],
+                        ['key' => 'ticket_number', 'label' => 'Nomor Tiket', 'sample' => 'PST-5271-2026-00001'],
+                        ['key' => 'tracking_pin', 'label' => 'PIN Pelacakan', 'sample' => '4829'],
+                        ['key' => 'service_name', 'label' => 'Jenis Layanan', 'sample' => 'Permintaan Data Mikro'],
+                        ['key' => 'subject', 'label' => 'Subjek Permintaan', 'sample' => 'Data Susenas Kota Mataram 2025'],
+                        ['key' => 'due_date', 'label' => 'Estimasi Selesai', 'sample' => '18/12/2026'],
+                        ['key' => 'tracking_url', 'label' => 'Tautan Lacak Tiket', 'sample' => 'https://mayura.bps.go.id/mataram/lacak'],
+                    ],
+                ],
+                WaTemplateTypeEnum::UPDATE_STATUS->value => [
+                    'title' => 'Email Pembaruan Status Tiket Layanan',
+                    'description' => 'Dikirim otomatis ke email pemohon (jika email diisi) setiap kali petugas memperbarui status tiket permintaan layanan.',
+                    'default_subject' => '[{{app_name}}] Pembaruan Status Tiket {{ticket_number}} — {{status_label}}',
+                    'default_body' => "Status tiket permintaan layanan Anda ({{ticket_number}}) di {{satker_name}} telah diperbarui menjadi {{status_label}}.\n\n"
+                        .'{{public_note_line}}Silakan buka tautan pelacakan di bawah ini untuk melihat riwayat perkembangan atau mengunduh hasil layanan apabila telah tersedia.',
+                    'placeholders' => [
+                        ['key' => 'app_name', 'label' => 'Nama Aplikasi', 'sample' => 'MAYURA'],
+                        ['key' => 'satker_code', 'label' => 'Kode Satker', 'sample' => '5271'],
+                        ['key' => 'satker_name', 'label' => 'Nama Satker', 'sample' => 'BPS Kota Mataram'],
+                        ['key' => 'visitor_name', 'label' => 'Nama Pemohon', 'sample' => 'Baiq Kartika'],
+                        ['key' => 'ticket_number', 'label' => 'Nomor Tiket', 'sample' => 'PST-5271-2026-00001'],
+                        ['key' => 'status_label', 'label' => 'Status Terbaru', 'sample' => 'Selesai'],
+                        ['key' => 'public_note', 'label' => 'Catatan Publik', 'sample' => 'Data telah siap diunduh melalui tautan pelacakan.'],
+                        ['key' => 'public_note_line', 'label' => 'Baris Catatan (Otomatis)', 'sample' => "Catatan: Data telah siap diunduh melalui tautan pelacakan.\n\n"],
+                        ['key' => 'tracking_url', 'label' => 'Tautan Lacak Tiket', 'sample' => 'https://mayura.bps.go.id/mataram/lacak'],
+                    ],
+                ],
+                WaTemplateTypeEnum::PENGINGAT_SURVEI->value => [
+                    'title' => 'Email Pengingat Survei Kepuasan (SKM)',
+                    'description' => 'Dikirim ke email pengunjung (jika email diisi) saat petugas mengirimkan pengingat Survei Kepuasan Masyarakat (SKM).',
+                    'default_subject' => '[{{app_name}}] Pengingat Survei Kepuasan Masyarakat — {{visit_code}}',
+                    'default_body' => "Terima kasih telah berkunjung ke {{satker_name}} ({{visit_code}} · {{service_name}}).\n\n"
+                        .'Mohon kesediaan Anda meluangkan waktu sejenak untuk memberikan penilaian terhadap petugas kami serta sarana dan prasarana melalui tautan Survei Kepuasan Masyarakat di bawah ini. Masukan Anda sangat membantu peningkatan kualitas pelayanan kami.',
+                    'placeholders' => [
+                        ['key' => 'app_name', 'label' => 'Nama Aplikasi', 'sample' => 'MAYURA'],
+                        ['key' => 'satker_code', 'label' => 'Kode Satker', 'sample' => '5271'],
+                        ['key' => 'satker_name', 'label' => 'Nama Satker', 'sample' => 'BPS Kota Mataram'],
+                        ['key' => 'visitor_name', 'label' => 'Nama Pengunjung', 'sample' => 'Rina Handayani'],
+                        ['key' => 'visit_code', 'label' => 'Kode Kunjungan', 'sample' => 'VIS-5271-20261210-004'],
+                        ['key' => 'service_name', 'label' => 'Jenis Layanan', 'sample' => 'Konsultasi Statistik'],
+                        ['key' => 'survey_url', 'label' => 'Tautan Survei SKM', 'sample' => 'https://mayura.bps.go.id/mataram/survei?visit=VIS-5271-20261210-004'],
                     ],
                 ],
             ],

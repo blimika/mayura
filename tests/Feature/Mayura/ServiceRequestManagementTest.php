@@ -7,6 +7,7 @@ use App\Enums\RoleEnum;
 use App\Enums\ServiceCategoryEnum;
 use App\Enums\WaLogStatusEnum;
 use App\Enums\WaTemplateTypeEnum;
+use App\Mail\ServiceRequestStatusUpdatedMail;
 use App\Models\RequestTrackingLog;
 use App\Models\Satker;
 use App\Models\ServiceRequest;
@@ -18,6 +19,7 @@ use App\Models\WaNotificationLog;
 use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Storage;
 use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
@@ -116,6 +118,7 @@ class ServiceRequestManagementTest extends TestCase
     {
         config()->set('mayura.multi_satker', true);
         Storage::fake('public');
+        Mail::fake();
 
         $satkerA = Satker::factory()->create(['code' => '5271', 'slug' => 'mataram']);
         $satkerB = Satker::factory()->create(['code' => '5201', 'slug' => 'lobar']);
@@ -129,7 +132,11 @@ class ServiceRequestManagementTest extends TestCase
         $viewerA = User::factory()->withRole(RoleEnum::VIEWER)->create(['satker_id' => $satkerA->id]);
         $adminB = User::factory()->withRole(RoleEnum::ADMIN)->create(['satker_id' => $satkerB->id]);
 
-        $visitorA = Visitor::factory()->create(['satker_id' => $satkerA->id, 'phone_wa' => '081900008899']);
+        $visitorA = Visitor::factory()->create([
+            'satker_id' => $satkerA->id,
+            'phone_wa' => '081900008899',
+            'email' => 'pemohon.a@example.go.id',
+        ]);
         $serviceTypeA = ServiceType::factory()->create(['satker_id' => $satkerA->id, 'category' => ServiceCategoryEnum::PST]);
 
         $ticket = ServiceRequest::factory()->create([
@@ -248,6 +255,10 @@ class ServiceRequestManagementTest extends TestCase
             ->where('status', WaLogStatusEnum::SENT)
             ->get();
         $this->assertCount(4, $waUpdates);
+
+        Mail::assertSent(ServiceRequestStatusUpdatedMail::class, 4);
+        Mail::assertSent(ServiceRequestStatusUpdatedMail::class, fn (ServiceRequestStatusUpdatedMail $mail): bool => $mail->hasTo('pemohon.a@example.go.id')
+            && str_contains($mail->envelope()->subject, $ticket->ticket_number));
 
         // Internal download endpoint works for authorized satker staff
         $this->actingAs($viewerA)

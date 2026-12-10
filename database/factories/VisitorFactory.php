@@ -31,8 +31,8 @@ class VisitorFactory extends Factory
             'birth_year' => fake()->numberBetween(1965, 2006),
             'institution_type' => fake()->randomElement(InstitutionTypeEnum::cases()),
             'institution_name' => fake()->company(),
-            'occupation' => fake()->randomElement(OccupationEnum::cases()),
-            'education' => fake()->randomElement(EducationEnum::cases()),
+            'occupation' => fake()->randomElement(OccupationEnum::values()),
+            'education' => fake()->randomElement(EducationEnum::values()),
             'address' => fake()->address(),
         ];
     }

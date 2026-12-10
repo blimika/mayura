@@ -10,6 +10,7 @@ use App\Enums\RoleEnum;
 use App\Enums\ServiceCategoryEnum;
 use App\Enums\WaLogStatusEnum;
 use App\Enums\WaTemplateTypeEnum;
+use App\Mail\ServiceRequestCreatedMail;
 use App\Models\RequestTrackingLog;
 use App\Models\Satker;
 use App\Models\ServiceRequest;
@@ -21,6 +22,7 @@ use App\Models\WaNotificationLog;
 use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Storage;
 use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
@@ -38,6 +40,7 @@ class PublicRequestAndTrackingTest extends TestCase
     public function test_public_request_submission_requires_document_when_configured_and_generates_ticket_and_wa_queue(): void
     {
         Storage::fake('public');
+        Mail::fake();
 
         $satker = Satker::factory()->create(['code' => '5271', 'slug' => 'mataram', 'name' => 'BPS Kota Mataram']);
         $requiredService = ServiceType::factory()->create([
@@ -115,6 +118,10 @@ class PublicRequestAndTrackingTest extends TestCase
         $this->assertStringContainsString($ticket1->ticket_number, $waLog->message_body);
         $this->assertStringContainsString('7890', $waLog->message_body);
         $this->assertStringContainsString('/mataram/lacak', $waLog->message_body);
+
+        // Email TIKET_BARU notification check (visitor provided email)
+        Mail::assertSent(ServiceRequestCreatedMail::class, fn (ServiceRequestCreatedMail $mail): bool => $mail->hasTo('siti@bappeda.mataramkota.go.id')
+            && str_contains($mail->envelope()->subject, $ticket1->ticket_number));
 
         // Second submission reuses visitor (upsert) and increments sequence cleanly
         $secondDoc = UploadedFile::fake()->create('surat-kedua.docx', 180, 'application/vnd.openxmlformats-officedocument.wordprocessingml.document');

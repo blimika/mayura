@@ -13,6 +13,8 @@ use App\Enums\VisitCategoryEnum;
 use App\Enums\VisitStatusEnum;
 use App\Enums\WaLogStatusEnum;
 use App\Enums\WaTemplateTypeEnum;
+use App\Mail\ServiceRequestCreatedMail;
+use App\Mail\VisitConfirmationMail;
 use App\Models\RequestTrackingLog;
 use App\Models\Satker;
 use App\Models\ServiceRequest;
@@ -24,6 +26,7 @@ use App\Models\WaNotificationLog;
 use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Storage;
 use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
@@ -41,6 +44,7 @@ class WalkInGuestbookAndVisitsTest extends TestCase
     public function test_public_guestbook_renders_and_records_pst_visit_with_optional_attachment(): void
     {
         Storage::fake('public');
+        Mail::fake();
 
         $satker = Satker::factory()->create(['code' => '5271', 'slug' => 'mataram', 'name' => 'BPS Kota Mataram']);
         $pstUnit = Unit::factory()->create(['satker_id' => $satker->id, 'code' => 'PST', 'is_pst' => true]);
@@ -96,11 +100,20 @@ class WalkInGuestbookAndVisitsTest extends TestCase
         $storedRelativePath = str_replace('/storage/', '', (string) $visit->attachment_url);
         Storage::disk('public')->assertExists($storedRelativePath);
 
-        $this->assertSame(0, WaNotificationLog::withoutGlobalScopes()->count());
+        $waLog = WaNotificationLog::withoutGlobalScopes()
+            ->where('template_type', WaTemplateTypeEnum::KUNJUNGAN_BARU)
+            ->firstOrFail();
+        $this->assertSame('081234569876', $waLog->recipient_phone);
+        $this->assertSame(WaLogStatusEnum::SENT, $waLog->status);
+        $this->assertStringContainsString('PST-001', $waLog->message_body);
+
+        Mail::assertSent(VisitConfirmationMail::class, fn (VisitConfirmationMail $mail): bool => $mail->hasTo('andi@kampus.ac.id')
+            && str_contains($mail->envelope()->subject, 'PST-001'));
     }
 
     public function test_public_office_visit_queues_wa_notification_even_when_other_satker_user_is_logged_in(): void
     {
+        Mail::fake();
         config()->set('mayura.multi_satker', true);
 
         $satkerA = Satker::factory()->create(['code' => '5271', 'slug' => 'mataram']);
@@ -142,17 +155,29 @@ class WalkInGuestbookAndVisitsTest extends TestCase
         $this->assertSame(VisitCategoryEnum::URUSAN_KANTOR, $visit->visit_category);
         $this->assertSame($employeeB->id, $visit->target_employee_id);
 
-        $waLog = WaNotificationLog::withoutGlobalScopes()->firstOrFail();
+        $waLog = WaNotificationLog::withoutGlobalScopes()
+            ->where('template_type', WaTemplateTypeEnum::TAMU_DATANG)
+            ->firstOrFail();
         $this->assertSame($satkerB->id, $waLog->satker_id);
         $this->assertSame('081900001111', $waLog->recipient_phone);
         $this->assertSame(WaTemplateTypeEnum::TAMU_DATANG, $waLog->template_type);
         $this->assertSame(WaLogStatusEnum::SENT, $waLog->status);
         $this->assertNotNull($waLog->sent_at);
         $this->assertStringContainsString('Rina Kartika', $waLog->message_body);
+
+        $visitorWaLog = WaNotificationLog::withoutGlobalScopes()
+            ->where('template_type', WaTemplateTypeEnum::KUNJUNGAN_BARU)
+            ->firstOrFail();
+        $this->assertSame($satkerB->id, $visitorWaLog->satker_id);
+        $this->assertSame('081555666777', $visitorWaLog->recipient_phone);
+        $this->assertSame(WaLogStatusEnum::SENT, $visitorWaLog->status);
+
+        Mail::assertNothingSent();
     }
 
     public function test_operator_can_input_manual_visit_update_status_and_escalate_pst_to_ticket(): void
     {
+        Mail::fake();
         $satker = Satker::factory()->create(['code' => '5271', 'slug' => 'mataram']);
         $pstUnit = Unit::factory()->create(['satker_id' => $satker->id, 'code' => 'PST', 'is_pst' => true]);
         $pstService = ServiceType::factory()->create([
@@ -185,6 +210,7 @@ class WalkInGuestbookAndVisitsTest extends TestCase
             ->post(route('visits.store'), [
                 'phone_wa' => '081234564321',
                 'full_name' => 'Dewi Lestari',
+                'email' => 'dewi@sinardata.co.id',
                 'institution_type' => InstitutionTypeEnum::SWASTA->value,
                 'institution_name' => 'PT Sinar Data',
                 'visit_category' => 'PST',
@@ -192,6 +218,8 @@ class WalkInGuestbookAndVisitsTest extends TestCase
                 'purpose_detail' => 'Permintaan data PDRB triwulanan 2020-2025.',
             ])
             ->assertRedirect(route('visits.index'));
+
+        Mail::assertSent(VisitConfirmationMail::class, fn (VisitConfirmationMail $mail): bool => $mail->hasTo('dewi@sinardata.co.id'));
 
         $visit = Visit::withoutGlobalScopes()->firstOrFail();
         $this->assertSame(VisitStatusEnum::MENUNGGU, $visit->status);
@@ -229,6 +257,9 @@ class WalkInGuestbookAndVisitsTest extends TestCase
         $this->assertNull($log->status_from);
         $this->assertSame(RequestStatusEnum::DIAJUKAN, $log->status_to);
         $this->assertTrue($log->is_visible_to_visitor);
+
+        Mail::assertSent(ServiceRequestCreatedMail::class, fn (ServiceRequestCreatedMail $mail): bool => $mail->hasTo('dewi@sinardata.co.id')
+            && $mail->serviceRequest->id === $ticket->id);
 
         // Duplicate escalation must be rejected
         $this->actingAs($operator)

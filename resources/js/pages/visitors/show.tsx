@@ -55,7 +55,6 @@ type VisitorDetailData = {
     email: string | null;
     gender: string | null;
     birth_year: number | null;
-    institution_type: string;
     institution_name: string | null;
     occupation: string | null;
     education: string | null;
@@ -69,10 +68,15 @@ type Props = {
     visitor: VisitorDetailData;
     visits: VisitorVisitHistoryItem[];
     serviceRequests: VisitorRequestHistoryItem[];
-    institutionTypes: SelectOption[];
     genders: SelectOption[];
     occupations?: SelectOption[];
     educations?: SelectOption[];
+};
+
+const formatGenderLabel = (gender: string | null): string => {
+    if (gender === 'L') return 'Laki-laki';
+    if (gender === 'P') return 'Perempuan';
+    return '—';
 };
 
 const formatDateTime = (iso: string | null) => {
@@ -87,7 +91,6 @@ export default function VisitorShow({
     visitor,
     visits,
     serviceRequests,
-    institutionTypes,
     genders,
     occupations = [],
     educations = [],
@@ -108,7 +111,6 @@ export default function VisitorShow({
         gender: visitor.gender ?? '',
         birth_year:
             visitor.birth_year !== null ? String(visitor.birth_year) : '',
-        institution_type: visitor.institution_type,
         institution_name: visitor.institution_name ?? '',
         occupation: visitor.occupation ?? '',
         education: visitor.education ?? '',
@@ -177,12 +179,12 @@ export default function VisitorShow({
                         </CardTitle>
                     </CardHeader>
                     <CardContent>
-                        <dl className="grid gap-4 text-sm sm:grid-cols-3">
+                        <dl className="grid gap-4 text-sm sm:grid-cols-2 lg:grid-cols-3">
                             <div>
                                 <dt className="text-xs text-muted-foreground">
                                     Nomor WhatsApp
                                 </dt>
-                                <dd className="font-mono font-medium">
+                                <dd className="mt-0.5 font-mono font-medium">
                                     {visitor.phone_wa}
                                 </dd>
                             </div>
@@ -190,14 +192,16 @@ export default function VisitorShow({
                                 <dt className="text-xs text-muted-foreground">
                                     Email
                                 </dt>
-                                <dd>{visitor.email ?? '—'}</dd>
+                                <dd className="mt-0.5 break-all">
+                                    {visitor.email ?? '—'}
+                                </dd>
                             </div>
                             <div>
                                 <dt className="text-xs text-muted-foreground">
                                     Jenis Kelamin &amp; Tahun Lahir
                                 </dt>
-                                <dd>
-                                    {visitor.gender ?? '—'}
+                                <dd className="mt-0.5">
+                                    {formatGenderLabel(visitor.gender)}
                                     {visitor.birth_year
                                         ? ` · Lahir ${visitor.birth_year}`
                                         : ''}
@@ -205,36 +209,30 @@ export default function VisitorShow({
                             </div>
                             <div>
                                 <dt className="text-xs text-muted-foreground">
-                                    Kategori Instansi
+                                    Nama Instansi / Universitas
                                 </dt>
-                                <dd>
-                                    <Badge variant="outline">
-                                        {visitor.institution_type}
-                                    </Badge>
+                                <dd className="mt-0.5 font-medium">
+                                    {visitor.institution_name ?? '—'}
                                 </dd>
-                            </div>
-                            <div>
-                                <dt className="text-xs text-muted-foreground">
-                                    Nama Instansi
-                                </dt>
-                                <dd>{visitor.institution_name ?? '—'}</dd>
                             </div>
                             <div>
                                 <dt className="text-xs text-muted-foreground">
                                     Pekerjaan &amp; Pendidikan
                                 </dt>
-                                <dd>
+                                <dd className="mt-0.5">
                                     {visitor.occupation ?? '—'}
                                     {visitor.education
                                         ? ` · ${visitor.education}`
                                         : ''}
                                 </dd>
                             </div>
-                            <div className="sm:col-span-3">
+                            <div>
                                 <dt className="text-xs text-muted-foreground">
                                     Alamat
                                 </dt>
-                                <dd>{visitor.address ?? '—'}</dd>
+                                <dd className="mt-0.5">
+                                    {visitor.address ?? '—'}
+                                </dd>
                             </div>
                         </dl>
                     </CardContent>
@@ -557,7 +555,7 @@ export default function VisitorShow({
                             </div>
 
                             <div className="grid gap-4 sm:grid-cols-2">
-                                <div className="grid gap-2">
+                                <div className="grid min-w-0 gap-2">
                                     <Label htmlFor="edit-v-email">Email</Label>
                                     <Input
                                         id="edit-v-email"
@@ -572,7 +570,7 @@ export default function VisitorShow({
                                     />
                                     <InputError message={form.errors.email} />
                                 </div>
-                                <div className="grid gap-2">
+                                <div className="grid min-w-0 gap-2">
                                     <Label htmlFor="edit-v-gender">
                                         Jenis Kelamin
                                     </Label>
@@ -601,40 +599,9 @@ export default function VisitorShow({
                             </div>
 
                             <div className="grid gap-4 sm:grid-cols-2">
-                                <div className="grid gap-2">
-                                    <Label htmlFor="edit-v-inst-type">
-                                        Kategori Instansi
-                                    </Label>
-                                    <Select
-                                        value={form.data.institution_type}
-                                        onValueChange={(value) =>
-                                            form.setData(
-                                                'institution_type',
-                                                value,
-                                            )
-                                        }
-                                    >
-                                        <SelectTrigger id="edit-v-inst-type">
-                                            <SelectValue />
-                                        </SelectTrigger>
-                                        <SelectContent>
-                                            {institutionTypes.map((item) => (
-                                                <SelectItem
-                                                    key={item.value}
-                                                    value={item.value}
-                                                >
-                                                    {item.label}
-                                                </SelectItem>
-                                            ))}
-                                        </SelectContent>
-                                    </Select>
-                                    <InputError
-                                        message={form.errors.institution_type}
-                                    />
-                                </div>
-                                <div className="grid gap-2">
+                                <div className="grid min-w-0 gap-2">
                                     <Label htmlFor="edit-v-inst-name">
-                                        Nama Instansi
+                                        Nama Instansi / Universitas
                                     </Label>
                                     <Input
                                         id="edit-v-inst-name"
@@ -645,15 +612,39 @@ export default function VisitorShow({
                                                 e.target.value,
                                             )
                                         }
+                                        placeholder="Contoh: Bappeda / Universitas Mataram"
                                     />
                                     <InputError
                                         message={form.errors.institution_name}
                                     />
                                 </div>
+                                <div className="grid min-w-0 gap-2">
+                                    <Label htmlFor="edit-v-birth-year">
+                                        Tahun Lahir
+                                    </Label>
+                                    <Input
+                                        id="edit-v-birth-year"
+                                        type="number"
+                                        min={1920}
+                                        max={currentYear}
+                                        value={form.data.birth_year}
+                                        onChange={(e) =>
+                                            form.setData(
+                                                'birth_year',
+                                                e.target.value,
+                                            )
+                                        }
+                                        placeholder="1995"
+                                        className="font-mono"
+                                    />
+                                    <InputError
+                                        message={form.errors.birth_year}
+                                    />
+                                </div>
                             </div>
 
                             <div className="grid gap-4 sm:grid-cols-2">
-                                <div className="grid gap-2">
+                                <div className="grid min-w-0 gap-2">
                                     <Label htmlFor="edit-v-occ">
                                         Pekerjaan
                                     </Label>
@@ -684,7 +675,7 @@ export default function VisitorShow({
                                     />
                                 </div>
 
-                                <div className="grid gap-2">
+                                <div className="grid min-w-0 gap-2">
                                     <Label htmlFor="edit-v-edu">
                                         Pendidikan Terakhir
                                     </Label>
@@ -714,47 +705,17 @@ export default function VisitorShow({
                                 </div>
                             </div>
 
-                            <div className="grid gap-4 sm:grid-cols-2">
-                                <div className="grid gap-2">
-                                    <Label htmlFor="edit-v-birth-year">
-                                        Tahun Lahir
-                                    </Label>
-                                    <Input
-                                        id="edit-v-birth-year"
-                                        type="number"
-                                        min={1920}
-                                        max={currentYear}
-                                        value={form.data.birth_year}
-                                        onChange={(e) =>
-                                            form.setData(
-                                                'birth_year',
-                                                e.target.value,
-                                            )
-                                        }
-                                        placeholder="1995"
-                                        className="font-mono"
-                                    />
-                                    <InputError
-                                        message={form.errors.birth_year}
-                                    />
-                                </div>
-
-                                <div className="grid gap-2">
-                                    <Label htmlFor="edit-v-address">
-                                        Alamat
-                                    </Label>
-                                    <Input
-                                        id="edit-v-address"
-                                        value={form.data.address}
-                                        onChange={(e) =>
-                                            form.setData(
-                                                'address',
-                                                e.target.value,
-                                            )
-                                        }
-                                    />
-                                    <InputError message={form.errors.address} />
-                                </div>
+                            <div className="grid min-w-0 gap-2">
+                                <Label htmlFor="edit-v-address">Alamat</Label>
+                                <Input
+                                    id="edit-v-address"
+                                    value={form.data.address}
+                                    onChange={(e) =>
+                                        form.setData('address', e.target.value)
+                                    }
+                                    placeholder="Alamat lengkap pengunjung"
+                                />
+                                <InputError message={form.errors.address} />
                             </div>
 
                             <DialogFooter>

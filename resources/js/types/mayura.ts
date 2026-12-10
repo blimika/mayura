@@ -149,6 +149,7 @@ export type GuestbookReceipt = {
     queue_number: string | null;
     visitor_name: string | null;
     phone_wa: string | null;
+    email?: string | null;
     visit_category: 'PST' | 'URUSAN_KANTOR' | 'UNDANGAN';
     visit_party_type?: 'PERORANGAN' | 'KELOMPOK';
     male_count?: number | null;
@@ -521,6 +522,7 @@ export type PublicRequestReceipt = {
     tracking_pin: string;
     visitor_name: string | null;
     phone_wa: string | null;
+    email?: string | null;
     service_type_name: string | null;
     subject: string;
     due_date: string | null;
@@ -667,6 +669,7 @@ export type WaLogStatus = 'QUEUED' | 'SENT' | 'FAILED';
 
 export type WaTemplateType =
     | 'UNDANGAN'
+    | 'KUNJUNGAN_BARU'
     | 'TIKET_BARU'
     | 'UPDATE_STATUS'
     | 'TAMU_DATANG'

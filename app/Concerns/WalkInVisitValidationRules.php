@@ -25,7 +25,7 @@ trait WalkInVisitValidationRules
         $visitCategory = (string) $this->input('visit_category');
 
         return [
-            ...$this->visitorProfileRules(),
+            ...$this->visitorProfileRules($satkerId),
             'visit_category' => [
                 'required',
                 Rule::in([

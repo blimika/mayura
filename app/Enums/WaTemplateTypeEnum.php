@@ -5,6 +5,7 @@ namespace App\Enums;
 enum WaTemplateTypeEnum: string
 {
     case UNDANGAN = 'UNDANGAN';
+    case KUNJUNGAN_BARU = 'KUNJUNGAN_BARU';
     case TIKET_BARU = 'TIKET_BARU';
     case UPDATE_STATUS = 'UPDATE_STATUS';
     case TAMU_DATANG = 'TAMU_DATANG';
@@ -15,6 +16,7 @@ enum WaTemplateTypeEnum: string
     {
         return match ($this) {
             self::UNDANGAN => 'Undangan Kegiatan',
+            self::KUNJUNGAN_BARU => 'Bukti Kunjungan Lobi',
             self::TIKET_BARU => 'Tiket Layanan Baru',
             self::UPDATE_STATUS => 'Pembaruan Status Tiket',
             self::TAMU_DATANG => 'Notifikasi Tamu Datang',

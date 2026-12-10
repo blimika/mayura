@@ -2,10 +2,8 @@
 
 namespace App\Http\Controllers;
 
-use App\Enums\EducationEnum;
 use App\Enums\GenderEnum;
 use App\Enums\InstitutionTypeEnum;
-use App\Enums\OccupationEnum;
 use App\Enums\RoleEnum;
 use App\Enums\VisitCategoryEnum;
 use App\Enums\VisitPartyTypeEnum;
@@ -21,6 +19,7 @@ use App\Models\ServiceType;
 use App\Models\Unit;
 use App\Models\User;
 use App\Models\Visit;
+use App\Services\VisitorOptionService;
 use App\Services\VisitService;
 use App\Support\AuditLogger;
 use App\Support\SatkerContext;
@@ -33,7 +32,7 @@ use Inertia\Response;
 
 class VisitController extends Controller
 {
-    public function index(Request $request): Response
+    public function index(Request $request, VisitorOptionService $optionService): Response
     {
         $this->authorize('viewAny', Visit::class);
 
@@ -132,6 +131,8 @@ class VisitController extends Controller
                     : $q,
             );
 
+        $activeSatker = SatkerContext::current() ?? SatkerContext::primarySatker();
+
         return Inertia::render('visits/index', [
             'visits' => $visits,
             'stats' => $stats,
@@ -170,20 +171,8 @@ class VisitController extends Controller
                 ],
                 GenderEnum::cases(),
             ),
-            'occupations' => array_map(
-                fn (OccupationEnum $occupation): array => [
-                    'value' => $occupation->value,
-                    'label' => $occupation->label(),
-                ],
-                OccupationEnum::cases(),
-            ),
-            'educations' => array_map(
-                fn (EducationEnum $education): array => [
-                    'value' => $education->value,
-                    'label' => $education->label(),
-                ],
-                EducationEnum::cases(),
-            ),
+            'occupations' => $optionService->occupationSelectOptions($activeSatker),
+            'educations' => $optionService->educationSelectOptions($activeSatker),
             'satkers' => ($multiSatker && $isSuperAdmin)
                 ? Satker::query()->where('is_active', true)->orderBy('code')->get(['id', 'code', 'slug', 'name'])
                 : [],
@@ -322,18 +311,32 @@ class VisitController extends Controller
 
         /** @var User $actor */
         $actor = $request->user();
-        $log = $visitService->sendFeedbackReminder($visit, $actor, $request);
+        $result = $visitService->sendFeedbackReminder($visit, $actor, $request);
+        $log = $result['wa_log'];
+        $emailSent = $result['email_sent'];
+        $recipientEmail = $result['recipient_email'];
+        $waSucceeded = $log !== null && $log->status !== WaLogStatusEnum::FAILED;
 
-        if ($log->status === WaLogStatusEnum::FAILED) {
+        if (! $waSucceeded && ! $emailSent) {
+            $phoneInfo = $log !== null ? " ({$log->recipient_phone})" : '';
+
             return back()->with(
                 'error',
-                "Pengingat survei untuk {$visit->visit_code} tercatat namun gagal dikirim ke gateway WhatsApp ({$log->recipient_phone}).",
+                "Pengingat survei untuk {$visit->visit_code} gagal dikirim ke gateway WhatsApp{$phoneInfo} maupun email.",
             );
+        }
+
+        $channels = [];
+        if ($waSucceeded) {
+            $channels[] = "WhatsApp {$log->recipient_phone}";
+        }
+        if ($emailSent && $recipientEmail !== null) {
+            $channels[] = "email {$recipientEmail}";
         }
 
         return back()->with(
             'success',
-            "Pengingat pengisian Survei Kepuasan Masyarakat berhasil dikirim ke WhatsApp {$log->recipient_phone}.",
+            'Pengingat pengisian Survei Kepuasan Masyarakat berhasil dikirim ke '.implode(' dan ', $channels).'.',
         );
     }
 

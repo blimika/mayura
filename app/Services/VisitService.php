@@ -10,6 +10,8 @@ use App\Enums\VisitPartyTypeEnum;
 use App\Enums\VisitStatusEnum;
 use App\Enums\WaLogStatusEnum;
 use App\Enums\WaTemplateTypeEnum;
+use App\Mail\FeedbackReminderMail;
+use App\Mail\VisitConfirmationMail;
 use App\Models\Feedback;
 use App\Models\RequestTrackingLog;
 use App\Models\Satker;
@@ -28,7 +30,10 @@ use App\Support\SatkerContext;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Validation\ValidationException;
+use Throwable;
 
 class VisitService
 {
@@ -37,6 +42,7 @@ class VisitService
         private readonly WhatsAppService $whatsAppService,
         private readonly DutyScheduleService $dutyScheduleService,
         private readonly MessageTemplateService $messageTemplateService,
+        private readonly ServiceRequestService $serviceRequestService,
     ) {}
 
     /**
@@ -142,6 +148,8 @@ class VisitService
                 if ($category === VisitCategoryEnum::URUSAN_KANTOR) {
                     $this->queueOfficeVisitNotification($satker, $visit, $visitor);
                 }
+
+                $this->sendVisitorVisitNotification($satker, $visit, $visitor);
 
                 AuditLogger::record(
                     $request,
@@ -287,13 +295,15 @@ class VisitService
     }
 
     /**
-     * Send a WhatsApp reminder asking a completed visit's visitor to submit SKM feedback.
+     * Send WhatsApp and/or Email reminder asking a completed visit's visitor to submit SKM feedback.
+     *
+     * @return array{wa_log: WaNotificationLog|null, email_sent: bool, recipient_email: string|null}
      */
     public function sendFeedbackReminder(
         Visit $visit,
         User $actor,
         ?Request $request = null,
-    ): WaNotificationLog {
+    ): array {
         if ($visit->status !== VisitStatusEnum::SELESAI) {
             throw ValidationException::withMessages([
                 'visit' => ['Pengingat survei kepuasan hanya dapat dikirim untuk kunjungan yang telah SELESAI.'],
@@ -318,10 +328,12 @@ class VisitService
         $visit->loadMissing(['satker', 'visitor', 'serviceType']);
         $satker = $visit->satker;
         $visitor = $visit->visitor;
+        $hasPhone = $visitor instanceof Visitor && trim($visitor->phone_wa) !== '';
+        $hasEmail = $visitor instanceof Visitor && filled($visitor->email);
 
-        if (! $satker instanceof Satker || ! $visitor instanceof Visitor || trim($visitor->phone_wa) === '') {
+        if (! $satker instanceof Satker || ! $visitor instanceof Visitor || (! $hasPhone && ! $hasEmail)) {
             throw ValidationException::withMessages([
-                'visit' => ['Nomor WhatsApp pengunjung tidak tersedia untuk mengirim pengingat survei.'],
+                'visit' => ['Nomor WhatsApp maupun email pengunjung tidak tersedia untuk mengirim pengingat survei.'],
             ]);
         }
 
@@ -332,28 +344,49 @@ class VisitService
 
         $appName = filled($satker->app_name) ? $satker->app_name : (string) config('app.name', 'MAYURA');
         $serviceName = $visit->serviceType->name ?? $visit->visit_category->label();
-        $messageBody = $this->messageTemplateService->renderWhatsApp(
-            $satker,
-            WaTemplateTypeEnum::PENGINGAT_SURVEI,
-            [
-                'app_name' => $appName,
-                'satker_code' => $satker->code,
-                'satker_name' => $satker->name,
-                'visitor_name' => $visitor->full_name,
-                'visit_code' => $visit->visit_code,
-                'service_name' => $serviceName,
-                'survey_url' => $surveyUrl,
-            ],
-        );
 
-        $log = $this->whatsAppService->dispatch(
-            $satker,
-            $visitor->phone_wa,
-            WaTemplateTypeEnum::PENGINGAT_SURVEI,
-            $messageBody,
-        );
+        $log = null;
+        if ($hasPhone) {
+            $messageBody = $this->messageTemplateService->renderWhatsApp(
+                $satker,
+                WaTemplateTypeEnum::PENGINGAT_SURVEI,
+                [
+                    'app_name' => $appName,
+                    'satker_code' => $satker->code,
+                    'satker_name' => $satker->name,
+                    'visitor_name' => $visitor->full_name,
+                    'visit_code' => $visit->visit_code,
+                    'service_name' => $serviceName,
+                    'survey_url' => $surveyUrl,
+                ],
+            );
 
-        if ($log->status !== WaLogStatusEnum::FAILED) {
+            $log = $this->whatsAppService->dispatch(
+                $satker,
+                $visitor->phone_wa,
+                WaTemplateTypeEnum::PENGINGAT_SURVEI,
+                $messageBody,
+            );
+        }
+
+        $emailSent = false;
+        $recipientEmail = $hasEmail ? (string) $visitor->email : null;
+        if ($recipientEmail !== null) {
+            try {
+                Mail::to($recipientEmail)->send(new FeedbackReminderMail($visit, $surveyUrl));
+                $emailSent = true;
+            } catch (Throwable $exception) {
+                Log::warning('[MAYURA Mail] Gagal mengirim email pengingat survei kepuasan.', [
+                    'visit_id' => $visit->id,
+                    'visit_code' => $visit->visit_code,
+                    'email' => $recipientEmail,
+                    'error' => $exception->getMessage(),
+                ]);
+            }
+        }
+
+        $waDelivered = $log instanceof WaNotificationLog && $log->status !== WaLogStatusEnum::FAILED;
+        if ($waDelivered || $emailSent) {
             $visit->update([
                 'feedback_reminded_at' => now(),
             ]);
@@ -368,13 +401,19 @@ class VisitService
             $satker->id,
             [
                 'visit_code' => $visit->visit_code,
-                'wa_log_id' => $log->id,
-                'recipient_phone' => $log->recipient_phone,
-                'wa_status' => $log->status->value,
+                'wa_log_id' => $log?->id,
+                'recipient_phone' => $log?->recipient_phone,
+                'wa_status' => $log?->status->value,
+                'recipient_email' => $recipientEmail,
+                'email_sent' => $emailSent,
             ],
         );
 
-        return $log;
+        return [
+            'wa_log' => $log,
+            'email_sent' => $emailSent,
+            'recipient_email' => $recipientEmail,
+        ];
     }
 
     public function recall(Visit $visit, User $actor, ?Request $request = null): Visit
@@ -655,6 +694,8 @@ class VisitService
                     'checkout_at' => now(),
                 ]);
 
+                $this->serviceRequestService->dispatchTicketCreatedNotifications($satker, $serviceRequest, $visitor, $serviceType);
+
                 AuditLogger::record(
                     $request,
                     $actor,
@@ -791,9 +832,9 @@ class VisitService
             ?? $visit->targetUnit->name
             ?? 'Bagian Umum';
 
-        $institution = $visitor->institution_name
-            ? "{$visitor->institution_type->value} ({$visitor->institution_name})"
-            : $visitor->institution_type->value;
+        $institution = filled($visitor->institution_name)
+            ? (string) $visitor->institution_name
+            : '-';
 
         $appName = filled($satker->app_name) ? $satker->app_name : (string) config('app.name', 'MAYURA');
         $serviceName = $visit->serviceType->name ?? 'Urusan Kantor';
@@ -821,5 +862,58 @@ class VisitService
             WaTemplateTypeEnum::TAMU_DATANG,
             $messageBody,
         );
+    }
+
+    private function sendVisitorVisitNotification(Satker $satker, Visit $visit, Visitor $visitor): void
+    {
+        $visit->loadMissing(['targetEmployee', 'targetUnit', 'serviceType']);
+
+        $appName = filled($satker->app_name) ? $satker->app_name : (string) config('app.name', 'MAYURA');
+        $queueLabel = filled($visit->queue_number) ? (string) $visit->queue_number : $visit->visit_code;
+        $serviceName = $visit->serviceType->name ?? $visit->visit_category->label();
+        $targetLabel = $visit->targetEmployee->full_name
+            ?? $visit->targetUnit->name
+            ?? $visit->visit_category->label();
+        $purpose = $visit->purpose_detail ?: '-';
+
+        if (filled($visitor->phone_wa)) {
+            $messageBody = $this->messageTemplateService->renderWhatsApp(
+                $satker,
+                WaTemplateTypeEnum::KUNJUNGAN_BARU,
+                [
+                    'app_name' => $appName,
+                    'satker_code' => $satker->code,
+                    'satker_name' => $satker->name,
+                    'visitor_name' => $visitor->full_name,
+                    'queue_number' => $queueLabel,
+                    'visit_code' => $visit->visit_code,
+                    'visit_category' => $visit->visit_category->label(),
+                    'service_name' => $serviceName,
+                    'target_label' => $targetLabel,
+                    'checkin_time' => $visit->checkin_at->format('d/m/Y H:i'),
+                    'purpose' => $purpose,
+                ],
+            );
+
+            $this->whatsAppService->dispatch(
+                $satker,
+                $visitor->phone_wa,
+                WaTemplateTypeEnum::KUNJUNGAN_BARU,
+                $messageBody,
+            );
+        }
+
+        if (filled($visitor->email)) {
+            try {
+                Mail::to((string) $visitor->email)->send(new VisitConfirmationMail($visit));
+            } catch (Throwable $exception) {
+                Log::warning('[MAYURA Mail] Gagal mengirim email bukti kunjungan lobi.', [
+                    'visit_id' => $visit->id,
+                    'visit_code' => $visit->visit_code,
+                    'email' => $visitor->email,
+                    'error' => $exception->getMessage(),
+                ]);
+            }
+        }
     }
 }

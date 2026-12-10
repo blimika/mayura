@@ -279,14 +279,8 @@ export default function ServiceRequestShow({
                                                 Instansi
                                             </div>
                                             <div>
-                                                {
-                                                    serviceRequest.visitor
-                                                        .institution_type
-                                                }
                                                 {serviceRequest.visitor
-                                                    .institution_name
-                                                    ? ` · ${serviceRequest.visitor.institution_name}`
-                                                    : ''}
+                                                    .institution_name || '—'}
                                             </div>
                                         </div>
                                     </>

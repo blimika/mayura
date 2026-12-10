@@ -4,13 +4,10 @@ import {
     CheckCircle2,
     Copy,
     FileUp,
-    Loader2,
-    Phone,
     Search,
     Send,
-    Sparkles,
     Ticket,
-    UserCheck,
+    User,
 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { toast } from 'sonner';
@@ -34,6 +31,7 @@ import {
     SelectTrigger,
     SelectValue,
 } from '@/components/ui/select';
+import { VisitorBiodataFields } from '@/components/VisitorBiodataFields';
 import { useVisitorLookup } from '@/hooks/use-visitor-lookup';
 import PublicSatkerLayout from '@/layouts/PublicSatkerLayout';
 import { formatRequestDate } from '@/lib/service-request-badges';
@@ -51,7 +49,6 @@ import type {
 type Props = {
     satker: PublicSatkerInfo;
     pstServices: PublicServiceOption[];
-    institutionTypes: SelectOption[];
     genders: SelectOption[];
     occupations?: SelectOption[];
     educations?: SelectOption[];
@@ -64,7 +61,6 @@ type RequestFormData = {
     email: string;
     gender: string;
     birth_year: string;
-    institution_type: string;
     institution_name: string;
     occupation: string;
     education: string;
@@ -78,13 +74,11 @@ type RequestFormData = {
 export default function PublicRequest({
     satker,
     pstServices,
-    institutionTypes,
     genders,
     occupations = [],
     educations = [],
     requestReceipt,
 }: Props) {
-    const currentYear = new Date().getFullYear();
     const [receipt, setReceipt] = useState<PublicRequestReceipt | null>(
         requestReceipt ?? null,
     );
@@ -104,7 +98,6 @@ export default function PublicRequest({
         email: '',
         gender: '',
         birth_year: '',
-        institution_type: institutionTypes[0]?.value ?? 'Umum',
         institution_name: '',
         occupation: '',
         education: '',
@@ -128,8 +121,6 @@ export default function PublicRequest({
                     visitor.birth_year !== undefined
                         ? String(visitor.birth_year)
                         : '',
-                institution_type:
-                    visitor.institution_type || prev.institution_type,
                 institution_name: visitor.institution_name ?? '',
                 occupation: visitor.occupation ?? '',
                 education: visitor.education ?? '',
@@ -336,12 +327,23 @@ export default function PublicRequest({
 
                         <Alert>
                             <Ticket className="size-4" />
-                            <AlertTitle>Notifikasi WhatsApp</AlertTitle>
+                            <AlertTitle>
+                                {receipt.email
+                                    ? 'Notifikasi WhatsApp & Email'
+                                    : 'Notifikasi WhatsApp'}
+                            </AlertTitle>
                             <AlertDescription>
                                 Informasi nomor tiket, PIN lacak, dan tautan
-                                pelacakan juga telah dicatat dalam antrean
-                                notifikasi WhatsApp ke{' '}
-                                <strong>{receipt.phone_wa}</strong>.
+                                pelacakan juga telah dikirim ke WhatsApp{' '}
+                                <strong>{receipt.phone_wa}</strong>
+                                {receipt.email ? (
+                                    <>
+                                        {' '}
+                                        dan email{' '}
+                                        <strong>{receipt.email}</strong>
+                                    </>
+                                ) : null}
+                                .
                             </AlertDescription>
                         </Alert>
 
@@ -372,321 +374,79 @@ export default function PublicRequest({
                 </Card>
             ) : (
                 <div className="space-y-6">
-                    <div className="space-y-1">
-                        <Badge variant="outline">
-                            Pelayanan Statistik Terpadu Online · {satker.code}
-                        </Badge>
-                        <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">
-                            Pengajuan Permintaan Layanan Online
-                        </h1>
-                        <p className="text-sm text-muted-foreground">
-                            Ajukan permintaan data, publikasi, konsultasi, atau
-                            rekomendasi statistik tanpa harus datang ke kantor.
-                        </p>
+                    <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-mayura-navy via-[#12365f] to-teal-800 p-6 text-white shadow-md sm:p-8">
+                        <div className="pointer-events-none absolute -top-20 -right-16 size-64 rounded-full bg-teal-400/20 blur-3xl" />
+                        <div className="relative space-y-2">
+                            <Badge className="border-teal-300/30 bg-teal-400/20 text-teal-100 hover:bg-teal-400/25">
+                                Pelayanan Statistik Terpadu Online · BPS{' '}
+                                {satker.code}
+                            </Badge>
+                            <h1 className="text-2xl font-bold tracking-tight text-white sm:text-3xl">
+                                Pengajuan Permintaan Layanan Online
+                            </h1>
+                            <p className="max-w-2xl text-sm leading-relaxed text-slate-200">
+                                Ajukan permintaan data, publikasi, konsultasi,
+                                atau rekomendasi statistik di{' '}
+                                <strong className="text-white">
+                                    {satker.name}
+                                </strong>{' '}
+                                tanpa harus datang ke kantor.
+                            </p>
+                        </div>
                     </div>
 
                     <form onSubmit={handleSubmit} className="space-y-6">
-                        {/* Identitas Pemohon */}
-                        <Card>
-                            <CardHeader>
-                                <CardTitle className="flex items-center gap-2 text-lg">
-                                    <Phone className="size-5 text-primary" />
-                                    <span>1. Identitas Pemohon</span>
+                        {/* Identitas Pemohon (identik dengan Buku Tamu, tanpa foto) */}
+                        <Card className="overflow-hidden border-mayura-navy/10 shadow-sm">
+                            <CardHeader className="space-y-1 border-b bg-muted/20 p-5 sm:p-6">
+                                <CardTitle className="flex items-center gap-2.5 text-xl text-mayura-navy dark:text-white">
+                                    <div className="flex size-10 items-center justify-center rounded-xl bg-mayura-teal/15 text-mayura-teal">
+                                        <User className="size-5" />
+                                    </div>
+                                    <span>1. Biodata Pemohon</span>
                                 </CardTitle>
-                                <CardDescription>
+                                <CardDescription className="text-sm">
                                     Masukkan Nomor WhatsApp aktif untuk
-                                    auto-fill profil dan pengiriman notifikasi
-                                    tiket.
+                                    auto-fill biodata dan pengiriman notifikasi
+                                    tiket melalui WhatsApp maupun Email.
                                 </CardDescription>
                             </CardHeader>
-                            <CardContent className="space-y-4">
-                                <div className="grid gap-2">
-                                    <Label htmlFor="req-phone">
-                                        Nomor WhatsApp *
-                                    </Label>
-                                    <div className="flex gap-2">
-                                        <Input
-                                            id="req-phone"
-                                            value={form.data.phone_wa}
-                                            onChange={(e) =>
-                                                form.setData(
-                                                    'phone_wa',
-                                                    e.target.value,
-                                                )
-                                            }
-                                            placeholder="081234567890"
-                                            required
-                                            data-test="req-phone-wa"
-                                        />
-                                        <Button
-                                            type="button"
-                                            variant="outline"
-                                            onClick={() =>
-                                                void triggerLookup(
-                                                    form.data.phone_wa,
-                                                    true,
-                                                )
-                                            }
-                                            disabled={
-                                                lookupStatus === 'loading'
-                                            }
-                                        >
-                                            {lookupStatus === 'loading' ? (
-                                                <Loader2 className="size-4 animate-spin" />
-                                            ) : (
-                                                <Search className="size-4" />
-                                            )}
-                                            <span className="ml-1.5 hidden sm:inline">
-                                                Cek Data
-                                            </span>
-                                        </Button>
-                                    </div>
-                                    <InputError
-                                        message={form.errors.phone_wa}
-                                    />
-                                    {lookupStatus === 'found' && (
-                                        <p className="flex items-center gap-1.5 text-xs text-emerald-700 dark:text-emerald-300">
-                                            <Sparkles className="size-3.5" />
-                                            Data profil ditemukan dan diisi
-                                            otomatis.
-                                        </p>
-                                    )}
-                                    {lookupStatus === 'not_found' && (
-                                        <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                                            <UserCheck className="size-3.5" />
-                                            Pemohon baru: lengkapi data diri di
-                                            bawah.
-                                        </p>
-                                    )}
-                                </div>
-
-                                <div className="grid gap-4 sm:grid-cols-2">
-                                    <div className="grid gap-2">
-                                        <Label htmlFor="req-name">
-                                            Nama Lengkap *
-                                        </Label>
-                                        <Input
-                                            id="req-name"
-                                            value={form.data.full_name}
-                                            onChange={(e) =>
-                                                form.setData(
-                                                    'full_name',
-                                                    e.target.value,
-                                                )
-                                            }
-                                            required
-                                            data-test="req-full-name"
-                                        />
-                                        <InputError
-                                            message={form.errors.full_name}
-                                        />
-                                    </div>
-                                    <div className="grid gap-2">
-                                        <Label htmlFor="req-email">Email</Label>
-                                        <Input
-                                            id="req-email"
-                                            type="email"
-                                            value={form.data.email}
-                                            onChange={(e) =>
-                                                form.setData(
-                                                    'email',
-                                                    e.target.value,
-                                                )
-                                            }
-                                        />
-                                        <InputError
-                                            message={form.errors.email}
-                                        />
-                                    </div>
-                                    <div className="grid gap-2">
-                                        <Label htmlFor="req-gender">
-                                            Jenis Kelamin
-                                        </Label>
-                                        <Select
-                                            value={
-                                                form.data.gender || undefined
-                                            }
-                                            onValueChange={(value) =>
-                                                form.setData('gender', value)
-                                            }
-                                        >
-                                            <SelectTrigger id="req-gender">
-                                                <SelectValue placeholder="Pilih jenis kelamin" />
-                                            </SelectTrigger>
-                                            <SelectContent>
-                                                {genders.map((g) => (
-                                                    <SelectItem
-                                                        key={g.value}
-                                                        value={g.value}
-                                                    >
-                                                        {g.label}
-                                                    </SelectItem>
-                                                ))}
-                                            </SelectContent>
-                                        </Select>
-                                        <InputError
-                                            message={form.errors.gender}
-                                        />
-                                    </div>
-                                    <div className="grid gap-2">
-                                        <Label htmlFor="req-inst-type">
-                                            Kategori Instansi *
-                                        </Label>
-                                        <Select
-                                            value={form.data.institution_type}
-                                            onValueChange={(value) =>
-                                                form.setData(
-                                                    'institution_type',
-                                                    value,
-                                                )
-                                            }
-                                        >
-                                            <SelectTrigger id="req-inst-type">
-                                                <SelectValue />
-                                            </SelectTrigger>
-                                            <SelectContent>
-                                                {institutionTypes.map((opt) => (
-                                                    <SelectItem
-                                                        key={opt.value}
-                                                        value={opt.value}
-                                                    >
-                                                        {opt.label}
-                                                    </SelectItem>
-                                                ))}
-                                            </SelectContent>
-                                        </Select>
-                                        <InputError
-                                            message={
-                                                form.errors.institution_type
-                                            }
-                                        />
-                                    </div>
-                                    <div className="grid gap-2">
-                                        <Label htmlFor="req-inst-name">
-                                            Nama Instansi / Universitas
-                                        </Label>
-                                        <Input
-                                            id="req-inst-name"
-                                            value={form.data.institution_name}
-                                            onChange={(e) =>
-                                                form.setData(
-                                                    'institution_name',
-                                                    e.target.value,
-                                                )
-                                            }
-                                        />
-                                        <InputError
-                                            message={
-                                                form.errors.institution_name
-                                            }
-                                        />
-                                    </div>
-                                    <div className="grid gap-2">
-                                        <Label htmlFor="req-occ">
-                                            Pekerjaan
-                                        </Label>
-                                        <Select
-                                            value={
-                                                form.data.occupation ||
-                                                undefined
-                                            }
-                                            onValueChange={(value) =>
-                                                form.setData(
-                                                    'occupation',
-                                                    value,
-                                                )
-                                            }
-                                        >
-                                            <SelectTrigger id="req-occ">
-                                                <SelectValue placeholder="Pilih pekerjaan" />
-                                            </SelectTrigger>
-                                            <SelectContent>
-                                                {occupations.map((occ) => (
-                                                    <SelectItem
-                                                        key={occ.value}
-                                                        value={occ.value}
-                                                    >
-                                                        {occ.label}
-                                                    </SelectItem>
-                                                ))}
-                                            </SelectContent>
-                                        </Select>
-                                        <InputError
-                                            message={form.errors.occupation}
-                                        />
-                                    </div>
-                                    <div className="grid gap-2">
-                                        <Label htmlFor="req-edu">
-                                            Pendidikan Terakhir
-                                        </Label>
-                                        <Select
-                                            value={
-                                                form.data.education || undefined
-                                            }
-                                            onValueChange={(value) =>
-                                                form.setData('education', value)
-                                            }
-                                        >
-                                            <SelectTrigger id="req-edu">
-                                                <SelectValue placeholder="Pilih pendidikan" />
-                                            </SelectTrigger>
-                                            <SelectContent>
-                                                {educations.map((ed) => (
-                                                    <SelectItem
-                                                        key={ed.value}
-                                                        value={ed.value}
-                                                    >
-                                                        {ed.label}
-                                                    </SelectItem>
-                                                ))}
-                                            </SelectContent>
-                                        </Select>
-                                        <InputError
-                                            message={form.errors.education}
-                                        />
-                                    </div>
-                                    <div className="grid gap-2">
-                                        <Label htmlFor="req-birth-year">
-                                            Tahun Lahir
-                                        </Label>
-                                        <Input
-                                            id="req-birth-year"
-                                            type="number"
-                                            min={1920}
-                                            max={currentYear}
-                                            value={form.data.birth_year}
-                                            onChange={(e) =>
-                                                form.setData(
-                                                    'birth_year',
-                                                    e.target.value,
-                                                )
-                                            }
-                                            placeholder="1995"
-                                            className="font-mono"
-                                        />
-                                        <InputError
-                                            message={form.errors.birth_year}
-                                        />
-                                    </div>
-                                    <div className="grid gap-2">
-                                        <Label htmlFor="req-address">
-                                            Alamat
-                                        </Label>
-                                        <Input
-                                            id="req-address"
-                                            value={form.data.address}
-                                            onChange={(e) =>
-                                                form.setData(
-                                                    'address',
-                                                    e.target.value,
-                                                )
-                                            }
-                                        />
-                                        <InputError
-                                            message={form.errors.address}
-                                        />
-                                    </div>
-                                </div>
+                            <CardContent className="p-5 sm:p-6">
+                                <VisitorBiodataFields
+                                    idPrefix="req"
+                                    values={{
+                                        phone_wa: form.data.phone_wa,
+                                        full_name: form.data.full_name,
+                                        birth_year: form.data.birth_year,
+                                        gender: form.data.gender,
+                                        education: form.data.education,
+                                        occupation: form.data.occupation,
+                                        institution_name:
+                                            form.data.institution_name,
+                                        email: form.data.email,
+                                        address: form.data.address,
+                                    }}
+                                    errors={form.errors}
+                                    onChange={(field, value) =>
+                                        form.setData((prev) => ({
+                                            ...prev,
+                                            [field]: value,
+                                        }))
+                                    }
+                                    genders={genders}
+                                    educations={educations}
+                                    occupations={occupations}
+                                    lookupStatus={lookupStatus}
+                                    onLookupClick={() =>
+                                        void triggerLookup(
+                                            form.data.phone_wa,
+                                            true,
+                                        )
+                                    }
+                                    phoneTestId="req-phone-wa"
+                                    nameTestId="req-full-name"
+                                    emailHint="Jika diisi, nomor tiket, PIN lacak, dan setiap pembaruan status layanan juga akan dikirim ke email Anda."
+                                />
                             </CardContent>
                         </Card>
 

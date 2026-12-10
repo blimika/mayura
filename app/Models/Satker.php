@@ -21,6 +21,8 @@ use Illuminate\Support\Carbon;
  * @property string|null $logo_url
  * @property bool $is_active
  * @property bool $guestbook_photo_enabled
+ * @property list<string>|null $occupation_options
+ * @property list<string>|null $education_options
  * @property string|null $wa_gateway_url
  * @property string|null $wa_gateway_api_key
  * @property Carbon|null $created_at
@@ -37,6 +39,8 @@ use Illuminate\Support\Carbon;
     'logo_url',
     'is_active',
     'guestbook_photo_enabled',
+    'occupation_options',
+    'education_options',
     'wa_gateway_url',
     'wa_gateway_api_key',
 ])]
@@ -60,6 +64,8 @@ class Satker extends Model
         return [
             'is_active' => 'boolean',
             'guestbook_photo_enabled' => 'boolean',
+            'occupation_options' => 'array',
+            'education_options' => 'array',
             'wa_gateway_api_key' => 'encrypted',
         ];
     }

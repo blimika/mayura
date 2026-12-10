@@ -125,8 +125,8 @@ class VisitorManagementTest extends TestCase
         $this->assertSame('Siti Aminah, S.Stat.', $visitor->full_name);
         $this->assertSame('FEB Universitas Mataram', $visitor->institution_name);
         $this->assertSame(1998, $visitor->birth_year);
-        $this->assertSame(OccupationEnum::PELAJAR_MAHASISWA, $visitor->occupation);
-        $this->assertSame(EducationEnum::MAGISTER, $visitor->education);
+        $this->assertSame(OccupationEnum::PELAJAR_MAHASISWA->value, $visitor->occupation);
+        $this->assertSame(EducationEnum::MAGISTER->value, $visitor->education);
         $this->assertSame('Jl. Majapahit No. 62, Mataram', $visitor->address);
         $this->assertSame(2, $visitor->visits()->withoutGlobalScopes()->count());
     }
@@ -168,16 +168,18 @@ class VisitorManagementTest extends TestCase
             ])
             ->assertForbidden();
 
-        // Operator A can update Satker A visitor, cannot access Satker B visitor
+        // Operator A can update Satker A visitor without sending institution_type, cannot access Satker B visitor
         $this->actingAs($operatorA)
             ->put(route('visitors.update', $visitorA), [
                 'full_name' => 'Tamu Mataram Updated',
                 'phone_wa' => $visitorA->phone_wa,
-                'institution_type' => InstitutionTypeEnum::UMUM->value,
+                'institution_name' => 'Dinas Kominfo Mataram',
             ])
             ->assertRedirect();
 
-        $this->assertSame('Tamu Mataram Updated', $visitorA->refresh()->full_name);
+        $visitorA->refresh();
+        $this->assertSame('Tamu Mataram Updated', $visitorA->full_name);
+        $this->assertSame('Dinas Kominfo Mataram', $visitorA->institution_name);
 
         $this->actingAs($operatorA)
             ->get(route('visitors.show', $visitorB))
