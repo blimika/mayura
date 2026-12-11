@@ -13,6 +13,7 @@ use App\Models\Unit;
 use App\Models\User;
 use App\Services\VisitorOptionService;
 use App\Services\VisitService;
+use App\Services\WorkingDayService;
 use App\Support\CustomFieldValidator;
 use App\Support\SatkerContext;
 use Illuminate\Http\RedirectResponse;
@@ -22,8 +23,12 @@ use Inertia\Response;
 
 class PublicGuestbookController extends Controller
 {
-    public function create(Request $request, Satker $satker, VisitorOptionService $optionService): Response
-    {
+    public function create(
+        Request $request,
+        Satker $satker,
+        VisitorOptionService $optionService,
+        WorkingDayService $workingDayService,
+    ): Response {
         abort_unless($satker->is_active, 404);
 
         $data = SatkerContext::forSatker($satker->id, function () use ($satker): array {
@@ -112,6 +117,7 @@ class PublicGuestbookController extends Controller
                 VisitPartyTypeEnum::cases(),
             ),
             'photoEnabled' => (bool) $satker->guestbook_photo_enabled,
+            'officeStatus' => $workingDayService->getOfficeStatus($satker),
             'guestbookReceipt' => $request->session()->get('guestbookReceipt'),
         ]);
     }

@@ -3,6 +3,7 @@
 namespace App\Concerns;
 
 use App\Models\User;
+use App\Rules\WhatsAppNumber;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Unique;
@@ -20,7 +21,7 @@ trait ProfileValidationRules
             'full_name' => $this->nameRules(),
             'username' => $this->usernameRules($userId, true),
             'email' => $this->emailRules($userId),
-            'phone_wa' => ['sometimes', 'required', 'string', 'max:20'],
+            'phone_wa' => ['sometimes', 'required', 'string', 'min:8', 'max:25', new WhatsAppNumber],
         ];
     }
 

@@ -4,6 +4,7 @@ namespace App\Http\Requests\Master;
 
 use App\Enums\RoleEnum;
 use App\Models\User;
+use App\Rules\WhatsAppNumber;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Validator;
@@ -24,7 +25,7 @@ class TestWhatsAppGatewayRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'test_phone' => ['required', 'string', 'min:8', 'max:25'],
+            'test_phone' => ['required', 'string', 'min:8', 'max:25', new WhatsAppNumber],
             'test_type' => ['nullable', 'in:text,file'],
             'test_file' => ['nullable', 'file', 'max:51200'],
             'test_file_url' => ['nullable', 'url:http,https', 'max:1000'],

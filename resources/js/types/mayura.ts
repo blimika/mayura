@@ -919,6 +919,29 @@ export type MessageTemplateItem = {
     placeholders: MessageTemplatePlaceholder[];
 };
 
+export type OfficeStatus = {
+    is_open: boolean;
+    is_weekend: boolean;
+    is_holiday: boolean;
+    holiday_name: string | null;
+    reason: string | null;
+    message: string;
+    today_date: string;
+    today_label: string;
+    next_working_day: string;
+    next_working_day_label: string;
+};
+
+export type HolidayItem = {
+    id: number;
+    holiday_date: string;
+    date_label: string;
+    is_weekend: boolean;
+    name: string;
+    is_national: boolean;
+    description: string | null;
+};
+
 export type QueueStatusPayload = {
     serving_pst: QueueServingPstItem[];
     waiting_pst: QueueWaitingPstItem[];
@@ -926,5 +949,6 @@ export type QueueStatusPayload = {
     serving_kantor: QueueServingKantorItem[];
     total_waiting_kantor: number;
     duty_roster?: PublicDutyRoster;
+    office_status?: OfficeStatus;
     server_time: string;
 };

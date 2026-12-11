@@ -43,6 +43,7 @@ class VisitService
         private readonly DutyScheduleService $dutyScheduleService,
         private readonly MessageTemplateService $messageTemplateService,
         private readonly ServiceRequestService $serviceRequestService,
+        private readonly WorkingDayService $workingDayService,
     ) {}
 
     /**
@@ -58,6 +59,13 @@ class VisitService
         ?Request $request = null,
         ?UploadedFile $photo = null,
     ): Visit {
+        $officeStatus = $this->workingDayService->getOfficeStatus($satker);
+        if (! $officeStatus['is_open']) {
+            throw ValidationException::withMessages([
+                'office_closed' => [$officeStatus['message']],
+            ]);
+        }
+
         return SatkerContext::forSatker($satker->id, function () use ($satker, $data, $attachment, $actor, $request, $photo): Visit {
             return DB::transaction(function () use ($satker, $data, $attachment, $actor, $request, $photo): Visit {
                 $visitor = $this->visitorService->upsert($satker, $data);
@@ -578,6 +586,7 @@ class VisitService
             'serving_kantor' => $servingKantor,
             'total_waiting_kantor' => $totalWaitingKantor,
             'duty_roster' => $this->dutyScheduleService->getPublicDailyRoster($satker),
+            'office_status' => $this->workingDayService->getOfficeStatus($satker),
             'server_time' => now()->toIso8601String(),
         ];
     }
@@ -672,7 +681,7 @@ class VisitService
                     'assigned_unit_id' => $assignedUnitId,
                     'assigned_to' => $assignedTo,
                     'current_status' => RequestStatusEnum::DIAJUKAN,
-                    'due_date' => now()->addDays($slaDays)->toDateString(),
+                    'due_date' => $this->workingDayService->addWorkingDays($satker, now(), $slaDays)->toDateString(),
                 ]);
 
                 RequestTrackingLog::query()->create([

@@ -4,6 +4,7 @@ namespace App\Http\Requests\Operational;
 
 use App\Concerns\VisitorProfileRules;
 use App\Models\Visitor;
+use App\Rules\WhatsAppNumber;
 use App\Support\PhoneNormalizer;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
@@ -23,9 +24,11 @@ class UpdateVisitorRequest extends FormRequest
 
     protected function prepareForValidation(): void
     {
-        if (is_string($this->input('phone_wa'))) {
+        $rawPhone = $this->input('phone_wa');
+
+        if (is_string($rawPhone) && PhoneNormalizer::isValid($rawPhone)) {
             $this->merge([
-                'phone_wa' => PhoneNormalizer::normalize($this->input('phone_wa')),
+                'phone_wa' => PhoneNormalizer::normalize($rawPhone),
             ]);
         }
     }
@@ -48,7 +51,8 @@ class UpdateVisitorRequest extends FormRequest
                 'required',
                 'string',
                 'min:8',
-                'max:20',
+                'max:25',
+                new WhatsAppNumber,
                 Rule::unique('visitors', 'phone_wa')
                     ->where('satker_id', $visitor?->satker_id)
                     ->ignore($visitor?->id),

@@ -30,6 +30,7 @@ class SingleSatkerModeTest extends TestCase
     {
         parent::setUp();
         $this->seed(RolePermissionSeeder::class);
+        $this->travelTo(now()->next('Wednesday')->setTime(10, 0));
     }
 
     public function test_multi_satker_is_disabled_by_default_and_resolves_configured_primary_satker(): void

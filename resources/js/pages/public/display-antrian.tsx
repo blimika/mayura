@@ -509,6 +509,26 @@ export default function DisplayAntrian({
                 </div>
             </header>
 
+            {/* Banner Kantor Tutup (Akhir Pekan / Hari Besar) */}
+            {queueData.office_status && !queueData.office_status.is_open && (
+                <div
+                    className="border-b border-amber-400/60 bg-amber-100 px-6 py-3 text-amber-950"
+                    data-test="tv-office-closed-banner"
+                >
+                    <div className="mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-3 text-sm font-semibold">
+                        <span>
+                            Kantor Tutup ({queueData.office_status.reason}) —
+                            Kunjungan langsung hanya dilayani pada hari kerja
+                            (Senin–Jumat, di luar hari libur).
+                        </span>
+                        <span className="font-mono text-xs sm:text-sm">
+                            Buka kembali:{' '}
+                            {queueData.office_status.next_working_day_label}
+                        </span>
+                    </div>
+                </div>
+            )}
+
             {/* Banner Izin Audio Autoplay */}
             {!audioUnlocked && (
                 <div className="border-b border-amber-300 bg-amber-50 px-6 py-2.5 text-amber-950">

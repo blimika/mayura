@@ -24,6 +24,7 @@ class VisitorManagementTest extends TestCase
     {
         parent::setUp();
         $this->seed(RolePermissionSeeder::class);
+        $this->travelTo(now()->next('Wednesday')->setTime(10, 0));
     }
 
     public function test_public_whatsapp_lookup_normalizes_phone_and_isolates_satker(): void

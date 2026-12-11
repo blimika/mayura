@@ -3,18 +3,15 @@ import {
     BarChart3,
     BookOpenCheck,
     Check,
-    CheckCircle2,
     Copy,
     DoorOpen,
     History,
     Landmark,
     Palette,
-    ShieldCheck,
     Sparkles,
     Ticket,
     Type,
     Waves,
-    XCircle,
 } from 'lucide-react';
 import { useState } from 'react';
 import { toast } from 'sonner';
@@ -58,8 +55,6 @@ export default function TentangMayura({ satker }: Props) {
     const brandColors = mayura?.brand_colors ?? [];
     const philosophy = mayura?.philosophy;
     const elements = philosophy?.elements ?? [];
-    const dos = philosophy?.guidelines?.dos ?? [];
-    const donts = philosophy?.guidelines?.donts ?? [];
 
     const handleCopyHex = async (hex: string, colorName: string) => {
         try {
@@ -301,141 +296,6 @@ export default function TentangMayura({ satker }: Props) {
                                 </Card>
                             );
                         })}
-                    </div>
-                </section>
-
-                {/* 4. Varian Resmi Logo */}
-                <section className="space-y-4">
-                    <div>
-                        <h2 className="font-sans text-xl font-bold tracking-tight text-[#0F294A] dark:text-white">
-                            Varian Penggunaan Resmi
-                        </h2>
-                        <p className="text-sm text-muted-foreground">
-                            Keempat varian komponen logo yang diterapkan secara
-                            adaptif pada seluruh media aplikasi {appName}.
-                        </p>
-                    </div>
-
-                    <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                        <div className="flex flex-col items-center justify-between gap-3 rounded-xl border bg-white p-5 text-center">
-                            <MayuraLogo variant="full" size="md" />
-                            <div className="text-xs">
-                                <div className="font-bold text-[#0F294A]">
-                                    Full Logo
-                                </div>
-                                <div className="text-muted-foreground">
-                                    Portal Publik, Login, PDF
-                                </div>
-                            </div>
-                        </div>
-
-                        <div className="flex flex-col items-center justify-between gap-3 rounded-xl border bg-white p-5 text-center">
-                            <div className="flex h-16 items-center justify-center">
-                                <MayuraLogo variant="mark" size="md" />
-                            </div>
-                            <div className="text-xs">
-                                <div className="font-bold text-[#0F294A]">
-                                    Emblem Mark
-                                </div>
-                                <div className="text-muted-foreground">
-                                    Favicon, Ikon Kecil, Footer
-                                </div>
-                            </div>
-                        </div>
-
-                        <div className="flex flex-col items-center justify-between gap-3 rounded-xl border border-[#0F294A] bg-[#0F294A] p-5 text-center text-white">
-                            <div className="flex h-16 items-center justify-center">
-                                <MayuraLogo variant="inverted" size="sm" />
-                            </div>
-                            <div className="text-xs">
-                                <div className="font-bold text-white">
-                                    Inverted (Latar Gelap)
-                                </div>
-                                <div className="text-slate-300">
-                                    Sidebar Navy &amp; Header TV
-                                </div>
-                            </div>
-                        </div>
-
-                        <div className="flex flex-col items-center justify-between gap-3 rounded-xl border border-dashed border-slate-400 bg-slate-50 p-5 text-center">
-                            <div className="flex h-16 items-center justify-center">
-                                <MayuraLogo variant="monochrome" size="sm" />
-                            </div>
-                            <div className="text-xs">
-                                <div className="font-bold text-slate-900">
-                                    Monochrome (1 Warna)
-                                </div>
-                                <div className="text-muted-foreground">
-                                    Struk Thermal 58mm / 80mm
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                </section>
-
-                {/* 5. Panduan Singkat Penggunaan Logo (Do's & Don'ts) */}
-                <section
-                    className="space-y-4"
-                    data-test="about-mayura-guidelines"
-                >
-                    <div className="flex items-center gap-2">
-                        <ShieldCheck className="size-5 text-[#0F294A] dark:text-teal-300" />
-                        <div>
-                            <h2 className="font-sans text-xl font-bold tracking-tight text-[#0F294A] sm:text-2xl dark:text-white">
-                                Panduan Penggunaan Logo (Do&apos;s &amp;
-                                Don&apos;ts)
-                            </h2>
-                            <p className="text-sm text-muted-foreground">
-                                Menjaga kemurnian visual logo dan sifat netral
-                                multi-satker pada seluruh satuan kerja BPS.
-                            </p>
-                        </div>
-                    </div>
-
-                    <div className="grid gap-5 md:grid-cols-2">
-                        <Card className="border-emerald-300/70 bg-emerald-50/35 dark:border-emerald-900 dark:bg-emerald-950/20">
-                            <CardHeader className="pb-2">
-                                <CardTitle className="flex items-center gap-2 text-base text-emerald-800 dark:text-emerald-300">
-                                    <CheckCircle2 className="size-5 text-emerald-600" />
-                                    <span>Yang Dianjurkan (Do&apos;s)</span>
-                                </CardTitle>
-                            </CardHeader>
-                            <CardContent>
-                                <ul className="space-y-2.5 text-sm text-foreground">
-                                    {dos.map((rule, idx) => (
-                                        <li
-                                            key={idx}
-                                            className="flex items-start gap-2.5"
-                                        >
-                                            <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-emerald-600" />
-                                            <span>{rule}</span>
-                                        </li>
-                                    ))}
-                                </ul>
-                            </CardContent>
-                        </Card>
-
-                        <Card className="border-rose-300/70 bg-rose-50/35 dark:border-rose-900 dark:bg-rose-950/20">
-                            <CardHeader className="pb-2">
-                                <CardTitle className="flex items-center gap-2 text-base text-rose-800 dark:text-rose-300">
-                                    <XCircle className="size-5 text-rose-600" />
-                                    <span>Yang Dilarang (Don&apos;ts)</span>
-                                </CardTitle>
-                            </CardHeader>
-                            <CardContent>
-                                <ul className="space-y-2.5 text-sm text-foreground">
-                                    {donts.map((rule, idx) => (
-                                        <li
-                                            key={idx}
-                                            className="flex items-start gap-2.5"
-                                        >
-                                            <XCircle className="mt-0.5 size-4 shrink-0 text-rose-600" />
-                                            <span>{rule}</span>
-                                        </li>
-                                    ))}
-                                </ul>
-                            </CardContent>
-                        </Card>
                     </div>
                 </section>
             </div>

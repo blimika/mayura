@@ -494,7 +494,7 @@ export function SlaPerformanceTable({ rows }: { rows: SlaPerformanceItem[] }) {
                                                     variant="outline"
                                                     className="font-mono"
                                                 >
-                                                    {row.sla_days} hari
+                                                    {row.sla_days} hari kerja
                                                 </Badge>
                                             </td>
                                             <td className="px-4 py-3 text-center font-mono font-semibold">

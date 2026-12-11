@@ -31,9 +31,7 @@ class MasterSettingsController extends Controller
 
         $gateway = $whatsAppService->resolveGatewayConfig($satker);
         $rawDefaultPhone = trim((string) ($actor->phone_wa ?: $satker->phone ?: ''));
-        $defaultTestPhone = str_starts_with($rawDefaultPhone, '08')
-            || str_starts_with($rawDefaultPhone, '628')
-            || str_starts_with($rawDefaultPhone, '+628')
+        $defaultTestPhone = PhoneNormalizer::isValid($rawDefaultPhone)
             ? PhoneNormalizer::toInternational($rawDefaultPhone)
             : $rawDefaultPhone;
 

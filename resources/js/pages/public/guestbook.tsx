@@ -5,6 +5,7 @@ import {
     BarChart3,
     BellRing,
     Briefcase,
+    CalendarOff,
     Check,
     CheckCircle2,
     Clock3,
@@ -15,6 +16,7 @@ import {
     RotateCcw,
     Search,
     Sparkles,
+    Ticket,
     User,
     Users,
 } from 'lucide-react';
@@ -47,10 +49,12 @@ import { VisitorBiodataFields } from '@/components/VisitorBiodataFields';
 import { useVisitorLookup } from '@/hooks/use-visitor-lookup';
 import PublicSatkerLayout from '@/layouts/PublicSatkerLayout';
 import { store as storeGuestbook } from '@/routes/public/guestbook';
+import { create as createPublicRequest } from '@/routes/public/requests';
 import { index as publicTrackingIndex } from '@/routes/public/tracking';
 import { lookup as lookupVisitor } from '@/routes/public/visitors';
 import type {
     GuestbookReceipt,
+    OfficeStatus,
     PublicEmployeeOption,
     PublicSatkerInfo,
     PublicServiceOption,
@@ -71,6 +75,7 @@ type Props = {
     educations?: SelectOption[];
     partyTypes?: SelectOption[];
     photoEnabled?: boolean;
+    officeStatus?: OfficeStatus;
     guestbookReceipt?: GuestbookReceipt | null;
 };
 
@@ -107,6 +112,7 @@ export default function PublicGuestbook({
     occupations = [],
     educations = [],
     photoEnabled = true,
+    officeStatus,
     guestbookReceipt,
 }: Props) {
     const [step, setStep] = useState<1 | 2>(1);
@@ -229,11 +235,14 @@ export default function PublicGuestbook({
 
     const handleNextStep = () => {
         const phone = form.data.phone_wa.trim();
+        const phoneDigits = phone.replace(/\D/g, '');
         const name = form.data.full_name.trim();
         const birthYearTrimmed = form.data.birth_year.trim();
 
-        if (phone.length < 8) {
-            setStepOneError('Nomor WhatsApp minimal 8 karakter.');
+        if (phoneDigits.length < 8) {
+            setStepOneError(
+                'Nomor WhatsApp minimal 8 digit (nomor Indonesia atau internasional dengan kode negara).',
+            );
             return;
         }
         if (name === '') {
@@ -640,6 +649,86 @@ export default function PublicGuestbook({
                         </div>
                     </CardContent>
                 </Card>
+            ) : officeStatus && !officeStatus.is_open ? (
+                <Card
+                    className="mx-auto max-w-2xl overflow-hidden border-amber-300/70 shadow-md dark:border-amber-800/70"
+                    data-test="guestbook-office-closed"
+                >
+                    <div className="h-2 w-full bg-gradient-to-r from-amber-500 via-orange-500 to-mayura-navy" />
+                    <CardHeader className="space-y-3 pt-8 text-center">
+                        <div className="mx-auto flex size-16 items-center justify-center rounded-2xl bg-amber-100 text-amber-700 shadow-xs dark:bg-amber-950/60 dark:text-amber-300">
+                            <CalendarOff className="size-8" />
+                        </div>
+                        <div className="flex justify-center">
+                            <Badge className="border-amber-300 bg-amber-100 text-amber-900 hover:bg-amber-100 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-200">
+                                Kantor Tutup · {officeStatus.today_label}
+                            </Badge>
+                        </div>
+                        <CardTitle className="text-2xl text-mayura-navy dark:text-white">
+                            Layanan Kunjungan Langsung Sedang Tutup
+                        </CardTitle>
+                        <CardDescription className="mx-auto max-w-lg text-sm leading-relaxed">
+                            {officeStatus.message}
+                        </CardDescription>
+                    </CardHeader>
+                    <CardContent className="space-y-5 pb-8">
+                        <div className="grid gap-3 rounded-2xl border bg-muted/30 p-4 text-sm sm:grid-cols-2">
+                            <div>
+                                <div className="text-xs text-muted-foreground">
+                                    Alasan Tutup
+                                </div>
+                                <div className="mt-0.5 font-semibold text-foreground">
+                                    {officeStatus.reason ?? 'Hari Libur'}
+                                </div>
+                            </div>
+                            <div>
+                                <div className="text-xs text-muted-foreground">
+                                    Kunjungan Langsung Buka Kembali
+                                </div>
+                                <div className="mt-0.5 font-semibold text-mayura-teal">
+                                    {officeStatus.next_working_day_label}
+                                </div>
+                            </div>
+                        </div>
+
+                        <Alert className="border-mayura-teal/30 bg-teal-50/60 dark:border-teal-800 dark:bg-teal-950/30">
+                            <Ticket className="size-4 text-mayura-teal" />
+                            <AlertTitle>
+                                Butuh Layanan Data atau Konsultasi?
+                            </AlertTitle>
+                            <AlertDescription className="text-xs leading-relaxed">
+                                Anda tetap dapat mengajukan{' '}
+                                <strong>Permintaan Layanan Online</strong>{' '}
+                                kapan saja. Pengajuan akan mulai diproses pada
+                                hari kerja berikutnya dengan perhitungan target
+                                SLA berdasarkan hari kerja (di luar Sabtu,
+                                Minggu, dan hari besar).
+                            </AlertDescription>
+                        </Alert>
+
+                        <div className="flex flex-col gap-3 sm:flex-row">
+                            <Button
+                                className="min-h-[48px] flex-1 bg-mayura-teal text-white hover:bg-teal-600"
+                                asChild
+                            >
+                                <Link href={createPublicRequest(satker.slug)}>
+                                    <Ticket className="mr-2 size-4" />
+                                    Ajukan Permintaan Layanan Online
+                                </Link>
+                            </Button>
+                            <Button
+                                variant="outline"
+                                className="min-h-[48px]"
+                                asChild
+                            >
+                                <Link href={publicTrackingIndex(satker.slug)}>
+                                    <Search className="mr-2 size-4" />
+                                    Lacak Status Tiket
+                                </Link>
+                            </Button>
+                        </div>
+                    </CardContent>
+                </Card>
             ) : (
                 <div className="space-y-6">
                     {/* Hero Banner — Cantik, Menarik & Informatif */}
@@ -657,6 +746,10 @@ export default function PublicGuestbook({
                                     <Badge className="border-amber-300/30 bg-amber-400/15 text-amber-100 hover:bg-amber-400/20">
                                         {pstServices.length} Layanan PST ·{' '}
                                         {officeServices.length} Urusan Kantor
+                                    </Badge>
+                                    <Badge className="border-emerald-300/30 bg-emerald-400/15 text-emerald-100 hover:bg-emerald-400/20">
+                                        Hari Kerja (Senin–Jumat, di luar hari
+                                        libur)
                                     </Badge>
                                 </div>
                                 <h1 className="text-2xl font-bold tracking-tight text-white sm:text-3xl">
@@ -758,6 +851,19 @@ export default function PublicGuestbook({
                             </div>
                         </div>
                     </div>
+
+                    {(form.errors as Record<string, string>).office_closed && (
+                        <Alert variant="destructive">
+                            <CalendarOff className="size-4" />
+                            <AlertTitle>Kantor Sedang Tutup</AlertTitle>
+                            <AlertDescription>
+                                {
+                                    (form.errors as Record<string, string>)
+                                        .office_closed
+                                }
+                            </AlertDescription>
+                        </Alert>
+                    )}
 
                     <form onSubmit={handleSubmit}>
                         {step === 1 && (
@@ -1204,8 +1310,8 @@ export default function PublicGuestbook({
                                                                         SLA{' '}
                                                                         {
                                                                             service.sla_days
-                                                                        }
-                                                                        h
+                                                                        }{' '}
+                                                                        HK
                                                                     </Badge>
                                                                 </div>
                                                                 <div className="mt-2 text-sm font-bold text-mayura-navy dark:text-white">
@@ -1270,7 +1376,7 @@ export default function PublicGuestbook({
                                                                 {
                                                                     service.sla_days
                                                                 }{' '}
-                                                                hari)
+                                                                hari kerja)
                                                             </SelectItem>
                                                         ),
                                                     )}

@@ -41,6 +41,7 @@ class MessageTemplateTest extends TestCase
     {
         parent::setUp();
         $this->seed(RolePermissionSeeder::class);
+        $this->travelTo(now()->next('Wednesday')->setTime(10, 0));
     }
 
     public function test_admin_can_view_update_and_reset_custom_wa_and_email_templates_with_rbac(): void

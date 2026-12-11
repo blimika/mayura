@@ -23,6 +23,7 @@ use App\Models\Unit;
 use App\Models\User;
 use App\Models\Visit;
 use App\Models\WaNotificationLog;
+use App\Services\WorkingDayService;
 use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
@@ -39,6 +40,7 @@ class WalkInGuestbookAndVisitsTest extends TestCase
     {
         parent::setUp();
         $this->seed(RolePermissionSeeder::class);
+        $this->travelTo(now()->next('Wednesday')->setTime(10, 0));
     }
 
     public function test_public_guestbook_renders_and_records_pst_visit_with_optional_attachment(): void
@@ -250,7 +252,10 @@ class WalkInGuestbookAndVisitsTest extends TestCase
         $this->assertSame(RequestChannelEnum::WALK_IN_PST, $ticket->channel);
         $this->assertSame('4321', $ticket->tracking_pin);
         $this->assertSame(RequestStatusEnum::DIAJUKAN, $ticket->current_status);
-        $this->assertSame(now()->addDays(5)->toDateString(), $ticket->due_date?->toDateString());
+        $expectedDueDate = app(WorkingDayService::class)
+            ->addWorkingDays($satker, now(), 5)
+            ->toDateString();
+        $this->assertSame($expectedDueDate, $ticket->due_date?->toDateString());
         $this->assertStringStartsWith('REQ-5271-'.now()->format('Ymd').'-001', $ticket->ticket_number);
 
         $log = RequestTrackingLog::query()->where('request_id', $ticket->id)->firstOrFail();

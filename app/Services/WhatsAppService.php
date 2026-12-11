@@ -115,11 +115,11 @@ class WhatsAppService
         $internationalNumber = PhoneNormalizer::toInternational($recipientPhone);
         $finalNumber = mb_substr($internationalNumber !== '' ? $internationalNumber : trim($recipientPhone), 0, 20);
 
-        if ($internationalNumber === '') {
+        if ($internationalNumber === '' || ! PhoneNormalizer::isValid($recipientPhone)) {
             return [
                 'success' => false,
                 'http_status' => null,
-                'message' => 'Nomor WhatsApp tujuan tidak valid. Gunakan format 628... atau 08....',
+                'message' => 'Nomor WhatsApp tujuan tidak valid. Gunakan format Indonesia (08... / +62...) atau nomor internasional dengan kode negara (contoh: +60..., +65..., +81..., +1...).',
                 'phone' => $finalNumber,
                 'type' => $resolvedType,
             ];

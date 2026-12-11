@@ -11,6 +11,7 @@ use App\Models\Satker;
 use App\Models\ServiceType;
 use App\Services\ServiceRequestService;
 use App\Services\VisitorOptionService;
+use App\Services\WorkingDayService;
 use App\Support\SatkerContext;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -19,8 +20,12 @@ use Inertia\Response;
 
 class PublicRequestController extends Controller
 {
-    public function create(Request $request, Satker $satker, VisitorOptionService $optionService): Response
-    {
+    public function create(
+        Request $request,
+        Satker $satker,
+        VisitorOptionService $optionService,
+        WorkingDayService $workingDayService,
+    ): Response {
         abort_unless($satker->is_active, 404);
 
         $pstServices = SatkerContext::forSatker($satker->id, function () {
@@ -69,6 +74,7 @@ class PublicRequestController extends Controller
             ),
             'occupations' => $optionService->occupationSelectOptions($satker),
             'educations' => $optionService->educationSelectOptions($satker),
+            'officeStatus' => $workingDayService->getOfficeStatus($satker),
             'requestReceipt' => $request->session()->get('requestReceipt'),
         ]);
     }

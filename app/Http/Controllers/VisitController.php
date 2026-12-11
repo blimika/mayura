@@ -22,6 +22,7 @@ use App\Models\Visit;
 use App\Services\SkdSurveyService;
 use App\Services\VisitorOptionService;
 use App\Services\VisitService;
+use App\Services\WorkingDayService;
 use App\Support\AuditLogger;
 use App\Support\SatkerContext;
 use Illuminate\Database\Eloquent\Builder;
@@ -33,8 +34,11 @@ use Inertia\Response;
 
 class VisitController extends Controller
 {
-    public function index(Request $request, VisitorOptionService $optionService): Response
-    {
+    public function index(
+        Request $request,
+        VisitorOptionService $optionService,
+        WorkingDayService $workingDayService,
+    ): Response {
         $this->authorize('viewAny', Visit::class);
 
         /** @var User $actor */
@@ -201,6 +205,9 @@ class VisitController extends Controller
                 VisitPartyTypeEnum::cases(),
             ),
             'defaultSatkerId' => $activeSatkerId,
+            'officeStatus' => $activeSatker instanceof Satker
+                ? $workingDayService->getOfficeStatus($activeSatker)
+                : null,
         ]);
     }
 
@@ -375,7 +382,7 @@ class VisitController extends Controller
 
         return back()->with(
             'success',
-            "Link Survei SKD berhasil dikirim ke ".implode(' dan ', $channels)." dan kunjungan {$visit->visit_code} ditandai sebagai Responden SKD.",
+            'Link Survei SKD berhasil dikirim ke '.implode(' dan ', $channels)." dan kunjungan {$visit->visit_code} ditandai sebagai Responden SKD.",
         );
     }
 

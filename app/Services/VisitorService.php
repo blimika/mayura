@@ -18,20 +18,17 @@ class VisitorService
     {
         $rawTrimmed = trim($phoneWa);
         $normalized = PhoneNormalizer::normalize($rawTrimmed);
+        $digitCount = strlen(preg_replace('/\D/', '', $normalized) ?? '');
 
-        if (strlen($normalized) < 6) {
+        if ($digitCount < 6) {
             return null;
         }
 
+        $candidates = PhoneNormalizer::lookupCandidates($rawTrimmed);
+
         return Visitor::withoutGlobalScope(SatkerScope::class)
             ->where('satker_id', $satker->id)
-            ->where(function ($query) use ($normalized, $rawTrimmed): void {
-                $query->where('phone_wa', $normalized);
-
-                if ($rawTrimmed !== '' && $rawTrimmed !== $normalized) {
-                    $query->orWhere('phone_wa', $rawTrimmed);
-                }
-            })
+            ->whereIn('phone_wa', $candidates)
             ->first();
     }
 
@@ -42,19 +39,14 @@ class VisitorService
      */
     public function upsert(Satker $satker, array $data): Visitor
     {
-        $normalizedPhone = PhoneNormalizer::normalize((string) $data['phone_wa']);
         $rawTrimmed = trim((string) $data['phone_wa']);
+        $normalizedPhone = PhoneNormalizer::normalize($rawTrimmed);
+        $candidates = PhoneNormalizer::lookupCandidates($rawTrimmed);
 
-        return SatkerContext::forSatker($satker->id, function () use ($satker, $data, $normalizedPhone, $rawTrimmed): Visitor {
+        return SatkerContext::forSatker($satker->id, function () use ($satker, $data, $normalizedPhone, $candidates): Visitor {
             $existing = Visitor::withoutGlobalScope(SatkerScope::class)
                 ->where('satker_id', $satker->id)
-                ->where(function ($query) use ($normalizedPhone, $rawTrimmed): void {
-                    $query->where('phone_wa', $normalizedPhone);
-
-                    if ($rawTrimmed !== '' && $rawTrimmed !== $normalizedPhone) {
-                        $query->orWhere('phone_wa', $rawTrimmed);
-                    }
-                })
+                ->whereIn('phone_wa', $candidates)
                 ->first();
 
             $occupationValue = match (true) {

@@ -114,7 +114,7 @@ export default function Profile({
                                     defaultValue={auth.user.phone_wa ?? ''}
                                     name="phone_wa"
                                     required
-                                    placeholder="08xxxxxxxxxx"
+                                    placeholder="08xxxxxxxxxx atau +65xxxxxxxx"
                                 />
 
                                 <InputError

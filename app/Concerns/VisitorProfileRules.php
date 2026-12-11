@@ -5,6 +5,7 @@ namespace App\Concerns;
 use App\Enums\GenderEnum;
 use App\Enums\InstitutionTypeEnum;
 use App\Models\Satker;
+use App\Rules\WhatsAppNumber;
 use App\Services\VisitorOptionService;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Validation\Rule;
@@ -38,7 +39,7 @@ trait VisitorProfileRules
         }
 
         return [
-            'phone_wa' => ['required', 'string', 'min:8', 'max:20'],
+            'phone_wa' => ['required', 'string', 'min:8', 'max:25', new WhatsAppNumber],
             'full_name' => ['required', 'string', 'max:120'],
             'email' => ['nullable', 'email', 'max:120'],
             'gender' => ['nullable', Rule::enum(GenderEnum::class)],

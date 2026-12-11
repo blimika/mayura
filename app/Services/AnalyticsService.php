@@ -27,6 +27,7 @@ class AnalyticsService
 {
     public function __construct(
         private readonly DutyScheduleService $dutyScheduleService,
+        private readonly WorkingDayService $workingDayService,
     ) {}
 
     /**
@@ -40,7 +41,7 @@ class AnalyticsService
         $isSuperAdmin = $user->hasRole(RoleEnum::SUPER_ADMIN);
         $activeSatkerId = SatkerContext::currentId();
         $today = now()->toDateString();
-        $tomorrow = now()->addDay()->toDateString();
+        $warningCutoff = $this->workingDayService->addWorkingDays($activeSatkerId, now(), 1)->toDateString();
         $monthStart = now()->startOfMonth();
         $terminalStatuses = [
             RequestStatusEnum::SELESAI->value,
@@ -90,7 +91,7 @@ class AnalyticsService
             ? ServiceRequest::query()
                 ->whereNotIn('current_status', $terminalStatuses)
                 ->whereDate('due_date', '>=', $today)
-                ->whereDate('due_date', '<=', $tomorrow)
+                ->whereDate('due_date', '<=', $warningCutoff)
                 ->count()
             : null;
         $overdueRequestsCount = $canViewRequests

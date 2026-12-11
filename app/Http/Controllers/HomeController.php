@@ -7,24 +7,32 @@ use App\Enums\ServiceCategoryEnum;
 use App\Enums\VisitCategoryEnum;
 use App\Enums\VisitStatusEnum;
 use App\Models\Feedback;
+use App\Models\Holiday;
 use App\Models\Satker;
 use App\Models\Scopes\SatkerScope;
 use App\Models\ServiceRequest;
 use App\Models\ServiceType;
 use App\Models\Visit;
+use App\Services\DutyScheduleService;
+use App\Services\WorkingDayService;
 use App\Support\SatkerContext;
 use Inertia\Inertia;
 use Inertia\Response;
 
 class HomeController extends Controller
 {
-    public function __invoke(): Response
-    {
+    public function __invoke(
+        WorkingDayService $workingDayService,
+        DutyScheduleService $dutyScheduleService,
+    ): Response {
         $defaultSatker = SatkerContext::isMultiSatkerEnabled()
             ? Satker::query()->where('is_active', true)->orderBy('id')->first()
             : SatkerContext::primarySatker();
 
         $satkerData = null;
+        $officeStatus = null;
+        $dutyRoster = null;
+        $upcomingHolidays = [];
         $pstServices = [];
         $officeServices = [];
         $publicSummary = [
@@ -41,6 +49,28 @@ class HomeController extends Controller
         ];
 
         if ($defaultSatker instanceof Satker) {
+            $officeStatus = $workingDayService->getOfficeStatus($defaultSatker);
+            $dutyRoster = $dutyScheduleService->getPublicDailyRoster($defaultSatker);
+            $upcomingHolidays = Holiday::withoutGlobalScope(SatkerScope::class)
+                ->where('satker_id', $defaultSatker->id)
+                ->whereDate('holiday_date', '>=', now()->toDateString())
+                ->orderBy('holiday_date')
+                ->limit(3)
+                ->get(['id', 'holiday_date', 'name', 'is_national'])
+                ->map(function (Holiday $holiday): array {
+                    $localized = $holiday->holiday_date->copy();
+                    $localized->locale('id');
+
+                    return [
+                        'id' => $holiday->id,
+                        'holiday_date' => $localized->toDateString(),
+                        'date_label' => $localized->translatedFormat('l, d M Y'),
+                        'name' => $holiday->name,
+                        'is_national' => $holiday->is_national,
+                    ];
+                })
+                ->values()
+                ->all();
             $satkerData = [
                 'id' => $defaultSatker->id,
                 'code' => $defaultSatker->code,
@@ -170,6 +200,9 @@ class HomeController extends Controller
             'pstServices' => $pstServices,
             'officeServices' => $officeServices,
             'publicSummary' => $publicSummary,
+            'officeStatus' => $officeStatus,
+            'dutyRoster' => $dutyRoster,
+            'upcomingHolidays' => $upcomingHolidays,
         ]);
     }
 }

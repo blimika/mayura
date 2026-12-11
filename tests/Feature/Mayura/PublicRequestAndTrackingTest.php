@@ -19,6 +19,7 @@ use App\Models\Unit;
 use App\Models\User;
 use App\Models\Visitor;
 use App\Models\WaNotificationLog;
+use App\Services\WorkingDayService;
 use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
@@ -96,7 +97,10 @@ class PublicRequestAndTrackingTest extends TestCase
         $this->assertSame('7890', $ticket1->tracking_pin);
         $this->assertSame(RequestChannelEnum::ONLINE, $ticket1->channel);
         $this->assertSame(RequestStatusEnum::DIAJUKAN, $ticket1->current_status);
-        $this->assertSame(now()->addDays(4)->toDateString(), $ticket1->due_date?->toDateString());
+        $expectedDueDate = app(WorkingDayService::class)
+            ->addWorkingDays($satker, now(), 4)
+            ->toDateString();
+        $this->assertSame($expectedDueDate, $ticket1->due_date?->toDateString());
         $this->assertNotNull($ticket1->attachment_url);
 
         $storedRelative = str_replace('/storage/', '', (string) $ticket1->attachment_url);

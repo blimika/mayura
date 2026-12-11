@@ -98,7 +98,7 @@ class InvitationService
                 if ($isPublicConfirmation) {
                     $duplicatePhone = Invitation::withoutGlobalScope(SatkerScope::class)
                         ->where('event_id', $lockedEvent->id)
-                        ->where('invitee_phone_wa', $finalPhone)
+                        ->whereIn('invitee_phone_wa', PhoneNormalizer::lookupCandidates($finalPhone))
                         ->exists();
 
                     if ($duplicatePhone) {

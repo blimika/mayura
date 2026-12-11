@@ -7,6 +7,7 @@ import {
     UserCheck,
 } from 'lucide-react';
 import InputError from '@/components/input-error';
+import { WhatsAppPhoneInput } from '@/components/WhatsAppPhoneInput';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -87,15 +88,15 @@ export function VisitorBiodataFields({
                 </div>
 
                 <div className="flex flex-col gap-3 sm:flex-row">
-                    <Input
+                    <WhatsAppPhoneInput
                         id={`${idPrefix}-wa`}
                         value={values.phone_wa}
-                        onChange={(e) => onChange('phone_wa', e.target.value)}
-                        placeholder="081234567890"
+                        onChange={(val) => onChange('phone_wa', val)}
                         autoFocus={autoFocusPhone}
                         required
-                        className="min-h-[50px] flex-1 bg-card font-mono text-base tracking-wide sm:text-lg"
-                        data-test={phoneTestId}
+                        selectClassName="min-h-[50px]"
+                        inputClassName="min-h-[50px] text-base tracking-wide sm:text-lg"
+                        dataTest={phoneTestId}
                     />
                     <Button
                         type="button"
@@ -112,6 +113,13 @@ export function VisitorBiodataFields({
                         <span className="ml-2">Cek Nomor WA</span>
                     </Button>
                 </div>
+                <p className="text-xs text-muted-foreground">
+                    Mendukung nomor Indonesia (<code>08...</code> /{' '}
+                    <code>+62...</code>) maupun nomor luar negeri dengan kode
+                    negara (misal: <code>+60...</code>, <code>+65...</code>,{' '}
+                    <code>+61...</code>, <code>+81...</code>,{' '}
+                    <code>+1...</code>).
+                </p>
                 <InputError message={errors.phone_wa} />
 
                 {lookupStatus === 'found' && (

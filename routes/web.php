@@ -6,6 +6,7 @@ use App\Http\Controllers\DocumentationController;
 use App\Http\Controllers\DutyScheduleController;
 use App\Http\Controllers\EventController;
 use App\Http\Controllers\FeedbackController;
+use App\Http\Controllers\HolidayController;
 use App\Http\Controllers\HomeController;
 use App\Http\Controllers\InvitationController;
 use App\Http\Controllers\InvitationVerificationController;
@@ -80,6 +81,19 @@ Route::middleware(['auth', 'verified', 'satker.context'])->group(function () {
     Route::delete('profile-options/{group}', [VisitorOptionController::class, 'reset'])
         ->whereIn('group', ['occupations', 'educations'])
         ->name('profile-options.reset');
+
+    Route::get('holidays', [HolidayController::class, 'index'])
+        ->name('holidays.index');
+    Route::post('holidays', [HolidayController::class, 'store'])
+        ->name('holidays.store');
+    Route::post('holidays/load-presets', [HolidayController::class, 'loadPresets'])
+        ->name('holidays.load-presets');
+    Route::put('holidays/{holiday}', [HolidayController::class, 'update'])
+        ->whereNumber('holiday')
+        ->name('holidays.update');
+    Route::delete('holidays/{holiday}', [HolidayController::class, 'destroy'])
+        ->whereNumber('holiday')
+        ->name('holidays.destroy');
 
     Route::prefix('dashboard')->group(function () {
         Route::get('visitors/lookup', [VisitorController::class, 'internalLookup'])

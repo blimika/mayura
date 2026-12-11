@@ -628,15 +628,18 @@ export default function MasterSettingsIndex({
                                                 e.target.value,
                                             )
                                         }
-                                        placeholder="6281234567890"
+                                        placeholder="081234567890 atau +6591234567"
                                         className="font-mono"
                                         required
                                         data-test="input-test-wa-phone"
                                     />
                                     <p className="text-xs text-muted-foreground">
-                                        Format <code>08...</code> atau{' '}
-                                        <code>+62...</code> otomatis dikirim
-                                        sebagai <code>62...</code>.
+                                        Mendukung nomor Indonesia (
+                                        <code>08...</code> / <code>+62...</code>
+                                        ) maupun internasional dengan kode
+                                        negara (contoh: <code>+60...</code>,{' '}
+                                        <code>+65...</code>, <code>+81...</code>
+                                        ).
                                     </p>
                                     <InputError
                                         message={testForm.errors.test_phone}

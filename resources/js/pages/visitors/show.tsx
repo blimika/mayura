@@ -546,8 +546,13 @@ export default function VisitorShow({
                                                 e.target.value,
                                             )
                                         }
+                                        placeholder="081234567890 atau +6591234567"
                                         required
                                     />
+                                    <p className="text-xs text-muted-foreground">
+                                        Mendukung nomor Indonesia (08...) atau
+                                        internasional (+kode negara).
+                                    </p>
                                     <InputError
                                         message={form.errors.phone_wa}
                                     />

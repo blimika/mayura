@@ -3,6 +3,7 @@
 namespace App\Http\Requests\Settings;
 
 use App\Concerns\ProfileValidationRules;
+use App\Support\PhoneNormalizer;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Support\Str;
@@ -28,6 +29,10 @@ class ProfileUpdateRequest extends FormRequest
 
         if (config('fortify.lowercase_usernames') && is_string($this->input('email'))) {
             $updates['email'] = Str::lower($this->input('email'));
+        }
+
+        if (is_string($this->input('phone_wa')) && PhoneNormalizer::isValid($this->input('phone_wa'))) {
+            $updates['phone_wa'] = PhoneNormalizer::normalize($this->input('phone_wa'));
         }
 
         if ($updates !== []) {

@@ -22,6 +22,7 @@ class VisitorProfileOptionsTest extends TestCase
     {
         parent::setUp();
         $this->seed(RolePermissionSeeder::class);
+        $this->travelTo(now()->next('Wednesday')->setTime(10, 0));
     }
 
     public function test_admin_can_customize_and_reset_occupation_and_education_options_and_defaults_include_peneliti_and_bumn(): void

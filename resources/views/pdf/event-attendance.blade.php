@@ -13,29 +13,6 @@
             color: #1f2937;
             margin: 0;
         }
-        .kop {
-            border-bottom: 3px double #111827;
-            padding-bottom: 10px;
-            margin-bottom: 14px;
-            text-align: center;
-        }
-        .kop-agency {
-            font-size: 13px;
-            font-weight: bold;
-            text-transform: uppercase;
-            letter-spacing: 0.4px;
-        }
-        .kop-satker {
-            font-size: 14px;
-            font-weight: bold;
-            text-transform: uppercase;
-            margin-top: 2px;
-        }
-        .kop-contact {
-            font-size: 9.5px;
-            color: #4b5563;
-            margin-top: 3px;
-        }
         .doc-title {
             text-align: center;
             font-size: 12.5px;
@@ -157,30 +134,24 @@
         $totalColSpan = 2 + count($selectedColumns);
     @endphp
 
-    @include('pdf.partials.kop-satker', ['satker' => $satker])
-
-    <div class="doc-title">Daftar Hadir Peserta Kegiatan (SPJ)</div>
+    <div class="doc-title">Daftar Hadir Peserta</div>
 
     <table class="meta-table">
         <tr>
             <td class="meta-label">Kode Kegiatan</td>
             <td>: <span class="mono">{{ $event->event_code }}</span></td>
-            <td class="meta-label">Status Kegiatan</td>
-            <td>: {{ $event->status->value }}</td>
         </tr>
         <tr>
             <td class="meta-label">Nama Kegiatan</td>
-            <td colspan="3">: <strong>{{ $event->title }}</strong></td>
+            <td>: <strong>{{ $event->title }}</strong></td>
         </tr>
         <tr>
             <td class="meta-label">Tanggal &amp; Waktu</td>
             <td>: {{ $event->event_date->format('d/m/Y') }}, {{ substr($event->start_time, 0, 5) }}@if($event->end_time) - {{ substr($event->end_time, 0, 5) }}@endif WITA</td>
-            <td class="meta-label">Unit Penyelenggara</td>
-            <td>: {{ $event->unit?->name ?? '-' }}</td>
         </tr>
         <tr>
             <td class="meta-label">Lokasi</td>
-            <td colspan="3">: {{ $event->location }}</td>
+            <td>: {{ $event->location }}</td>
         </tr>
     </table>
 
@@ -298,10 +269,9 @@
     <div class="signature-block">
         <div class="signature-right">
             <div>Dicetak pada {{ $generatedAt->format('d/m/Y H:i') }} WITA</div>
-            <div style="margin-top: 4px;">Penanggung Jawab Kegiatan,</div>
+            <div style="margin-top: 4px;">Pembuat Daftar,</div>
             <div style="height: 52px;"></div>
             <div><strong>( ___________________________ )</strong></div>
-            <div>{{ $satker->name }}</div>
         </div>
     </div>
 </body>

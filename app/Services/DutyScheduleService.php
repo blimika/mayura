@@ -26,6 +26,7 @@ class DutyScheduleService
     public function __construct(
         private readonly WhatsAppService $whatsAppService,
         private readonly MessageTemplateService $messageTemplateService,
+        private readonly WorkingDayService $workingDayService,
     ) {}
 
     /**
@@ -430,6 +431,12 @@ class DutyScheduleService
             $first = $satkerEntries->first();
             $satker = $first?->satker;
             if (! $satker instanceof Satker) {
+                continue;
+            }
+
+            if (! $force && ! $this->workingDayService->isWorkingDay($satker, $localDate)) {
+                $skipped += $satkerEntries->count();
+
                 continue;
             }
 

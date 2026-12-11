@@ -10,7 +10,6 @@ import {
     Ticket,
 } from 'lucide-react';
 import { MayuraLogo } from '@/components/MayuraLogo';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { home, login } from '@/routes';
 import { show as publicAboutShow } from '@/routes/public/about';
@@ -65,37 +64,16 @@ export function PublicSatkerLayout({
                                 />
                             </Link>
                             <div className="space-y-1">
-                                <div className="flex flex-wrap items-center gap-2">
-                                    <span className="font-sans text-base font-bold tracking-tight text-white sm:text-lg">
-                                        {satker.name}
-                                    </span>
-                                    <Badge className="border-mayura-gold/40 bg-mayura-gold/20 font-mono text-xs font-semibold text-amber-200 hover:bg-mayura-gold/25">
-                                        BPS {satker.code}
-                                    </Badge>
-                                    <span className="hidden text-white/30 sm:inline">
-                                        |
-                                    </span>
-                                    <Badge className="border-teal-300/35 bg-mayura-teal/25 font-sans text-xs font-bold tracking-wide text-teal-100 hover:bg-mayura-teal/30">
-                                        {appName}
-                                    </Badge>
+                                <div className="font-sans text-sm font-bold tracking-tight text-white sm:text-base">
+                                    {appName} — {appAcronym}
                                 </div>
                                 <p className="font-sans text-xs font-medium text-teal-200">
-                                    <span className="font-bold text-white">
-                                        {appName}
-                                    </span>{' '}
-                                    — {appAcronym}
-                                </p>
-                                <p className="font-sans text-[11px] font-semibold tracking-wide text-amber-200/95">
-                                    &ldquo;{appSlogan}&rdquo;
-                                    <span className="ml-2 font-normal text-slate-300">
-                                        · {subtitle}
-                                    </span>
-                                </p>
-                                <p className="hidden items-center gap-1.5 text-[11px] text-slate-300 sm:flex">
-                                    <MapPin className="size-3 shrink-0 text-mayura-gold" />
-                                    <span className="line-clamp-1">
-                                        {satker.address}
-                                    </span>
+                                    {appSlogan}
+                                    {subtitle && (
+                                        <span className="ml-2 font-normal text-slate-300">
+                                            · {subtitle}
+                                        </span>
+                                    )}
                                 </p>
                             </div>
                         </div>
@@ -195,18 +173,23 @@ export function PublicSatkerLayout({
                                 size="sm"
                                 alt={`Logo ${appName}`}
                             />
-                            <div>
-                                <span className="font-bold tracking-tight text-mayura-navy dark:text-white">
-                                    {appName}
-                                </span>
-                                <span className="mx-1.5 text-muted-foreground/60">
-                                    —
-                                </span>
-                                <span className="font-medium text-foreground/85">
-                                    {appAcronym}
-                                </span>
+                            <div className="space-y-0.5">
+                                <div>
+                                    <span className="font-bold tracking-tight text-mayura-navy dark:text-white">
+                                        {appName}
+                                    </span>
+                                    <span className="mx-1.5 text-muted-foreground/60">
+                                        —
+                                    </span>
+                                    <span className="font-medium text-foreground/85">
+                                        {appAcronym}
+                                    </span>
+                                </div>
                                 <p className="font-sans text-xs font-semibold text-mayura-teal dark:text-teal-300">
                                     &ldquo;{appSlogan}&rdquo;
+                                </p>
+                                <p className="font-sans text-[11px] text-muted-foreground">
+                                    {satker.name}
                                 </p>
                             </div>
                         </div>

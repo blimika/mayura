@@ -646,7 +646,7 @@ export default function UsersIndex({
                                     onChange={(e) =>
                                         form.setData('phone_wa', e.target.value)
                                     }
-                                    placeholder="081234567890"
+                                    placeholder="081234567890 atau +6591234567"
                                     maxLength={20}
                                     required
                                 />

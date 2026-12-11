@@ -1,5 +1,6 @@
 import { Head, Link, useForm } from '@inertiajs/react';
 import {
+    CalendarClock,
     Check,
     CheckCircle2,
     Copy,
@@ -39,6 +40,7 @@ import { store as storePublicRequest } from '@/routes/public/requests';
 import { index as publicTrackingIndex } from '@/routes/public/tracking';
 import { lookup as lookupVisitor } from '@/routes/public/visitors';
 import type {
+    OfficeStatus,
     PublicRequestReceipt,
     PublicSatkerInfo,
     PublicServiceOption,
@@ -52,6 +54,7 @@ type Props = {
     genders: SelectOption[];
     occupations?: SelectOption[];
     educations?: SelectOption[];
+    officeStatus?: OfficeStatus;
     requestReceipt?: PublicRequestReceipt | null;
 };
 
@@ -77,6 +80,7 @@ export default function PublicRequest({
     genders,
     occupations = [],
     educations = [],
+    officeStatus,
     requestReceipt,
 }: Props) {
     const [receipt, setReceipt] = useState<PublicRequestReceipt | null>(
@@ -311,7 +315,7 @@ export default function PublicRequest({
                                 <dd className="font-medium">
                                     {formatRequestDate(receipt.due_date)}
                                     {receipt.sla_days
-                                        ? ` (${receipt.sla_days} hari)`
+                                        ? ` (${receipt.sla_days} hari kerja)`
                                         : ''}
                                 </dd>
                             </div>
@@ -390,10 +394,34 @@ export default function PublicRequest({
                                 <strong className="text-white">
                                     {satker.name}
                                 </strong>{' '}
-                                tanpa harus datang ke kantor.
+                                tanpa harus datang ke kantor. Target
+                                penyelesaian (SLA) dihitung berdasarkan hari
+                                kerja (Senin–Jumat, di luar hari libur nasional
+                                &amp; hari besar).
                             </p>
                         </div>
                     </div>
+
+                    {officeStatus && !officeStatus.is_open && (
+                        <Alert
+                            className="border-amber-300 bg-amber-50/80 text-amber-950 dark:border-amber-800 dark:bg-amber-950/35 dark:text-amber-100"
+                            data-test="request-holiday-notice"
+                        >
+                            <CalendarClock className="size-4 text-amber-600 dark:text-amber-400" />
+                            <AlertTitle>
+                                Pengajuan Online Tetap Buka ({officeStatus.reason})
+                            </AlertTitle>
+                            <AlertDescription className="text-xs leading-relaxed">
+                                Hari ini ({officeStatus.today_label}) kantor
+                                sedang tutup. Permohonan online Anda tetap
+                                diterima sistem dan akan mulai diproses pada{' '}
+                                <strong>
+                                    {officeStatus.next_working_day_label}
+                                </strong>{' '}
+                                dengan perhitungan SLA hanya pada hari kerja.
+                            </AlertDescription>
+                        </Alert>
+                    )}
 
                     <form onSubmit={handleSubmit} className="space-y-6">
                         {/* Identitas Pemohon (identik dengan Buku Tamu, tanpa foto) */}
@@ -491,7 +519,7 @@ export default function PublicRequest({
                                                     value={String(srv.id)}
                                                 >
                                                     {srv.name} (SLA{' '}
-                                                    {srv.sla_days} hari)
+                                                    {srv.sla_days} hari kerja)
                                                     {srv.requires_document
                                                         ? ' · Wajib Dokumen'
                                                         : ''}
@@ -507,6 +535,7 @@ export default function PublicRequest({
                                             <Badge variant="outline">
                                                 Estimasi SLA:{' '}
                                                 {selectedService.sla_days} hari
+                                                kerja
                                             </Badge>
                                             {selectedService.requires_document ? (
                                                 <Badge

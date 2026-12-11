@@ -3,6 +3,7 @@ import {
     BellRing,
     BookOpenCheck,
     Calendar,
+    CalendarOff,
     Camera,
     CheckCheck,
     ClipboardCheck,
@@ -35,6 +36,7 @@ import {
 } from '@/components/CustomFieldsRenderer';
 import InputError from '@/components/input-error';
 import { PaginationBar } from '@/components/pagination-bar';
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -62,6 +64,7 @@ import {
     SheetHeader,
     SheetTitle,
 } from '@/components/ui/sheet';
+import { WhatsAppPhoneInput } from '@/components/WhatsAppPhoneInput';
 import { useVisitorLookup } from '@/hooks/use-visitor-lookup';
 import { dashboard } from '@/routes';
 import { create as createPublicFeedback } from '@/routes/public/feedback';
@@ -83,6 +86,7 @@ import {
     updateStatus,
 } from '@/routes/visits';
 import type {
+    OfficeStatus,
     PaginatedData,
     PublicEmployeeOption,
     PublicServiceOption,
@@ -117,6 +121,7 @@ type Props = {
     handlers?: PublicEmployeeOption[];
     partyTypes?: SelectOption[];
     defaultSatkerId: number | null;
+    officeStatus?: OfficeStatus | null;
 };
 
 const statusBadgeVariant = (
@@ -227,6 +232,7 @@ export default function VisitsIndex({
     employees,
     handlers = [],
     defaultSatkerId,
+    officeStatus,
 }: Props) {
     const { auth, satkerContext } = usePage().props;
     const permissions = auth.user?.permissions ?? [];
@@ -747,6 +753,14 @@ export default function VisitsIndex({
                         {canCreate && (
                             <Button
                                 onClick={openManualModal}
+                                disabled={
+                                    officeStatus ? !officeStatus.is_open : false
+                                }
+                                title={
+                                    officeStatus && !officeStatus.is_open
+                                        ? officeStatus.message
+                                        : undefined
+                                }
                                 data-test="add-manual-visit-btn"
                             >
                                 <Plus className="mr-1.5 size-4" />
@@ -755,6 +769,21 @@ export default function VisitsIndex({
                         )}
                     </div>
                 </div>
+
+                {officeStatus && !officeStatus.is_open && (
+                    <Alert
+                        className="border-amber-300 bg-amber-50/80 text-amber-950 dark:border-amber-800 dark:bg-amber-950/35 dark:text-amber-100"
+                        data-test="visits-office-closed-banner"
+                    >
+                        <CalendarOff className="size-4 text-amber-600 dark:text-amber-400" />
+                        <AlertTitle>
+                            Kantor Tutup — {officeStatus.reason}
+                        </AlertTitle>
+                        <AlertDescription className="text-xs leading-relaxed">
+                            {officeStatus.message}
+                        </AlertDescription>
+                    </Alert>
+                )}
 
                 <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
                     <Card>
@@ -2502,16 +2531,12 @@ export default function VisitsIndex({
                             <div className="grid gap-2">
                                 <Label htmlFor="m-wa">Nomor WhatsApp *</Label>
                                 <div className="flex gap-2">
-                                    <Input
+                                    <WhatsAppPhoneInput
                                         id="m-wa"
                                         value={manualForm.data.phone_wa}
-                                        onChange={(e) =>
-                                            manualForm.setData(
-                                                'phone_wa',
-                                                e.target.value,
-                                            )
+                                        onChange={(val) =>
+                                            manualForm.setData('phone_wa', val)
                                         }
-                                        placeholder="081234567890"
                                         required
                                     />
                                     <Button
@@ -2532,6 +2557,10 @@ export default function VisitsIndex({
                                         )}
                                     </Button>
                                 </div>
+                                <p className="text-[11px] text-muted-foreground">
+                                    Mendukung nomor Indonesia (08...) maupun
+                                    internasional (+60, +65, +81, dll.).
+                                </p>
                                 {lookupStatus === 'found' && (
                                     <p className="flex items-center gap-1 text-xs text-emerald-600">
                                         <Sparkles className="size-3" />
@@ -3096,7 +3125,7 @@ export default function VisitsIndex({
                                             key={svc.id}
                                             value={String(svc.id)}
                                         >
-                                            {svc.name} (SLA {svc.sla_days} hari)
+                                            {svc.name} (SLA {svc.sla_days} hari kerja)
                                         </SelectItem>
                                     ))}
                                 </SelectContent>

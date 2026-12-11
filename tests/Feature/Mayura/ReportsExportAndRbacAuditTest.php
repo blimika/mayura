@@ -31,6 +31,7 @@ class ReportsExportAndRbacAuditTest extends TestCase
     {
         parent::setUp();
         $this->seed(RolePermissionSeeder::class);
+        $this->travelTo(now()->next('Wednesday')->setTime(10, 0));
     }
 
     public function test_reports_index_and_excel_pdf_exports_for_allowed_roles(): void

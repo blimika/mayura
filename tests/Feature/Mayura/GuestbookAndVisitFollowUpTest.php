@@ -37,6 +37,7 @@ class GuestbookAndVisitFollowUpTest extends TestCase
     {
         parent::setUp();
         $this->seed(RolePermissionSeeder::class);
+        $this->travelTo(now()->next('Wednesday')->setTime(10, 0));
     }
 
     public function test_public_guestbook_requires_gender_education_occupation_and_omits_institution_type(): void

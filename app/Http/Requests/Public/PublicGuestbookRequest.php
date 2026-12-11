@@ -8,6 +8,7 @@ use App\Enums\InstitutionTypeEnum;
 use App\Enums\VisitPartyTypeEnum;
 use App\Models\Satker;
 use App\Services\VisitorOptionService;
+use App\Services\WorkingDayService;
 use App\Support\SatkerContext;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
@@ -65,6 +66,15 @@ class PublicGuestbookRequest extends FormRequest
         $validator->after(function (Validator $validator): void {
             /** @var Satker|null $satker */
             $satker = $this->route('satker');
+
+            if ($satker instanceof Satker) {
+                /** @var WorkingDayService $workingDayService */
+                $workingDayService = app(WorkingDayService::class);
+                $officeStatus = $workingDayService->getOfficeStatus($satker);
+                if (! $officeStatus['is_open']) {
+                    $validator->errors()->add('office_closed', $officeStatus['message']);
+                }
+            }
 
             $this->validateOfficeTarget($validator);
             $this->validatePartyCounts($validator);

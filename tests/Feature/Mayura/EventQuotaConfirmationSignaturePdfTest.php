@@ -290,5 +290,30 @@ class EventQuotaConfirmationSignaturePdfTest extends TestCase
             ->get(route('events.attendance-pdf', $event));
         $pdfResponse->assertOk();
         $this->assertStringStartsWith('%PDF-', (string) $pdfResponse->getContent());
+
+        // Verify Blade template omits agency kop header, status, unit, and satker name under signature
+        $renderedHtml = view('pdf.event-attendance', [
+            'event' => $event->load(['satker', 'unit']),
+            'satker' => $event->satker,
+            'attended' => collect([$invitation->load('verifier')]),
+            'absent' => collect(),
+            'selectedColumns' => $customColumns,
+            'columnLabels' => Event::ATTENDANCE_PDF_COLUMN_LABELS,
+            'signatureDataUris' => [],
+            'generatedAt' => now(),
+        ])->render();
+
+        $this->assertStringContainsString('<div class="doc-title">Daftar Hadir Peserta</div>', $renderedHtml);
+        $this->assertStringNotContainsString('Daftar Hadir Peserta Kegiatan (SPJ)', $renderedHtml);
+        $this->assertStringNotContainsString('kop-satker', $renderedHtml);
+        $this->assertStringNotContainsString('BADAN PUSAT STATISTIK', $renderedHtml);
+        $this->assertStringNotContainsString('Status Kegiatan', $renderedHtml);
+        $this->assertStringNotContainsString('Unit Penyelenggara', $renderedHtml);
+        $this->assertStringContainsString('Pembuat Daftar,', $renderedHtml);
+        $this->assertStringNotContainsString('Penanggung Jawab Kegiatan', $renderedHtml);
+        $this->assertDoesNotMatchRegularExpression(
+            '/<div class="signature-right">.*'.preg_quote($event->satker->name, '/').'/s',
+            $renderedHtml,
+        );
     }
 }

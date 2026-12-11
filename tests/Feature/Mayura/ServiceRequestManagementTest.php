@@ -32,6 +32,7 @@ class ServiceRequestManagementTest extends TestCase
     {
         parent::setUp();
         $this->seed(RolePermissionSeeder::class);
+        $this->travelTo(now()->next('Wednesday')->setTime(10, 0));
     }
 
     public function test_sla_badges_and_filters_on_internal_requests_dashboard(): void

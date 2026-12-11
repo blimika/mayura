@@ -6,6 +6,7 @@ use App\Concerns\ResolvesTargetSatker;
 use App\Concerns\WalkInVisitValidationRules;
 use App\Enums\VisitPartyTypeEnum;
 use App\Models\Visit;
+use App\Services\WorkingDayService;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Validator;
@@ -52,6 +53,15 @@ class StoreVisitRequest extends FormRequest
     {
         $validator->after(function (Validator $validator): void {
             $satkerId = is_numeric($this->input('satker_id')) ? (int) $this->input('satker_id') : null;
+
+            if ($satkerId !== null) {
+                /** @var WorkingDayService $workingDayService */
+                $workingDayService = app(WorkingDayService::class);
+                $officeStatus = $workingDayService->getOfficeStatus($satkerId);
+                if (! $officeStatus['is_open']) {
+                    $validator->errors()->add('office_closed', $officeStatus['message']);
+                }
+            }
 
             $this->validateOfficeTarget($validator);
             $this->validatePartyCounts($validator);

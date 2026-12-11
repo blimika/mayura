@@ -6,6 +6,7 @@ import {
     Building2,
     CalendarClock,
     CalendarDays,
+    CalendarOff,
     ClipboardCheck,
     ClipboardList,
     Contact,
@@ -51,6 +52,7 @@ import { index as auditLogsIndex } from '@/routes/audit-logs';
 import { index as dutySchedulesIndex } from '@/routes/duty-schedules';
 import { index as eventsIndex } from '@/routes/events';
 import { index as guideIndex } from '@/routes/guide';
+import { index as holidaysIndex } from '@/routes/holidays';
 import { verify as invitationsVerify } from '@/routes/invitations';
 import { edit as masterSettingsEdit } from '@/routes/master-settings';
 import { index as messageTemplatesIndex } from '@/routes/message-templates';
@@ -257,6 +259,11 @@ export function AuthenticatedLayout({
     }
 
     if (hasRole('super_admin') || hasRole('admin')) {
+        masterNavItems.push({
+            title: 'Hari Libur & Hari Kerja',
+            href: holidaysIndex(),
+            icon: CalendarOff,
+        });
         masterNavItems.push({
             title: 'Pekerjaan & Pendidikan',
             href: profileOptionsIndex(),

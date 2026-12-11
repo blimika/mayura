@@ -15,6 +15,7 @@ use App\Models\Unit;
 use App\Models\User;
 use App\Services\ServiceRequestService;
 use App\Services\SkdSurveyService;
+use App\Services\WorkingDayService;
 use App\Support\SatkerContext;
 use App\Support\StoredFileDownloader;
 use Illuminate\Database\Eloquent\Builder;
@@ -26,7 +27,7 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class ServiceRequestController extends Controller
 {
-    public function index(Request $request): Response
+    public function index(Request $request, WorkingDayService $workingDayService): Response
     {
         $this->authorize('viewAny', ServiceRequest::class);
 
@@ -42,7 +43,7 @@ class ServiceRequestController extends Controller
         $sla = $request->string('sla')->toString();
 
         $today = now()->toDateString();
-        $tomorrow = now()->addDay()->toDateString();
+        $warningCutoff = $workingDayService->addWorkingDays($activeSatkerId, now(), 1)->toDateString();
         $terminalStatuses = [
             RequestStatusEnum::SELESAI->value,
             RequestStatusEnum::DITOLAK->value,
@@ -80,16 +81,16 @@ class ServiceRequestController extends Controller
                 $query->whereNotIn('current_status', $terminalStatuses)
                     ->whereDate('due_date', '<', $today);
             })
-            ->when($sla === 'YELLOW', function (Builder $query) use ($terminalStatuses, $today, $tomorrow): void {
+            ->when($sla === 'YELLOW', function (Builder $query) use ($terminalStatuses, $today, $warningCutoff): void {
                 $query->whereNotIn('current_status', $terminalStatuses)
                     ->whereDate('due_date', '>=', $today)
-                    ->whereDate('due_date', '<=', $tomorrow);
+                    ->whereDate('due_date', '<=', $warningCutoff);
             })
-            ->when($sla === 'GREEN', function (Builder $query) use ($terminalStatuses, $tomorrow): void {
+            ->when($sla === 'GREEN', function (Builder $query) use ($terminalStatuses, $warningCutoff): void {
                 $query->whereNotIn('current_status', $terminalStatuses)
-                    ->where(function (Builder $sub) use ($tomorrow): void {
+                    ->where(function (Builder $sub) use ($warningCutoff): void {
                         $sub->whereNull('due_date')
-                            ->orWhereDate('due_date', '>', $tomorrow);
+                            ->orWhereDate('due_date', '>', $warningCutoff);
                     });
             })
             ->orderByDesc('created_at')
@@ -158,7 +159,7 @@ class ServiceRequestController extends Controller
             'slaWarning' => ServiceRequest::query()
                 ->whereNotIn('current_status', $terminalStatuses)
                 ->whereDate('due_date', '>=', $today)
-                ->whereDate('due_date', '<=', $tomorrow)
+                ->whereDate('due_date', '<=', $warningCutoff)
                 ->count(),
             'slaOverdue' => ServiceRequest::query()
                 ->whereNotIn('current_status', $terminalStatuses)
@@ -425,7 +426,7 @@ class ServiceRequestController extends Controller
 
         return back()->with(
             'success',
-            "Link Survei SKD berhasil dikirim ke ".implode(' dan ', $channels)." dan tiket {$serviceRequest->ticket_number} ditandai sebagai Responden SKD.",
+            'Link Survei SKD berhasil dikirim ke '.implode(' dan ', $channels)." dan tiket {$serviceRequest->ticket_number} ditandai sebagai Responden SKD.",
         );
     }
 

@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\Event;
 
+use App\Rules\WhatsAppNumber;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 
@@ -48,7 +49,7 @@ class PublicConfirmInvitationRequest extends FormRequest
             'event_institution_quota_id' => ['nullable', 'integer'],
             'invitee_institution' => ['nullable', 'string', 'max:255'],
             'invitee_position' => ['nullable', 'string', 'max:150'],
-            'invitee_phone_wa' => ['required', 'string', 'min:8', 'max:20'],
+            'invitee_phone_wa' => ['required', 'string', 'min:8', 'max:25', new WhatsAppNumber],
             'invitee_email' => ['nullable', 'email', 'max:150'],
         ];
     }

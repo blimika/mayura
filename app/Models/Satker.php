@@ -177,4 +177,12 @@ class Satker extends Model
     {
         return $this->hasMany(MessageTemplate::class);
     }
+
+    /**
+     * @return HasMany<Holiday, $this>
+     */
+    public function holidays(): HasMany
+    {
+        return $this->hasMany(Holiday::class);
+    }
 }

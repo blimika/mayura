@@ -324,7 +324,7 @@ export default function ServiceTypesIndex({
                                             <td className="px-4 py-3">
                                                 <span className="inline-flex items-center gap-1.5 font-mono text-xs font-medium">
                                                     <Clock className="size-3.5 text-muted-foreground" />
-                                                    {item.sla_days} Hari
+                                                    {item.sla_days} Hari Kerja
                                                 </span>
                                             </td>
                                             <td className="px-4 py-3 text-xs">

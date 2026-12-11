@@ -32,6 +32,7 @@ class ServiceRequestService
         private readonly VisitorService $visitorService,
         private readonly WhatsAppService $whatsAppService,
         private readonly MessageTemplateService $messageTemplateService,
+        private readonly WorkingDayService $workingDayService,
     ) {}
 
     /**
@@ -63,7 +64,7 @@ class ServiceRequestService
 
                 $ticketNumber = $this->generateAnnualPstTicketNumber($satker);
                 $trackingPin = PhoneNormalizer::lastFourDigits($visitor->phone_wa);
-                $dueDate = now()->addDays(max(1, $serviceType->sla_days));
+                $dueDate = $this->workingDayService->addWorkingDays($satker, now(), max(1, $serviceType->sla_days));
 
                 $serviceRequest = ServiceRequest::query()->create([
                     'satker_id' => $satker->id,

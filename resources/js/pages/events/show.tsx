@@ -2789,7 +2789,7 @@ export default function EventShow({
                                             e.target.value,
                                         )
                                     }
-                                    placeholder="081234567890"
+                                    placeholder="081234567890 atau +6591234567"
                                     required
                                 />
                                 <InputError

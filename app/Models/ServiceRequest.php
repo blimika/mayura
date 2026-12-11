@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Concerns\BelongsToSatker;
 use App\Enums\RequestChannelEnum;
 use App\Enums\RequestStatusEnum;
+use App\Services\WorkingDayService;
 use Database\Factories\ServiceRequestFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -160,29 +161,44 @@ class ServiceRequest extends Model
             ];
         }
 
-        $daysRemaining = (int) now()->startOfDay()->diffInDays($this->due_date->copy()->startOfDay(), false);
+        /** @var WorkingDayService $workingDayService */
+        $workingDayService = app(WorkingDayService::class);
+        $today = now()->startOfDay();
+        $dueDate = $this->due_date->copy()->startOfDay();
 
-        if ($daysRemaining < 0) {
-            $overdueDays = abs($daysRemaining);
+        if ($today->greaterThan($dueDate)) {
+            $overdueWorkingDays = $workingDayService->countWorkingDaysBetween($this->satker_id, $dueDate, $today);
 
             return [
                 'level' => 'RED',
-                'label' => "Terlambat {$overdueDays} hari",
-                'days_remaining' => $daysRemaining,
+                'label' => $overdueWorkingDays > 0
+                    ? "Terlambat {$overdueWorkingDays} hari kerja"
+                    : 'Melewati Jatuh Tempo',
+                'days_remaining' => $overdueWorkingDays > 0 ? -$overdueWorkingDays : -1,
             ];
         }
+
+        if ($today->equalTo($dueDate)) {
+            return [
+                'level' => 'YELLOW',
+                'label' => 'Jatuh Tempo Hari Ini',
+                'days_remaining' => 0,
+            ];
+        }
+
+        $daysRemaining = $workingDayService->countWorkingDaysBetween($this->satker_id, $today, $dueDate);
 
         if ($daysRemaining <= 1) {
             return [
                 'level' => 'YELLOW',
-                'label' => $daysRemaining === 0 ? 'Jatuh Tempo Hari Ini' : 'H-1 Jatuh Tempo',
+                'label' => $daysRemaining === 0 ? 'Jatuh Tempo Hari Ini' : 'H-1 Hari Kerja',
                 'days_remaining' => $daysRemaining,
             ];
         }
 
         return [
             'level' => 'GREEN',
-            'label' => "Aman ({$daysRemaining} hari lagi)",
+            'label' => "Aman ({$daysRemaining} hari kerja lagi)",
             'days_remaining' => $daysRemaining,
         ];
     }

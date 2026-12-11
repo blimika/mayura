@@ -520,10 +520,15 @@ export default function PublicEventConfirmation({
                                                     e.target.value,
                                                 )
                                             }
-                                            placeholder="081234567890"
+                                            placeholder="081234567890 atau +6591234567"
                                             required
                                             data-test="confirm-wa-input"
                                         />
+                                        <p className="text-xs text-muted-foreground">
+                                            Untuk nomor luar Indonesia, awali
+                                            dengan kode negara (contoh: +60,
+                                            +65, +81, +1).
+                                        </p>
                                         <InputError
                                             message={
                                                 form.errors.invitee_phone_wa
