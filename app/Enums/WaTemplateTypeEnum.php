@@ -10,17 +10,19 @@ enum WaTemplateTypeEnum: string
     case UPDATE_STATUS = 'UPDATE_STATUS';
     case TAMU_DATANG = 'TAMU_DATANG';
     case PENGINGAT_SURVEI = 'PENGINGAT_SURVEI';
+    case SURVEI_SKD = 'SURVEI_SKD';
     case JADWAL_JAGA = 'JADWAL_JAGA';
 
     public function label(): string
     {
         return match ($this) {
             self::UNDANGAN => 'Undangan Kegiatan',
-            self::KUNJUNGAN_BARU => 'Bukti Kunjungan Lobi',
+            self::KUNJUNGAN_BARU => 'Bukti Kunjungan Langsung',
             self::TIKET_BARU => 'Tiket Layanan Baru',
             self::UPDATE_STATUS => 'Pembaruan Status Tiket',
             self::TAMU_DATANG => 'Notifikasi Tamu Datang',
             self::PENGINGAT_SURVEI => 'Pengingat Survei Kepuasan',
+            self::SURVEI_SKD => 'Survei Kebutuhan Data (SKD)',
             self::JADWAL_JAGA => 'Pengingat Jadwal Jaga',
         };
     }

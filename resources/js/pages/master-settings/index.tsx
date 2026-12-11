@@ -3,7 +3,9 @@ import {
     AlertTriangle,
     Building2,
     CheckCircle2,
+    ClipboardList,
     FileText,
+    Globe,
     KeyRound,
     Link2,
     Mail,
@@ -44,6 +46,8 @@ type MasterSettingsData = {
     phone: string;
     wa_gateway_url: string;
     wa_gateway_api_key: string;
+    skd_survey_url: string;
+    bps_website_url: string;
 };
 
 type GatewayStatus = {
@@ -84,6 +88,8 @@ export default function MasterSettingsIndex({
         phone: settings.phone,
         wa_gateway_url: settings.wa_gateway_url,
         wa_gateway_api_key: settings.wa_gateway_api_key,
+        skd_survey_url: settings.skd_survey_url,
+        bps_website_url: settings.bps_website_url,
     });
 
     const testForm = useForm<{
@@ -294,6 +300,92 @@ export default function MasterSettingsIndex({
                                         data-test="input-satker-phone"
                                     />
                                     <InputError message={form.errors.phone} />
+                                </div>
+                            </div>
+
+                            <div className="space-y-4 border-t pt-4">
+                                <div>
+                                    <h3 className="flex items-center gap-1.5 text-sm font-semibold text-foreground">
+                                        <ClipboardList className="size-4 text-mayura-teal" />
+                                        <span>
+                                            Tautan SKD &amp; Website Resmi BPS
+                                        </span>
+                                    </h3>
+                                    <p className="text-xs text-muted-foreground">
+                                        Link Survei Kebutuhan Data (SKD) akan
+                                        dikirim melalui WhatsApp dan Email ke
+                                        responden terpilih, sedangkan URL
+                                        website BPS disertakan pada pesan serta
+                                        informasi portal.
+                                    </p>
+                                </div>
+
+                                <div className="grid gap-4 sm:grid-cols-2">
+                                    <div className="grid gap-2">
+                                        <Label
+                                            htmlFor="ms-skd-survey-url"
+                                            className="flex items-center gap-1.5"
+                                        >
+                                            <Link2 className="size-3.5 text-muted-foreground" />
+                                            <span>Link Survei SKD</span>
+                                        </Label>
+                                        <Input
+                                            id="ms-skd-survey-url"
+                                            type="url"
+                                            value={form.data.skd_survey_url}
+                                            onChange={(e) =>
+                                                form.setData(
+                                                    'skd_survey_url',
+                                                    e.target.value,
+                                                )
+                                            }
+                                            placeholder="https://skd.bps.go.id/SKD2026/web/..."
+                                            className="font-mono text-sm"
+                                            data-test="input-skd-survey-url"
+                                        />
+                                        <InputError
+                                            message={form.errors.skd_survey_url}
+                                        />
+                                        <p className="text-xs text-muted-foreground">
+                                            Tautan kuesioner SKD BPS untuk
+                                            dikirim ke pengunjung/pemohon yang
+                                            layanannya sudah selesai.
+                                        </p>
+                                    </div>
+
+                                    <div className="grid gap-2">
+                                        <Label
+                                            htmlFor="ms-bps-website-url"
+                                            className="flex items-center gap-1.5"
+                                        >
+                                            <Globe className="size-3.5 text-muted-foreground" />
+                                            <span>Link Website Resmi BPS</span>
+                                        </Label>
+                                        <Input
+                                            id="ms-bps-website-url"
+                                            type="url"
+                                            value={form.data.bps_website_url}
+                                            onChange={(e) =>
+                                                form.setData(
+                                                    'bps_website_url',
+                                                    e.target.value,
+                                                )
+                                            }
+                                            placeholder="https://mataramkota.bps.go.id"
+                                            className="font-mono text-sm"
+                                            data-test="input-bps-website-url"
+                                        />
+                                        <InputError
+                                            message={
+                                                form.errors.bps_website_url
+                                            }
+                                        />
+                                        <p className="text-xs text-muted-foreground">
+                                            Alamat website resmi satuan kerja
+                                            BPS (ditampilkan di portal publik
+                                            &amp; pesan SKD).
+                                        </p>
+                                    </div>
                                 </div>
                             </div>
                         </CardContent>

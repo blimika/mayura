@@ -1,17 +1,20 @@
 import { Head, Link, usePage } from '@inertiajs/react';
 import {
     ArrowRight,
+    BookOpen,
     BookOpenCheck,
     Briefcase,
     Building2,
     CheckCircle2,
     Clock,
     FileCheck2,
+    Globe,
     Mail,
     MapPin,
     MessageSquareHeart,
     MonitorPlay,
     Phone,
+    Presentation,
     Search,
     Sparkles,
     Star,
@@ -28,6 +31,8 @@ import {
     CardTitle,
 } from '@/components/ui/card';
 import { dashboard, login } from '@/routes';
+import { index as guideIndex } from '@/routes/guide';
+import { index as presentationIndex } from '@/routes/presentation';
 import { create as createPublicFeedback } from '@/routes/public/feedback';
 import { create as createGuestbook } from '@/routes/public/guestbook';
 import { show as queueDisplayShow } from '@/routes/public/queue-display';
@@ -103,7 +108,7 @@ export default function Welcome({
                   key: 'guestbook',
                   title: 'Buku Tamu Digital',
                   description:
-                      'Check-in kunjungan lobi PST atau Urusan Kantor secara mandiri dan ambil nomor antrean.',
+                      'Check-in kunjungan langsung PST atau Urusan Kantor secara mandiri dan ambil nomor antrean.',
                   cta: 'Isi Buku Tamu',
                   href: createGuestbook(satkerSlug),
                   icon: BookOpenCheck,
@@ -224,6 +229,28 @@ export default function Welcome({
                                     </Button>
                                 </>
                             )}
+                            <Button
+                                variant="ghost"
+                                size="sm"
+                                className="text-slate-100 hover:bg-white/10 hover:text-white"
+                                asChild
+                            >
+                                <Link href={guideIndex()}>
+                                    <BookOpen className="mr-1.5 size-3.5 text-teal-300" />
+                                    Panduan
+                                </Link>
+                            </Button>
+                            <Button
+                                variant="ghost"
+                                size="sm"
+                                className="text-slate-100 hover:bg-white/10 hover:text-white"
+                                asChild
+                            >
+                                <Link href={presentationIndex()}>
+                                    <Presentation className="mr-1.5 size-3.5 text-amber-300" />
+                                    Presentasi
+                                </Link>
+                            </Button>
                             {auth.user ? (
                                 <Button
                                     size="sm"
@@ -265,7 +292,7 @@ export default function Welcome({
                                 <p className="text-sm leading-relaxed text-muted-foreground sm:text-base">
                                     Akses seluruh layanan pengunjung dengan
                                     mudah dalam satu portal: isi buku tamu
-                                    kunjungan lobi, ajukan permohonan data atau
+                                    kunjungan langsung, ajukan permohonan data atau
                                     konsultasi statistik secara daring, lacak
                                     progres tiket layanan, hingga berikan
                                     penilaian kepuasan masyarakat.
@@ -273,7 +300,8 @@ export default function Welcome({
 
                                 {(satker?.address ||
                                     satker?.phone ||
-                                    satker?.email) && (
+                                    satker?.email ||
+                                    satker?.bps_website_url) && (
                                     <div className="flex flex-col gap-1.5 rounded-xl border bg-muted/35 p-3.5 text-xs text-muted-foreground sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-5">
                                         {satker.address && (
                                             <span className="inline-flex items-start gap-1.5">
@@ -292,6 +320,22 @@ export default function Welcome({
                                                 <Mail className="size-3.5 shrink-0 text-mayura-teal" />
                                                 <span>{satker.email}</span>
                                             </span>
+                                        )}
+                                        {satker.bps_website_url && (
+                                            <a
+                                                href={satker.bps_website_url}
+                                                target="_blank"
+                                                rel="noopener noreferrer"
+                                                className="inline-flex items-center gap-1.5 font-medium text-mayura-teal hover:underline"
+                                            >
+                                                <Globe className="size-3.5 shrink-0" />
+                                                <span>
+                                                    {satker.bps_website_url.replace(
+                                                        /^https?:\/\//,
+                                                        '',
+                                                    )}
+                                                </span>
+                                            </a>
                                         )}
                                     </div>
                                 )}
@@ -640,7 +684,7 @@ export default function Welcome({
                                                         variant="outline"
                                                         className="border-mayura-orange/50 font-mono text-xs text-mayura-orange"
                                                     >
-                                                        Kunjungan Lobi
+                                                        Kunjungan Langsung
                                                     </Badge>
                                                 </div>
                                             ))
@@ -669,7 +713,7 @@ export default function Welcome({
                                 </h3>
                                 <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
                                     Siapkan nomor WhatsApp aktif Anda untuk
-                                    registrasi kunjungan lobi (perorangan atau
+                                    registrasi kunjungan langsung (perorangan atau
                                     kelompok) maupun pengajuan layanan daring.
                                 </p>
                             </div>

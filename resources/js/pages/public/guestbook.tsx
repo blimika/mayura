@@ -815,7 +815,7 @@ export default function PublicGuestbook({
                                         requireDemographics
                                         autoFocusPhone
                                         phoneTestId="guestbook-phone-input"
-                                        emailHint="Jika diisi, bukti kunjungan lobi dan pengingat survei kepuasan juga akan dikirim ke email Anda."
+                                        emailHint="Jika diisi, bukti kunjungan langsung dan pengingat survei kepuasan juga akan dikirim ke email Anda."
                                     />
 
                                     {photoEnabled && (

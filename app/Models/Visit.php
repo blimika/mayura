@@ -41,6 +41,10 @@ use Illuminate\Support\Carbon;
  * @property int $call_count
  * @property Carbon|null $checkout_at
  * @property Carbon|null $feedback_reminded_at
+ * @property bool $is_skd_respondent
+ * @property Carbon|null $skd_sent_at
+ * @property int $skd_sent_count
+ * @property int|null $skd_flagged_by
  * @property int|null $handled_by
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
@@ -71,6 +75,10 @@ use Illuminate\Support\Carbon;
     'call_count',
     'checkout_at',
     'feedback_reminded_at',
+    'is_skd_respondent',
+    'skd_sent_at',
+    'skd_sent_count',
+    'skd_flagged_by',
     'handled_by',
 ])]
 class Visit extends Model
@@ -98,6 +106,9 @@ class Visit extends Model
             'call_count' => 'integer',
             'checkout_at' => 'datetime',
             'feedback_reminded_at' => 'datetime',
+            'is_skd_respondent' => 'boolean',
+            'skd_sent_at' => 'datetime',
+            'skd_sent_count' => 'integer',
         ];
     }
 
@@ -155,6 +166,14 @@ class Visit extends Model
     public function handler(): BelongsTo
     {
         return $this->belongsTo(User::class, 'handled_by');
+    }
+
+    /**
+     * @return BelongsTo<User, $this>
+     */
+    public function skdFlagger(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'skd_flagged_by');
     }
 
     /**

@@ -57,4 +57,10 @@ class ServiceRequestPolicy
     {
         return $user->can('service_requests.upload_result') && $this->updateStatus($user, $serviceRequest);
     }
+
+    public function sendSkd(User $user, ServiceRequest $serviceRequest): bool
+    {
+        return ($user->can('service_requests.update_status') || $user->can('visits.update'))
+            && $this->sameSatkerOrSuperAdmin($user, $serviceRequest->satker_id);
+    }
 }

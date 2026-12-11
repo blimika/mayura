@@ -681,7 +681,7 @@ function EmailTemplatePreview({
         switch (templateKey) {
             case 'KUNJUNGAN_BARU':
                 return {
-                    eyebrow: `Bukti Kunjungan Lobi · ${satker.name} (${satker.code})`,
+                    eyebrow: `Bukti Kunjungan Langsung · ${satker.name} (${satker.code})`,
                     heading: 'Nomor Antrian: PST-001',
                     recipientName: 'Andi Wijaya',
                     recipientSubtitle: 'Universitas Mataram',
@@ -793,6 +793,34 @@ function EmailTemplatePreview({
                         },
                     ],
                     ctaLabel: 'Isi Survei Kepuasan Masyarakat',
+                    attachmentLabel: null,
+                };
+            case 'SURVEI_SKD':
+                return {
+                    eyebrow: `Survei Kebutuhan Data (SKD) · ${satker.name} (${satker.code})`,
+                    heading: 'Undangan Responden Survei Kebutuhan Data (SKD)',
+                    recipientName: 'Rina Handayani',
+                    recipientSubtitle: null,
+                    rows: [
+                        {
+                            label: 'Kode Layanan',
+                            value: `VIS-${satker.code}-20261210-004`,
+                            highlight: true,
+                        },
+                        {
+                            label: 'Sumber Layanan',
+                            value: 'Kunjungan Langsung',
+                        },
+                        {
+                            label: 'Jenis Layanan',
+                            value: 'Konsultasi Statistik',
+                        },
+                        {
+                            label: 'Tanggal Layanan',
+                            value: '10/12/2026 09:30 WITA',
+                        },
+                    ],
+                    ctaLabel: 'Isi Survei Kebutuhan Data (SKD)',
                     attachmentLabel: null,
                 };
             default:

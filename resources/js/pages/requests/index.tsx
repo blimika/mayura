@@ -4,15 +4,18 @@ import {
     ArrowUpRight,
     CalendarClock,
     CheckCircle2,
+    ClipboardCheck,
     Clock,
     Lock,
     PanelRightOpen,
     RefreshCw,
     Search,
+    Send,
     Ticket,
     UserCog,
 } from 'lucide-react';
 import { useState } from 'react';
+import { toast } from 'sonner';
 import InputError from '@/components/input-error';
 import { PaginationBar } from '@/components/pagination-bar';
 import { Badge } from '@/components/ui/badge';
@@ -42,7 +45,7 @@ import {
     slaBadgeClass,
 } from '@/lib/service-request-badges';
 import { dashboard } from '@/routes';
-import { assign, index, show, updateStatus } from '@/routes/requests';
+import { assign, index, sendSkd, show, updateStatus } from '@/routes/requests';
 import type {
     PaginatedData,
     PublicEmployeeOption,
@@ -86,6 +89,23 @@ export default function ServiceRequestsIndex({
     const [drawerSection, setDrawerSection] = useState<
         'overview' | 'assign' | 'status'
     >('overview');
+    const [sendingSkdId, setSendingSkdId] = useState<number | null>(null);
+
+    const handleSendSkd = (item: ServiceRequestListItem) => {
+        setSendingSkdId(item.id);
+        router.post(
+            sendSkd.url(item.id),
+            {},
+            {
+                preserveScroll: true,
+                onError: (errors) => {
+                    const first = Object.values(errors)[0];
+                    if (first) toast.error(first);
+                },
+                onFinish: () => setSendingSkdId(null),
+            },
+        );
+    };
 
     const assignForm = useForm({
         assigned_unit_id: '',
@@ -541,16 +561,31 @@ export default function ServiceRequestsIndex({
                                                 </td>
 
                                                 <td className="px-4 py-3 align-top">
-                                                    <Badge
-                                                        variant="outline"
-                                                        className={requestStatusBadgeClass(
-                                                            item.current_status,
+                                                    <div className="flex flex-col items-start gap-1">
+                                                        <Badge
+                                                            variant="outline"
+                                                            className={requestStatusBadgeClass(
+                                                                item.current_status,
+                                                            )}
+                                                        >
+                                                            {
+                                                                item.current_status_label
+                                                            }
+                                                        </Badge>
+                                                        {item.is_skd_respondent && (
+                                                            <Badge
+                                                                variant="outline"
+                                                                className="border-indigo-400/70 bg-indigo-50/80 text-[11px] text-indigo-800 dark:border-indigo-700 dark:bg-indigo-950/40 dark:text-indigo-200"
+                                                                data-test={`request-skd-badge-${item.id}`}
+                                                            >
+                                                                <ClipboardCheck className="mr-1 size-3" />
+                                                                Responden SKD
+                                                                {(item.skd_sent_count ?? 0) > 1
+                                                                    ? ` (${item.skd_sent_count}x)`
+                                                                    : ''}
+                                                            </Badge>
                                                         )}
-                                                    >
-                                                        {
-                                                            item.current_status_label
-                                                        }
-                                                    </Badge>
+                                                    </div>
                                                 </td>
 
                                                 <td className="px-4 py-3 text-right align-top">
@@ -590,6 +625,34 @@ export default function ServiceRequestsIndex({
                                                                 >
                                                                     <RefreshCw className="mr-1 size-3.5" />
                                                                     Status
+                                                                </Button>
+                                                            )}
+                                                        {item.can_send_skd &&
+                                                            item.current_status ===
+                                                                'SELESAI' && (
+                                                                <Button
+                                                                    type="button"
+                                                                    variant="outline"
+                                                                    size="sm"
+                                                                    disabled={
+                                                                        sendingSkdId ===
+                                                                        item.id
+                                                                    }
+                                                                    className="border-indigo-400/70 bg-indigo-50/80 text-indigo-900 hover:bg-indigo-100 dark:border-indigo-700 dark:bg-indigo-950/40 dark:text-indigo-200"
+                                                                    onClick={() =>
+                                                                        handleSendSkd(
+                                                                            item,
+                                                                        )
+                                                                    }
+                                                                    data-test={`send-skd-request-${item.id}`}
+                                                                >
+                                                                    <Send className="mr-1 size-3.5 text-indigo-600 dark:text-indigo-300" />
+                                                                    {sendingSkdId ===
+                                                                    item.id
+                                                                        ? 'Mengirim...'
+                                                                        : item.is_skd_respondent
+                                                                          ? 'Kirim Ulang SKD'
+                                                                          : 'Kirim SKD'}
                                                                 </Button>
                                                             )}
                                                         <Button
@@ -799,6 +862,58 @@ export default function ServiceRequestsIndex({
                                                 </span>
                                             </dd>
                                         </div>
+                                        {drawerItem.current_status ===
+                                            'SELESAI' && (
+                                            <div className="border-t pt-3">
+                                                <dt className="text-xs text-muted-foreground">
+                                                    Survei Kebutuhan Data (SKD)
+                                                </dt>
+                                                <dd className="mt-1.5 flex flex-wrap items-center justify-between gap-2">
+                                                    {drawerItem.is_skd_respondent ? (
+                                                        <Badge
+                                                            variant="outline"
+                                                            className="border-indigo-400/70 bg-indigo-50/80 text-indigo-800 dark:border-indigo-700 dark:bg-indigo-950/40 dark:text-indigo-200"
+                                                        >
+                                                            <ClipboardCheck className="mr-1 size-3.5" />
+                                                            Responden SKD
+                                                            {drawerItem.skd_sent_at
+                                                                ? ` · ${formatRequestDateTime(drawerItem.skd_sent_at)}`
+                                                                : ''}
+                                                        </Badge>
+                                                    ) : (
+                                                        <span className="text-xs text-muted-foreground">
+                                                            Belum dikirim link
+                                                            SKD
+                                                        </span>
+                                                    )}
+                                                    {drawerItem.can_send_skd && (
+                                                        <Button
+                                                            type="button"
+                                                            size="sm"
+                                                            variant="outline"
+                                                            disabled={
+                                                                sendingSkdId ===
+                                                                drawerItem.id
+                                                            }
+                                                            className="border-indigo-400/70 bg-indigo-50/80 text-indigo-900 hover:bg-indigo-100 dark:border-indigo-700 dark:bg-indigo-950/40 dark:text-indigo-200"
+                                                            onClick={() =>
+                                                                handleSendSkd(
+                                                                    drawerItem,
+                                                                )
+                                                            }
+                                                        >
+                                                            <Send className="mr-1.5 size-3.5" />
+                                                            {sendingSkdId ===
+                                                            drawerItem.id
+                                                                ? 'Mengirim...'
+                                                                : drawerItem.is_skd_respondent
+                                                                  ? 'Kirim Ulang SKD'
+                                                                  : 'Kirim Link SKD'}
+                                                        </Button>
+                                                    )}
+                                                </dd>
+                                            </div>
+                                        )}
                                     </dl>
                                 )}
 

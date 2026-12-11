@@ -115,6 +115,7 @@ export type PublicSatkerInfo = {
     address: string;
     phone: string;
     email?: string | null;
+    bps_website_url?: string | null;
     logo_url: string | null;
 };
 
@@ -279,6 +280,9 @@ export type VisitItem = {
     call_count?: number;
     checkout_at: string | null;
     feedback_reminded_at?: string | null;
+    is_skd_respondent?: boolean;
+    skd_sent_at?: string | null;
+    skd_sent_count?: number;
     handled_by: number | null;
     satker?:
         | (Pick<SatkerSummary, 'id' | 'code' | 'name'> & { slug?: string })
@@ -570,12 +574,16 @@ export type ServiceRequestListItem = {
     current_status_label: string;
     due_date: string | null;
     completed_at: string | null;
+    is_skd_respondent?: boolean;
+    skd_sent_at?: string | null;
+    skd_sent_count?: number;
     created_at: string | null;
     result_file_url: string | null;
     sla: SlaIndicator;
     allowed_next_statuses: SelectOption[];
     can_assign: boolean;
     can_update_status: boolean;
+    can_send_skd?: boolean;
     satker?: {
         id: number;
         code: string;
@@ -622,6 +630,9 @@ export type ServiceRequestDetail = {
     current_status_label: string;
     due_date: string | null;
     completed_at: string | null;
+    is_skd_respondent?: boolean;
+    skd_sent_at?: string | null;
+    skd_sent_count?: number;
     created_at: string | null;
     sla: SlaIndicator;
     satker: {
@@ -674,6 +685,7 @@ export type WaTemplateType =
     | 'UPDATE_STATUS'
     | 'TAMU_DATANG'
     | 'PENGINGAT_SURVEI'
+    | 'SURVEI_SKD'
     | 'JADWAL_JAGA';
 
 export type WaNotificationLogItem = {

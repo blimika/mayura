@@ -68,7 +68,7 @@ class VisitConfirmationMail extends Mailable
 
         $this->renderedSubject = $rendered['subject'] !== ''
             ? $rendered['subject']
-            : "[{$appName}] Bukti Kunjungan Lobi — {$this->queueLabel}";
+            : "[{$appName}] Bukti Kunjungan Langsung — {$this->queueLabel}";
         $this->renderedBody = $rendered['body'];
     }
 

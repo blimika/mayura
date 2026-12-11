@@ -25,6 +25,8 @@ use Illuminate\Support\Carbon;
  * @property list<string>|null $education_options
  * @property string|null $wa_gateway_url
  * @property string|null $wa_gateway_api_key
+ * @property string|null $skd_survey_url
+ * @property string|null $bps_website_url
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  */
@@ -43,6 +45,8 @@ use Illuminate\Support\Carbon;
     'education_options',
     'wa_gateway_url',
     'wa_gateway_api_key',
+    'skd_survey_url',
+    'bps_website_url',
 ])]
 class Satker extends Model
 {

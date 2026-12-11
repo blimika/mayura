@@ -130,7 +130,8 @@ export default function NotificationsIndex({
                         <p className="text-sm text-muted-foreground">
                             Riwayat pengiriman pesan WA otomatis (`UNDANGAN`,
                             `KUNJUNGAN_BARU`, `TIKET_BARU`, `UPDATE_STATUS`,
-                            `TAMU_DATANG`, `PENGINGAT_SURVEI`, `JADWAL_JAGA`)
+                            `TAMU_DATANG`, `PENGINGAT_SURVEI`, `SURVEI_SKD`,
+                            `JADWAL_JAGA`)
                             dan aksi kirim ulang.
                         </p>
                     </div>

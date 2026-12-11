@@ -58,10 +58,10 @@ class MessageTemplateService
                     ],
                 ],
                 WaTemplateTypeEnum::KUNJUNGAN_BARU->value => [
-                    'title' => 'Bukti Kunjungan Lobi (Pengunjung)',
-                    'description' => 'Dikirim otomatis ke WhatsApp pengunjung saat pendaftaran kunjungan lobi (PST maupun Urusan Kantor) tercatat.',
+                    'title' => 'Bukti Kunjungan Langsung (Pengunjung)',
+                    'description' => 'Dikirim otomatis ke WhatsApp pengunjung saat pendaftaran kunjungan langsung (PST maupun Urusan Kantor) tercatat.',
                     'default_subject' => null,
-                    'default_body' => "[{{app_name}} {{satker_code}}] Bukti Kunjungan Lobi\n"
+                    'default_body' => "[{{app_name}} {{satker_code}}] Bukti Kunjungan Langsung\n"
                         ."Yth. {{visitor_name}},\n"
                         ."Kunjungan Anda di {{satker_name}} telah kami catat.\n\n"
                         ."Nomor Antrian: {{queue_number}}\n"
@@ -175,6 +175,30 @@ class MessageTemplateService
                         ['key' => 'survey_url', 'label' => 'Tautan Survei SKM', 'sample' => 'https://mayura.bps.go.id/mataram/survei?visit=VIS-5271-20261210-004'],
                     ],
                 ],
+                WaTemplateTypeEnum::SURVEI_SKD->value => [
+                    'title' => 'Undangan Survei Kebutuhan Data (SKD)',
+                    'description' => 'Dikirim ke WhatsApp pengunjung/pemohon yang dipilih sebagai responden SKD setelah menerima layanan.',
+                    'default_subject' => null,
+                    'default_body' => "[{{app_name}} {{satker_code}}] Survei Kebutuhan Data (SKD) BPS\n"
+                        ."Yth. {{visitor_name}},\n\n"
+                        ."Terima kasih telah menggunakan layanan {{service_name}} di {{satker_name}} ({{source_label}} · {{reference_code}}).\n"
+                        ."Anda terpilih sebagai responden Survei Kebutuhan Data (SKD) BPS. Mohon kesediaan Anda untuk mengisi kuesioner SKD melalui tautan berikut:\n"
+                        ."{{skd_url}}\n"
+                        .'{{bps_website_line}}'
+                        ."\nPartisipasi Anda sangat berarti bagi peningkatan kualitas data dan layanan statistik BPS. Terima kasih.",
+                    'placeholders' => [
+                        ['key' => 'app_name', 'label' => 'Nama Aplikasi', 'sample' => 'MAYURA'],
+                        ['key' => 'satker_code', 'label' => 'Kode Satker', 'sample' => '5271'],
+                        ['key' => 'satker_name', 'label' => 'Nama Satker', 'sample' => 'BPS Kota Mataram'],
+                        ['key' => 'visitor_name', 'label' => 'Nama Responden', 'sample' => 'Rina Handayani'],
+                        ['key' => 'reference_code', 'label' => 'Kode Kunjungan / Tiket', 'sample' => 'VIS-5271-20261210-004'],
+                        ['key' => 'source_label', 'label' => 'Sumber Layanan', 'sample' => 'Kunjungan Langsung'],
+                        ['key' => 'service_name', 'label' => 'Jenis Layanan', 'sample' => 'Konsultasi Statistik'],
+                        ['key' => 'skd_url', 'label' => 'Tautan Survei SKD', 'sample' => 'https://skd.bps.go.id/SKD2026/web/5271'],
+                        ['key' => 'bps_website_url', 'label' => 'Website Resmi BPS', 'sample' => 'https://mataramkota.bps.go.id'],
+                        ['key' => 'bps_website_line', 'label' => 'Baris Website BPS (Otomatis)', 'sample' => "\nWebsite Resmi BPS: https://mataramkota.bps.go.id\n"],
+                    ],
+                ],
                 WaTemplateTypeEnum::JADWAL_JAGA->value => [
                     'title' => 'Pengingat Jadwal Petugas Jaga',
                     'description' => 'Dikirim setiap pagi (atau manual) kepada petugas Resepsionis dan Petugas PST yang terjadwal bertugas.',
@@ -222,10 +246,10 @@ class MessageTemplateService
                     ],
                 ],
                 WaTemplateTypeEnum::KUNJUNGAN_BARU->value => [
-                    'title' => 'Email Bukti Kunjungan Lobi',
-                    'description' => 'Dikirim otomatis ke email pengunjung (jika email diisi) saat kunjungan lobi (PST maupun Urusan Kantor) tercatat.',
-                    'default_subject' => '[{{app_name}}] Bukti Kunjungan Lobi — {{queue_number}}',
-                    'default_body' => "Terima kasih telah berkunjung ke {{satker_name}}. Pendaftaran kunjungan lobi Anda telah kami terima dengan nomor antrian {{queue_number}} (Kode Kunjungan: {{visit_code}}).\n\n"
+                    'title' => 'Email Bukti Kunjungan Langsung',
+                    'description' => 'Dikirim otomatis ke email pengunjung (jika email diisi) saat kunjungan langsung (PST maupun Urusan Kantor) tercatat.',
+                    'default_subject' => '[{{app_name}}] Bukti Kunjungan Langsung — {{queue_number}}',
+                    'default_body' => "Terima kasih telah berkunjung ke {{satker_name}}. Pendaftaran kunjungan langsung Anda telah kami terima dengan nomor antrian {{queue_number}} (Kode Kunjungan: {{visit_code}}).\n\n"
                         .'Mohon menunggu panggilan petugas kami di ruang tunggu sesuai nomor antrian yang tertera pada ringkasan di bawah ini.',
                     'placeholders' => [
                         ['key' => 'app_name', 'label' => 'Nama Aplikasi', 'sample' => 'MAYURA'],
@@ -292,6 +316,24 @@ class MessageTemplateService
                         ['key' => 'visit_code', 'label' => 'Kode Kunjungan', 'sample' => 'VIS-5271-20261210-004'],
                         ['key' => 'service_name', 'label' => 'Jenis Layanan', 'sample' => 'Konsultasi Statistik'],
                         ['key' => 'survey_url', 'label' => 'Tautan Survei SKM', 'sample' => 'https://mayura.bps.go.id/mataram/survei?visit=VIS-5271-20261210-004'],
+                    ],
+                ],
+                WaTemplateTypeEnum::SURVEI_SKD->value => [
+                    'title' => 'Email Survei Kebutuhan Data (SKD)',
+                    'description' => 'Dikirim ke email pengunjung/pemohon (jika email diisi) saat petugas mengirimkan tautan Survei Kebutuhan Data (SKD).',
+                    'default_subject' => '[{{app_name}}] Undangan Survei Kebutuhan Data (SKD) — {{reference_code}}',
+                    'default_body' => "Terima kasih telah menerima layanan {{service_name}} di {{satker_name}} ({{source_label}} · {{reference_code}}).\n\n"
+                        .'Anda terpilih sebagai responden Survei Kebutuhan Data (SKD) BPS. Mohon kesediaan Anda meluangkan waktu untuk mengisi kuesioner SKD melalui tombol atau tautan di bawah ini. Masukan Anda sangat berharga untuk meningkatkan kualitas data dan pelayanan statistik BPS.',
+                    'placeholders' => [
+                        ['key' => 'app_name', 'label' => 'Nama Aplikasi', 'sample' => 'MAYURA'],
+                        ['key' => 'satker_code', 'label' => 'Kode Satker', 'sample' => '5271'],
+                        ['key' => 'satker_name', 'label' => 'Nama Satker', 'sample' => 'BPS Kota Mataram'],
+                        ['key' => 'visitor_name', 'label' => 'Nama Responden', 'sample' => 'Rina Handayani'],
+                        ['key' => 'reference_code', 'label' => 'Kode Kunjungan / Tiket', 'sample' => 'VIS-5271-20261210-004'],
+                        ['key' => 'source_label', 'label' => 'Sumber Layanan', 'sample' => 'Kunjungan Langsung'],
+                        ['key' => 'service_name', 'label' => 'Jenis Layanan', 'sample' => 'Konsultasi Statistik'],
+                        ['key' => 'skd_url', 'label' => 'Tautan Survei SKD', 'sample' => 'https://skd.bps.go.id/SKD2026/web/5271'],
+                        ['key' => 'bps_website_url', 'label' => 'Website Resmi BPS', 'sample' => 'https://mataramkota.bps.go.id'],
                     ],
                 ],
             ],

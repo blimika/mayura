@@ -16,6 +16,7 @@ import {
     Play,
     Plus,
     Search,
+    Send,
     Sparkles,
     Star,
     TicketPlus,
@@ -26,6 +27,7 @@ import {
     ZoomIn,
 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
+import { toast } from 'sonner';
 import { ConfirmDeleteDialog } from '@/components/confirm-delete-dialog';
 import {
     CustomFieldsRenderer,
@@ -75,6 +77,7 @@ import {
     index,
     recall as recallVisit,
     remindFeedback,
+    sendSkd,
     store,
     updateFollowUp,
     updateStatus,
@@ -257,6 +260,9 @@ export default function VisitsIndex({
         subtitle: string;
     } | null>(null);
     const [remindingVisitId, setRemindingVisitId] = useState<number | null>(
+        null,
+    );
+    const [sendingSkdVisitId, setSendingSkdVisitId] = useState<number | null>(
         null,
     );
     const [deletingVisit, setDeletingVisit] = useState<VisitItem | null>(null);
@@ -564,7 +570,27 @@ export default function VisitsIndex({
             {},
             {
                 preserveScroll: true,
+                onError: (errors) => {
+                    const first = Object.values(errors)[0];
+                    if (first) toast.error(first);
+                },
                 onFinish: () => setRemindingVisitId(null),
+            },
+        );
+    };
+
+    const handleSendSkd = (visit: VisitItem) => {
+        setSendingSkdVisitId(visit.id);
+        router.post(
+            sendSkd.url(visit.id),
+            {},
+            {
+                preserveScroll: true,
+                onError: (errors) => {
+                    const first = Object.values(errors)[0];
+                    if (first) toast.error(first);
+                },
+                onFinish: () => setSendingSkdVisitId(null),
             },
         );
     };
@@ -692,7 +718,7 @@ export default function VisitsIndex({
                     <div>
                         <h1 className="flex items-center gap-2 text-2xl font-semibold tracking-tight">
                             <BookOpenCheck className="size-6" />
-                            <span>Operasional Kunjungan Lobi</span>
+                            <span>Operasional Kunjungan Langsung</span>
                         </h1>
                         <p className="text-sm text-muted-foreground">
                             Pantau antrean tamu PST, urusan kantor, input manual
@@ -1334,6 +1360,29 @@ export default function VisitsIndex({
                                                                 )}
                                                             </div>
                                                         ))}
+                                                    {visit.is_skd_respondent && (
+                                                        <div className="mt-1.5 space-y-0.5">
+                                                            <Badge
+                                                                variant="outline"
+                                                                className="border-indigo-400/70 bg-indigo-50/80 text-[11px] text-indigo-800 dark:border-indigo-700 dark:bg-indigo-950/40 dark:text-indigo-200"
+                                                                data-test={`visit-skd-badge-${visit.id}`}
+                                                            >
+                                                                <ClipboardCheck className="mr-1 size-3" />
+                                                                Responden SKD
+                                                                {(visit.skd_sent_count ?? 0) > 1
+                                                                    ? ` (${visit.skd_sent_count}x)`
+                                                                    : ''}
+                                                            </Badge>
+                                                            {visit.skd_sent_at && (
+                                                                <div className="text-[11px] text-muted-foreground">
+                                                                    SKD:{' '}
+                                                                    {formatDateTime(
+                                                                        visit.skd_sent_at,
+                                                                    )}
+                                                                </div>
+                                                            )}
+                                                        </div>
+                                                    )}
                                                     {visit.linked_request && (
                                                         <div className="mt-1.5 rounded border bg-muted/40 px-2 py-1 text-xs">
                                                             <div className="font-mono font-medium">
@@ -1533,6 +1582,35 @@ export default function VisitsIndex({
                                                                         : visit.feedback_reminded_at
                                                                           ? 'Ingatkan Lagi'
                                                                           : 'Ingatkan SKM'}
+                                                                </Button>
+                                                            )}
+
+                                                        {canUpdate &&
+                                                            visit.status ===
+                                                                'SELESAI' && (
+                                                                <Button
+                                                                    type="button"
+                                                                    size="sm"
+                                                                    variant="outline"
+                                                                    disabled={
+                                                                        sendingSkdVisitId ===
+                                                                        visit.id
+                                                                    }
+                                                                    className="h-7 border-indigo-400/70 bg-indigo-50/80 px-2 text-xs text-indigo-900 hover:bg-indigo-100 dark:border-indigo-700 dark:bg-indigo-950/40 dark:text-indigo-200"
+                                                                    onClick={() =>
+                                                                        handleSendSkd(
+                                                                            visit,
+                                                                        )
+                                                                    }
+                                                                    data-test={`send-skd-visit-${visit.id}`}
+                                                                >
+                                                                    <Send className="mr-1 size-3.5 text-indigo-600 dark:text-indigo-300" />
+                                                                    {sendingSkdVisitId ===
+                                                                    visit.id
+                                                                        ? 'Mengirim...'
+                                                                        : visit.is_skd_respondent
+                                                                          ? 'Kirim Ulang SKD'
+                                                                          : 'Kirim SKD'}
                                                                 </Button>
                                                             )}
 
@@ -2220,6 +2298,58 @@ export default function VisitsIndex({
                                             </div>
                                         );
                                     })()}
+
+                                {detailVisit.status === 'SELESAI' && (
+                                    <div
+                                        className="space-y-3 rounded-xl border border-indigo-400/50 bg-indigo-50/40 p-4 dark:border-indigo-800 dark:bg-indigo-950/20"
+                                        data-test="drawer-skd-section"
+                                    >
+                                        <div className="flex items-center justify-between gap-2">
+                                            <div className="flex items-center gap-1.5 text-xs font-semibold text-indigo-800 uppercase dark:text-indigo-300">
+                                                <ClipboardCheck className="size-4" />
+                                                <span>
+                                                    Survei Kebutuhan Data (SKD)
+                                                </span>
+                                            </div>
+                                            {detailVisit.is_skd_respondent && (
+                                                <Badge className="bg-indigo-600 text-white">
+                                                    Responden SKD
+                                                    {(detailVisit.skd_sent_count ?? 0) > 1
+                                                        ? ` (${detailVisit.skd_sent_count}x)`
+                                                        : ''}
+                                                </Badge>
+                                            )}
+                                        </div>
+                                        <p className="text-xs text-muted-foreground">
+                                            {detailVisit.is_skd_respondent
+                                                ? `Link SKD terakhir dikirim: ${detailVisit.skd_sent_at ? formatDateTime(detailVisit.skd_sent_at) : '-'}.`
+                                                : 'Kirim tautan Survei Kebutuhan Data (SKD) melalui WhatsApp & Email untuk menandai kunjungan ini sebagai Responden SKD.'}
+                                        </p>
+                                        {canUpdate && (
+                                            <Button
+                                                type="button"
+                                                size="sm"
+                                                disabled={
+                                                    sendingSkdVisitId ===
+                                                    detailVisit.id
+                                                }
+                                                className="bg-indigo-600 text-white hover:bg-indigo-700"
+                                                onClick={() =>
+                                                    handleSendSkd(detailVisit)
+                                                }
+                                                data-test={`drawer-send-skd-visit-${detailVisit.id}`}
+                                            >
+                                                <Send className="mr-1.5 size-3.5" />
+                                                {sendingSkdVisitId ===
+                                                detailVisit.id
+                                                    ? 'Mengirim Link SKD...'
+                                                    : detailVisit.is_skd_respondent
+                                                      ? 'Kirim Ulang Link SKD'
+                                                      : 'Kirim Link SKD'}
+                                            </Button>
+                                        )}
+                                    </div>
+                                )}
 
                                 {(!canUpdate ||
                                     detailVisit.status === 'BATAL') &&

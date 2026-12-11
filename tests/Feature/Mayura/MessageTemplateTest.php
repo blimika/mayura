@@ -60,14 +60,14 @@ class MessageTemplateTest extends TestCase
         $this->actingAs($operator)->get(route('message-templates.index'))->assertForbidden();
         $this->actingAs($viewer)->get(route('message-templates.index'))->assertForbidden();
 
-        // Admin views template page (7 WA + 5 Email = 12 templates)
+        // Admin views template page (8 WA + 6 Email = 14 templates)
         $this->actingAs($admin)
             ->get(route('message-templates.index'))
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
                 ->component('message-templates/index')
                 ->where('satker.code', '5271')
-                ->has('templates', 12),
+                ->has('templates', 14),
             );
 
         // Customize WhatsApp UNDANGAN template
@@ -191,7 +191,7 @@ class MessageTemplateTest extends TestCase
 
         $this->actingAs($admin)
             ->put(route('message-templates.update', ['channel' => 'email', 'templateKey' => WaTemplateTypeEnum::KUNJUNGAN_BARU->value]), [
-                'subject' => 'Kunjungan Lobi Custom {{queue_number}}',
+                'subject' => 'Kunjungan Langsung Custom {{queue_number}}',
                 'body' => 'Halo {{visitor_name}}, antrian Anda {{queue_number}} untuk {{service_name}}.',
             ])
             ->assertRedirect(route('message-templates.index'));
@@ -242,7 +242,7 @@ class MessageTemplateTest extends TestCase
             $html = $mail->render();
 
             return $mail->hasTo('nadia@example.id')
-                && $mail->envelope()->subject === 'Kunjungan Lobi Custom PST-001'
+                && $mail->envelope()->subject === 'Kunjungan Langsung Custom PST-001'
                 && str_contains($mail->renderedBody, 'Halo Nadia Putri, antrian Anda PST-001 untuk Konsultasi Statistik.')
                 && str_contains($html, 'PST-001');
         });

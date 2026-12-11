@@ -49,6 +49,8 @@ class MasterSettingsController extends Controller
                 'phone' => $satker->phone ?? '',
                 'wa_gateway_url' => $satker->wa_gateway_url ?? '',
                 'wa_gateway_api_key' => $satker->wa_gateway_api_key ?? '',
+                'skd_survey_url' => $satker->skd_survey_url ?? '',
+                'bps_website_url' => $satker->bps_website_url ?? '',
             ],
             'gatewayStatus' => [
                 'driver' => $gateway['driver'],
@@ -75,6 +77,8 @@ class MasterSettingsController extends Controller
             'phone' => $satker->phone,
             'wa_gateway_url' => $satker->wa_gateway_url,
             'wa_gateway_api_key_configured' => filled($satker->wa_gateway_api_key),
+            'skd_survey_url' => $satker->skd_survey_url,
+            'bps_website_url' => $satker->bps_website_url,
         ];
 
         $appName = trim((string) $validated['app_name']);
@@ -92,6 +96,12 @@ class MasterSettingsController extends Controller
         $waApiKey = isset($validated['wa_gateway_api_key']) && trim((string) $validated['wa_gateway_api_key']) !== ''
             ? trim((string) $validated['wa_gateway_api_key'])
             : null;
+        $skdSurveyUrl = isset($validated['skd_survey_url']) && trim((string) $validated['skd_survey_url']) !== ''
+            ? trim((string) $validated['skd_survey_url'])
+            : null;
+        $bpsWebsiteUrl = isset($validated['bps_website_url']) && trim((string) $validated['bps_website_url']) !== ''
+            ? trim((string) $validated['bps_website_url'])
+            : null;
 
         $satker->update([
             'app_name' => $appName,
@@ -101,6 +111,8 @@ class MasterSettingsController extends Controller
             'phone' => $phone,
             'wa_gateway_url' => $waUrl,
             'wa_gateway_api_key' => $waApiKey,
+            'skd_survey_url' => $skdSurveyUrl,
+            'bps_website_url' => $bpsWebsiteUrl,
         ]);
 
         AuditLogger::record(
@@ -120,6 +132,8 @@ class MasterSettingsController extends Controller
                     'phone' => $satker->phone,
                     'wa_gateway_url' => $satker->wa_gateway_url,
                     'wa_gateway_api_key_configured' => filled($satker->wa_gateway_api_key),
+                    'skd_survey_url' => $satker->skd_survey_url,
+                    'bps_website_url' => $satker->bps_website_url,
                 ],
             ],
         );

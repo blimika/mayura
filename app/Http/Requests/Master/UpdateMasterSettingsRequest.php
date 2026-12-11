@@ -30,6 +30,8 @@ class UpdateMasterSettingsRequest extends FormRequest
             'phone' => ['nullable', 'string', 'max:30'],
             'wa_gateway_url' => ['nullable', 'url:http,https', 'max:500'],
             'wa_gateway_api_key' => ['nullable', 'string', 'max:500'],
+            'skd_survey_url' => ['nullable', 'url:http,https', 'max:500'],
+            'bps_website_url' => ['nullable', 'url:http,https', 'max:500'],
         ];
     }
 
@@ -44,6 +46,8 @@ class UpdateMasterSettingsRequest extends FormRequest
             'address.required' => 'Alamat satker wajib diisi.',
             'email.email' => 'Format email satker tidak valid.',
             'wa_gateway_url.url' => 'URL WA Gateway harus berupa alamat HTTP/HTTPS yang valid.',
+            'skd_survey_url.url' => 'Link Survei SKD harus berupa alamat HTTP/HTTPS yang valid.',
+            'bps_website_url.url' => 'Link Website BPS harus berupa alamat HTTP/HTTPS yang valid.',
         ];
     }
 }

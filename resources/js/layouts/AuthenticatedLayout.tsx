@@ -1,10 +1,12 @@
 import { Link, usePage } from '@inertiajs/react';
 import {
+    BookOpen,
     BookOpenCheck,
     Briefcase,
     Building2,
     CalendarClock,
     CalendarDays,
+    ClipboardCheck,
     ClipboardList,
     Contact,
     FileSpreadsheet,
@@ -13,6 +15,7 @@ import {
     MailPlus,
     MessageSquareText,
     Network,
+    Presentation,
     QrCode,
     Settings,
     ShieldCheck,
@@ -46,15 +49,18 @@ import { dashboard } from '@/routes';
 import { index as auditLogsIndex } from '@/routes/audit-logs';
 import { index as dutySchedulesIndex } from '@/routes/duty-schedules';
 import { index as eventsIndex } from '@/routes/events';
+import { index as guideIndex } from '@/routes/guide';
 import { verify as invitationsVerify } from '@/routes/invitations';
 import { edit as masterSettingsEdit } from '@/routes/master-settings';
 import { index as messageTemplatesIndex } from '@/routes/message-templates';
 import { index as notificationsIndex } from '@/routes/notifications';
+import { index as presentationIndex } from '@/routes/presentation';
 import { index as profileOptionsIndex } from '@/routes/profile-options';
 import { index as reportsIndex } from '@/routes/reports';
 import { index as requestsIndex } from '@/routes/requests';
 import { index as satkersIndex } from '@/routes/satkers';
 import { index as serviceTypesIndex } from '@/routes/service-types';
+import { index as skdRespondentsIndex } from '@/routes/skd-respondents';
 import { index as unitsIndex } from '@/routes/units';
 import { index as usersIndex } from '@/routes/users';
 import { index as visitorsIndex } from '@/routes/visitors';
@@ -107,7 +113,7 @@ export function AuthenticatedLayout({
 
     if (hasPermission('visits.view')) {
         operationalNavItems.push({
-            title: 'Kunjungan Lobi',
+            title: 'Kunjungan Langsung',
             href: visitsIndex(),
             icon: BookOpenCheck,
         });
@@ -118,6 +124,17 @@ export function AuthenticatedLayout({
             title: 'Tiket Layanan',
             href: requestsIndex(),
             icon: Ticket,
+        });
+    }
+
+    if (
+        hasPermission('visits.view') ||
+        hasPermission('service_requests.view')
+    ) {
+        operationalNavItems.push({
+            title: 'Responden SKD',
+            href: skdRespondentsIndex(),
+            icon: ClipboardCheck,
         });
     }
 
@@ -248,6 +265,19 @@ export function AuthenticatedLayout({
             icon: Settings,
         });
     }
+
+    const helpNavItems: NavItem[] = [
+        {
+            title: 'Pedoman Penggunaan',
+            href: guideIndex(),
+            icon: BookOpen,
+        },
+        {
+            title: 'Materi Presentasi',
+            href: presentationIndex(),
+            icon: Presentation,
+        },
+    ];
 
     const primaryRole = roles[0] ?? 'user';
 
@@ -420,6 +450,34 @@ export function AuthenticatedLayout({
                             </SidebarMenu>
                         </SidebarGroup>
                     )}
+
+                    <SidebarSeparator className="mx-3 my-0.5 bg-white/10" />
+
+                    <SidebarGroup
+                        className="px-2 py-0"
+                        data-test="sidebar-group-panduan"
+                    >
+                        <SidebarGroupLabel className="text-[11px] font-semibold tracking-wider text-sidebar-foreground/60 uppercase">
+                            Bantuan &amp; Panduan
+                        </SidebarGroupLabel>
+                        <SidebarMenu>
+                            {helpNavItems.map((item) => (
+                                <SidebarMenuItem key={item.title}>
+                                    <SidebarMenuButton
+                                        asChild
+                                        isActive={isCurrentUrl(item.href)}
+                                        tooltip={{ children: item.title }}
+                                        className="rounded-lg transition-colors hover:bg-white/10 hover:text-white data-[active=true]:bg-mayura-teal data-[active=true]:font-semibold data-[active=true]:text-white data-[active=true]:shadow-xs"
+                                    >
+                                        <Link href={item.href}>
+                                            {item.icon && <item.icon />}
+                                            <span>{item.title}</span>
+                                        </Link>
+                                    </SidebarMenuButton>
+                                </SidebarMenuItem>
+                            ))}
+                        </SidebarMenu>
+                    </SidebarGroup>
                 </SidebarContent>
 
                 <SidebarFooter className="border-t border-sidebar-border pt-3">

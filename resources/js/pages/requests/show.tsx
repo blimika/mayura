@@ -1,14 +1,17 @@
-import { Head, Link, useForm } from '@inertiajs/react';
+import { Head, Link, router, useForm } from '@inertiajs/react';
 import {
     ArrowLeft,
+    ClipboardCheck,
     Contact,
     Download,
     ExternalLink,
     Lock,
     RefreshCw,
+    Send,
     UserCog,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { toast } from 'sonner';
 import InputError from '@/components/input-error';
 import { TrackingTimeline } from '@/components/TrackingTimeline';
 import { Badge } from '@/components/ui/badge';
@@ -37,6 +40,7 @@ import {
     assign,
     file as requestFileRoute,
     index as requestsIndex,
+    sendSkd,
     show,
     updateStatus,
 } from '@/routes/requests';
@@ -58,6 +62,7 @@ type Props = {
         assign: boolean;
         update_status: boolean;
         upload_result: boolean;
+        send_skd?: boolean;
     };
 };
 
@@ -150,6 +155,24 @@ export default function ServiceRequestShow({
               type: 'attachment',
           })
         : null;
+    const [sendingSkd, setSendingSkd] = useState(false);
+
+    const handleSendSkd = () => {
+        setSendingSkd(true);
+        router.post(
+            sendSkd.url(serviceRequest.id),
+            {},
+            {
+                preserveScroll: true,
+                onError: (errors) => {
+                    const first = Object.values(errors)[0];
+                    if (first) toast.error(first);
+                },
+                onFinish: () => setSendingSkd(false),
+            },
+        );
+    };
+
     const resultHref = serviceRequest.result_file_url
         ? requestFileRoute.url({
               serviceRequest: serviceRequest.id,
@@ -172,9 +195,40 @@ export default function ServiceRequestShow({
                         <Badge variant="outline">
                             {REQUEST_CHANNEL_LABELS[serviceRequest.channel]}
                         </Badge>
+                        {serviceRequest.is_skd_respondent && (
+                            <Badge
+                                variant="outline"
+                                className="border-indigo-400/70 bg-indigo-50/80 text-indigo-800 dark:border-indigo-700 dark:bg-indigo-950/40 dark:text-indigo-200"
+                                data-test="show-request-skd-badge"
+                            >
+                                <ClipboardCheck className="mr-1 size-3.5" />
+                                Responden SKD
+                                {(serviceRequest.skd_sent_count ?? 0) > 1
+                                    ? ` (${serviceRequest.skd_sent_count}x)`
+                                    : ''}
+                            </Badge>
+                        )}
                     </div>
 
                     <div className="flex flex-wrap gap-2">
+                        {can.send_skd &&
+                            serviceRequest.current_status === 'SELESAI' && (
+                                <Button
+                                    type="button"
+                                    size="sm"
+                                    disabled={sendingSkd}
+                                    className="bg-indigo-600 text-white hover:bg-indigo-700"
+                                    onClick={handleSendSkd}
+                                    data-test="show-send-skd-btn"
+                                >
+                                    <Send className="mr-1.5 size-4" />
+                                    {sendingSkd
+                                        ? 'Mengirim SKD...'
+                                        : serviceRequest.is_skd_respondent
+                                          ? 'Kirim Ulang Link SKD'
+                                          : 'Kirim Link SKD'}
+                                </Button>
+                            )}
                         {resultHref && (
                             <Button variant="outline" size="sm" asChild>
                                 <a href={resultHref}>

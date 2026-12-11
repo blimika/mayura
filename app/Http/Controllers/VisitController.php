@@ -19,6 +19,7 @@ use App\Models\ServiceType;
 use App\Models\Unit;
 use App\Models\User;
 use App\Models\Visit;
+use App\Services\SkdSurveyService;
 use App\Services\VisitorOptionService;
 use App\Services\VisitService;
 use App\Support\AuditLogger;
@@ -340,6 +341,44 @@ class VisitController extends Controller
         );
     }
 
+    public function sendSkd(
+        Request $request,
+        Visit $visit,
+        SkdSurveyService $skdSurveyService,
+    ): RedirectResponse {
+        $this->authorize('update', $visit);
+
+        /** @var User $actor */
+        $actor = $request->user();
+        $result = $skdSurveyService->sendForVisit($visit, $actor, $request);
+        $log = $result['wa_log'];
+        $emailSent = $result['email_sent'];
+        $recipientEmail = $result['recipient_email'];
+        $waSucceeded = $log !== null && $log->status !== WaLogStatusEnum::FAILED;
+
+        if (! $waSucceeded && ! $emailSent) {
+            $phoneInfo = $log !== null ? " ({$log->recipient_phone})" : '';
+
+            return back()->with(
+                'error',
+                "Link Survei SKD untuk {$visit->visit_code} gagal dikirim ke gateway WhatsApp{$phoneInfo} maupun email.",
+            );
+        }
+
+        $channels = [];
+        if ($waSucceeded) {
+            $channels[] = "WhatsApp {$log->recipient_phone}";
+        }
+        if ($emailSent && $recipientEmail !== null) {
+            $channels[] = "email {$recipientEmail}";
+        }
+
+        return back()->with(
+            'success',
+            "Link Survei SKD berhasil dikirim ke ".implode(' dan ', $channels)." dan kunjungan {$visit->visit_code} ditandai sebagai Responden SKD.",
+        );
+    }
+
     public function escalate(
         EscalateVisitRequest $request,
         Visit $visit,
@@ -353,7 +392,7 @@ class VisitController extends Controller
 
         return back()->with(
             'success',
-            "Tiket lanjutan {$ticket->ticket_number} berhasil dibuat (PIN: {$ticket->tracking_pin}). Kunjungan lobi ditandai selesai.",
+            "Tiket lanjutan {$ticket->ticket_number} berhasil dibuat (PIN: {$ticket->tracking_pin}). Kunjungan langsung ditandai selesai.",
         );
     }
 

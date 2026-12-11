@@ -20,21 +20,16 @@ class DefaultSatkerSeeder extends Seeder
             [
                 'slug' => 'mataram',
                 'name' => 'BPS Kota Mataram',
-                'address' => 'Jl. Raya Pemuda No. 59B, Dasan Agung Baru, Kec. Selaparang, Kota Mataram, NTB 83125',
-                'phone' => '(0370) 635785',
+                'address' => 'Jalan Jendral Sudirman No. 71, Kel. Rembiga, Kec. Selaparang, Kota Mataram, NTB 83125',
+                'phone' => '(0370) 642544',
                 'logo_url' => null,
                 'is_active' => true,
             ],
         );
 
         $unitsData = [
-            ['code' => 'PST', 'name' => 'Pelayanan Statistik Terpadu', 'is_pst' => true],
-            ['code' => 'UMUM', 'name' => 'Subbagian Umum', 'is_pst' => false],
-            ['code' => 'IPDS', 'name' => 'Integrasi Pengolahan dan Diseminasi Statistik', 'is_pst' => false],
-            ['code' => 'SOSIAL', 'name' => 'Statistik Sosial', 'is_pst' => false],
-            ['code' => 'PRODUKSI', 'name' => 'Statistik Produksi', 'is_pst' => false],
-            ['code' => 'DISTRIBUSI', 'name' => 'Statistik Distribusi', 'is_pst' => false],
-            ['code' => 'NERACA', 'name' => 'Neraca Wilayah dan Analisis Statistik', 'is_pst' => false],
+            ['code' => 'KEPALA', 'name' => 'Kepala BPS', 'is_pst' => false],
+            ['code' => 'KANTOR', 'name' => 'Kantor', 'is_pst' => false],
         ];
 
         /** @var array<string, Unit> $units */
@@ -207,45 +202,45 @@ class DefaultSatkerSeeder extends Seeder
             );
         }
 
-        $defaultPassword = Hash::make('password');
+        $defaultPassword = Hash::make('1');
 
         $demoAccounts = [
             [
-                'username' => 'superadmin',
-                'email' => 'superadmin@mayura.bps.go.id',
-                'nip' => '199001012015031001',
-                'full_name' => 'Super Admin MAYURA',
-                'phone_wa' => '081139005271',
+                'username' => 'super',
+                'email' => 'super@mayura.test',
+                'nip' => '000000000000000000',
+                'full_name' => 'Super Admin',
+                'phone_wa' => '000000000000',
                 'satker_id' => null,
                 'unit_id' => null,
                 'role' => RoleEnum::SUPER_ADMIN,
             ],
             [
-                'username' => 'admin5271',
-                'email' => 'admin5271@bps.go.id',
-                'nip' => '198805152012121002',
-                'full_name' => 'Admin BPS Kota Mataram',
-                'phone_wa' => '081239005271',
+                'username' => 'admin',
+                'email' => 'admin@mayura.test',
+                'nip' => '000000000000000000',
+                'full_name' => 'Admin Satker',
+                'phone_wa' => '0000000000',
                 'satker_id' => $mataram->id,
                 'unit_id' => $units['UMUM']->id,
                 'role' => RoleEnum::ADMIN,
             ],
             [
-                'username' => 'operator5271',
-                'email' => 'operator5271@bps.go.id',
-                'nip' => '199508202019032003',
-                'full_name' => 'Operator PST Mataram',
-                'phone_wa' => '081339005271',
+                'username' => 'operator',
+                'email' => 'operator@mayura.test',
+                'nip' => '000000000000000000',
+                'full_name' => 'Operator',
+                'phone_wa' => '0000000000',
                 'satker_id' => $mataram->id,
                 'unit_id' => $units['PST']->id,
                 'role' => RoleEnum::OPERATOR,
             ],
             [
-                'username' => 'viewer5271',
-                'email' => 'viewer5271@bps.go.id',
-                'nip' => '197803102003121004',
-                'full_name' => 'Kepala BPS Kota Mataram',
-                'phone_wa' => '081439005271',
+                'username' => 'viewer',
+                'email' => 'viewer@mayura.test',
+                'nip' => '000000000000000000',
+                'full_name' => 'Viewer Demo',
+                'phone_wa' => '0000000000',
                 'satker_id' => $mataram->id,
                 'unit_id' => null,
                 'role' => RoleEnum::VIEWER,

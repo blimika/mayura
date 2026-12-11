@@ -907,7 +907,7 @@ class VisitService
             try {
                 Mail::to((string) $visitor->email)->send(new VisitConfirmationMail($visit));
             } catch (Throwable $exception) {
-                Log::warning('[MAYURA Mail] Gagal mengirim email bukti kunjungan lobi.', [
+                Log::warning('[MAYURA Mail] Gagal mengirim email bukti kunjungan langsung.', [
                     'visit_id' => $visit->id,
                     'visit_code' => $visit->visit_code,
                     'email' => $visitor->email,

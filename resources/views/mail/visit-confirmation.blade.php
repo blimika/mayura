@@ -2,13 +2,13 @@
 <html lang="id">
 <head>
     <meta charset="utf-8">
-    <title>Bukti Kunjungan Lobi — {{ $queueLabel }}</title>
+    <title>Bukti Kunjungan Langsung — {{ $queueLabel }}</title>
 </head>
 <body style="font-family: Arial, Helvetica, sans-serif; font-size: 14px; color: #1f2937; line-height: 1.6; margin: 0; padding: 24px; background-color: #f8fafc;">
     <div style="max-width: 600px; margin: 0 auto; background-color: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden;">
         <div style="background-color: #0b2447; color: #ffffff; padding: 20px 24px;">
             <div style="font-size: 12px; text-transform: uppercase; letter-spacing: 0.8px; color: #5eead4;">
-                Bukti Kunjungan Lobi · {{ $satker->name }} ({{ $satker->code }})
+                Bukti Kunjungan Langsung · {{ $satker->name }} ({{ $satker->code }})
             </div>
             <h1 style="margin: 6px 0 0; font-size: 20px; font-weight: 700; letter-spacing: 0.5px;">
                 Nomor Antrian: {{ $queueLabel }}
@@ -23,7 +23,7 @@
                 @endif
             </p>
 
-            <div style="margin: 12px 0 16px; white-space: pre-line;">{!! nl2br(e($customBody ?? 'Pendaftaran kunjungan lobi Anda telah tercatat.')) !!}</div>
+            <div style="margin: 12px 0 16px; white-space: pre-line;">{!! nl2br(e($customBody ?? 'Pendaftaran kunjungan langsung Anda telah tercatat.')) !!}</div>
 
             <table style="width: 100%; border-collapse: collapse; margin: 16px 0; background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px;">
                 <tr>

@@ -8,6 +8,7 @@ import {
     CalendarClock,
     CalendarDays,
     CheckCircle2,
+    ClipboardCheck,
     ClipboardList,
     Clock,
     Contact,
@@ -59,6 +60,7 @@ import { index as reportsIndex } from '@/routes/reports';
 import { index as requestsIndex } from '@/routes/requests';
 import { index as satkersIndex } from '@/routes/satkers';
 import { index as serviceTypesIndex } from '@/routes/service-types';
+import { index as skdRespondentsIndex } from '@/routes/skd-respondents';
 import { index as unitsIndex } from '@/routes/units';
 import { index as usersIndex } from '@/routes/users';
 import { index as visitorsIndex } from '@/routes/visitors';
@@ -534,7 +536,7 @@ export default function Dashboard({
                             <CardHeader className="flex flex-row items-start justify-between pb-2">
                                 <div>
                                     <CardTitle className="text-xs font-bold tracking-wider text-muted-foreground uppercase">
-                                        Kunjungan Lobi
+                                        Kunjungan Langsung
                                     </CardTitle>
                                     <p className="mt-0.5 text-[11px] text-muted-foreground">
                                         Hari ini vs bulan ini
@@ -933,7 +935,7 @@ export default function Dashboard({
                     </section>
                 )}
 
-                {/* Row 3: Aktivitas Kunjungan Lobi Terbaru & Petugas Jaga Hari Ini */}
+                {/* Row 3: Aktivitas Kunjungan Langsung Terbaru & Petugas Jaga Hari Ini */}
                 {(showLobbyPanel || todayDutyRoster) && (
                     <section className="grid gap-6 lg:grid-cols-12">
                         {showLobbyPanel && (
@@ -952,7 +954,7 @@ export default function Dashboard({
                                                 <Activity className="size-4" />
                                             </span>
                                             <span>
-                                                Aktivitas Kunjungan Lobi Terbaru
+                                                Aktivitas Kunjungan Langsung Terbaru
                                             </span>
                                         </CardTitle>
                                         <CardDescription className="mt-0.5 text-xs">
@@ -1009,7 +1011,7 @@ export default function Dashboard({
                                         <div className="flex flex-col items-center justify-center p-8 text-center">
                                             <BookOpenCheck className="size-8 text-muted-foreground/40" />
                                             <p className="mt-2 text-xs text-muted-foreground">
-                                                Belum ada data kunjungan lobi
+                                                Belum ada data kunjungan langsung
                                                 tercatat.
                                             </p>
                                         </div>
@@ -1263,7 +1265,7 @@ export default function Dashboard({
                                                 >
                                                     <Link href={visitsIndex()}>
                                                         <BookOpenCheck className="mr-1.5 size-4" />
-                                                        Kunjungan Lobi
+                                                        Kunjungan Langsung
                                                     </Link>
                                                 </Button>
                                             )}
@@ -1280,6 +1282,23 @@ export default function Dashboard({
                                                     >
                                                         <Ticket className="mr-1.5 size-4 text-mayura-teal" />
                                                         Tiket Layanan
+                                                    </Link>
+                                                </Button>
+                                            )}
+                                            {(hasPermission('visits.view') ||
+                                                hasPermission(
+                                                    'service_requests.view',
+                                                )) && (
+                                                <Button
+                                                    variant="outline"
+                                                    size="sm"
+                                                    asChild
+                                                >
+                                                    <Link
+                                                        href={skdRespondentsIndex()}
+                                                    >
+                                                        <ClipboardCheck className="mr-1.5 size-4 text-indigo-600 dark:text-indigo-400" />
+                                                        Responden SKD
                                                     </Link>
                                                 </Button>
                                             )}
@@ -1575,7 +1594,7 @@ export default function Dashboard({
                                 {isMultiSatker
                                     ? hasRole('super_admin')
                                         ? 'Sebagai Super Admin, gunakan Satker Switcher di pojok kanan atas untuk menyaring atau mengelola data satker tertentu.'
-                                        : 'Seluruh data pengunjung, kunjungan lobi, dan kegiatan otomatis terisolasi ke Satker Anda.'
+                                        : 'Seluruh data pengunjung, kunjungan langsung, dan kegiatan otomatis terisolasi ke Satker Anda.'
                                     : `Operasional sistem berjalan terpusat pada ${activeSatker ? `${activeSatker.name} (${activeSatker.code})` : 'satu satuan kerja aktif'}.`}
                             </p>
                         </CardContent>

@@ -168,7 +168,7 @@ class ReportExportService
             ->get()
             ->map(function (Feedback $fb): array {
                 $isVisit = $fb->visit_id !== null;
-                $sourceType = $isVisit ? 'Kunjungan Lobi' : 'Tiket Layanan';
+                $sourceType = $isVisit ? 'Kunjungan Langsung' : 'Tiket Layanan';
                 $refCode = $isVisit
                     ? ($fb->visit->visit_code ?? '-')
                     : ($fb->serviceRequest->ticket_number ?? '-');

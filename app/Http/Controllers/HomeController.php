@@ -49,6 +49,7 @@ class HomeController extends Controller
                 'address' => $defaultSatker->address,
                 'phone' => $defaultSatker->phone,
                 'email' => $defaultSatker->email,
+                'bps_website_url' => $defaultSatker->bps_website_url,
                 'logo_url' => $defaultSatker->logo_url,
             ];
 

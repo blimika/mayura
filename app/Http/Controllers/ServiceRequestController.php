@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Enums\RequestChannelEnum;
 use App\Enums\RequestStatusEnum;
 use App\Enums\RoleEnum;
+use App\Enums\WaLogStatusEnum;
 use App\Http\Requests\Operational\AssignServiceRequestRequest;
 use App\Http\Requests\Operational\UpdateServiceRequestStatusRequest;
 use App\Models\RequestTrackingLog;
@@ -13,6 +14,7 @@ use App\Models\ServiceRequest;
 use App\Models\Unit;
 use App\Models\User;
 use App\Services\ServiceRequestService;
+use App\Services\SkdSurveyService;
 use App\Support\SatkerContext;
 use App\Support\StoredFileDownloader;
 use Illuminate\Database\Eloquent\Builder;
@@ -104,6 +106,9 @@ class ServiceRequestController extends Controller
                 'current_status_label' => $item->current_status->label(),
                 'due_date' => $item->due_date?->format('Y-m-d'),
                 'completed_at' => $item->completed_at?->toIso8601String(),
+                'is_skd_respondent' => $item->is_skd_respondent,
+                'skd_sent_at' => $item->skd_sent_at?->toIso8601String(),
+                'skd_sent_count' => $item->skd_sent_count,
                 'created_at' => $item->created_at?->toIso8601String(),
                 'result_file_url' => $item->result_file_url,
                 'sla' => $item->slaIndicator(),
@@ -116,6 +121,7 @@ class ServiceRequestController extends Controller
                 ),
                 'can_assign' => $actor->can('assign', $item),
                 'can_update_status' => $actor->can('updateStatus', $item),
+                'can_send_skd' => $actor->can('sendSkd', $item),
                 'satker' => $item->satker ? [
                     'id' => $item->satker->id,
                     'code' => $item->satker->code,
@@ -255,6 +261,9 @@ class ServiceRequestController extends Controller
                 'current_status_label' => $serviceRequest->current_status->label(),
                 'due_date' => $serviceRequest->due_date?->format('Y-m-d'),
                 'completed_at' => $serviceRequest->completed_at?->toIso8601String(),
+                'is_skd_respondent' => $serviceRequest->is_skd_respondent,
+                'skd_sent_at' => $serviceRequest->skd_sent_at?->toIso8601String(),
+                'skd_sent_count' => $serviceRequest->skd_sent_count,
                 'created_at' => $serviceRequest->created_at?->toIso8601String(),
                 'sla' => $serviceRequest->slaIndicator(),
                 'satker' => $serviceRequest->satker ? [
@@ -316,6 +325,7 @@ class ServiceRequestController extends Controller
                 'assign' => $actor->can('assign', $serviceRequest),
                 'update_status' => $actor->can('updateStatus', $serviceRequest),
                 'upload_result' => $actor->can('uploadResult', $serviceRequest),
+                'send_skd' => $actor->can('sendSkd', $serviceRequest),
             ],
         ]);
     }
@@ -378,6 +388,44 @@ class ServiceRequestController extends Controller
         return back()->with(
             'success',
             "Status tiket {$serviceRequest->ticket_number} diubah menjadi {$newStatus->label()}.",
+        );
+    }
+
+    public function sendSkd(
+        Request $request,
+        ServiceRequest $serviceRequest,
+        SkdSurveyService $skdSurveyService,
+    ): RedirectResponse {
+        $this->authorize('sendSkd', $serviceRequest);
+
+        /** @var User $actor */
+        $actor = $request->user();
+        $result = $skdSurveyService->sendForServiceRequest($serviceRequest, $actor, $request);
+        $log = $result['wa_log'];
+        $emailSent = $result['email_sent'];
+        $recipientEmail = $result['recipient_email'];
+        $waSucceeded = $log !== null && $log->status !== WaLogStatusEnum::FAILED;
+
+        if (! $waSucceeded && ! $emailSent) {
+            $phoneInfo = $log !== null ? " ({$log->recipient_phone})" : '';
+
+            return back()->with(
+                'error',
+                "Link Survei SKD untuk {$serviceRequest->ticket_number} gagal dikirim ke gateway WhatsApp{$phoneInfo} maupun email.",
+            );
+        }
+
+        $channels = [];
+        if ($waSucceeded) {
+            $channels[] = "WhatsApp {$log->recipient_phone}";
+        }
+        if ($emailSent && $recipientEmail !== null) {
+            $channels[] = "email {$recipientEmail}";
+        }
+
+        return back()->with(
+            'success',
+            "Link Survei SKD berhasil dikirim ke ".implode(' dan ', $channels)." dan tiket {$serviceRequest->ticket_number} ditandai sebagai Responden SKD.",
         );
     }
 

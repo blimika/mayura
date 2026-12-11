@@ -30,6 +30,10 @@ use Illuminate\Support\Carbon;
  * @property Carbon|null $due_date
  * @property string|null $result_file_url
  * @property Carbon|null $completed_at
+ * @property bool $is_skd_respondent
+ * @property Carbon|null $skd_sent_at
+ * @property int $skd_sent_count
+ * @property int|null $skd_flagged_by
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  */
@@ -49,6 +53,10 @@ use Illuminate\Support\Carbon;
     'due_date',
     'result_file_url',
     'completed_at',
+    'is_skd_respondent',
+    'skd_sent_at',
+    'skd_sent_count',
+    'skd_flagged_by',
 ])]
 class ServiceRequest extends Model
 {
@@ -67,6 +75,9 @@ class ServiceRequest extends Model
             'current_status' => RequestStatusEnum::class,
             'due_date' => 'date',
             'completed_at' => 'datetime',
+            'is_skd_respondent' => 'boolean',
+            'skd_sent_at' => 'datetime',
+            'skd_sent_count' => 'integer',
         ];
     }
 
@@ -100,6 +111,14 @@ class ServiceRequest extends Model
     public function assignee(): BelongsTo
     {
         return $this->belongsTo(User::class, 'assigned_to');
+    }
+
+    /**
+     * @return BelongsTo<User, $this>
+     */
+    public function skdFlagger(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'skd_flagged_by');
     }
 
     /**

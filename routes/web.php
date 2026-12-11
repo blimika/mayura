@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\AuditLogController;
 use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\DocumentationController;
 use App\Http\Controllers\DutyScheduleController;
 use App\Http\Controllers\EventController;
 use App\Http\Controllers\FeedbackController;
@@ -22,6 +23,7 @@ use App\Http\Controllers\SatkerContextController;
 use App\Http\Controllers\SatkerController;
 use App\Http\Controllers\ServiceRequestController;
 use App\Http\Controllers\ServiceTypeController;
+use App\Http\Controllers\SkdRespondentController;
 use App\Http\Controllers\UnitController;
 use App\Http\Controllers\UserController;
 use App\Http\Controllers\VisitController;
@@ -30,6 +32,12 @@ use App\Http\Controllers\VisitorOptionController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/', HomeController::class)->name('home');
+
+Route::get('panduan', [DocumentationController::class, 'guide'])->name('guide.index');
+Route::get('panduan/pdf', [DocumentationController::class, 'guidePdf'])->name('guide.pdf');
+Route::get('presentasi', [DocumentationController::class, 'presentation'])->name('presentation.index');
+Route::get('presentasi/pdf', [DocumentationController::class, 'presentationPdf'])->name('presentation.pdf');
+Route::get('presentasi/pptx', [DocumentationController::class, 'presentationPptx'])->name('presentation.pptx');
 
 Route::middleware(['auth', 'verified', 'satker.context'])->group(function () {
     Route::get('dashboard', DashboardController::class)->name('dashboard');
@@ -96,6 +104,9 @@ Route::middleware(['auth', 'verified', 'satker.context'])->group(function () {
         Route::post('visits/{visit}/remind-feedback', [VisitController::class, 'remindFeedback'])
             ->whereNumber('visit')
             ->name('visits.remind-feedback');
+        Route::post('visits/{visit}/send-skd', [VisitController::class, 'sendSkd'])
+            ->whereNumber('visit')
+            ->name('visits.send-skd');
         Route::post('visits/{visit}/escalate', [VisitController::class, 'escalate'])
             ->name('visits.escalate');
         Route::delete('visits/{visit}', [VisitController::class, 'destroy'])
@@ -227,10 +238,26 @@ Route::middleware(['auth', 'verified', 'satker.context'])->group(function () {
         Route::post('requests/{serviceRequest}/status', [ServiceRequestController::class, 'updateStatus'])
             ->whereNumber('serviceRequest')
             ->name('requests.update-status');
+        Route::post('requests/{serviceRequest}/send-skd', [ServiceRequestController::class, 'sendSkd'])
+            ->whereNumber('serviceRequest')
+            ->name('requests.send-skd');
         Route::get('requests/{serviceRequest}/files/{type}', [ServiceRequestController::class, 'downloadFile'])
             ->whereNumber('serviceRequest')
             ->whereIn('type', ['attachment', 'result'])
             ->name('requests.file');
+
+        Route::get('skd-respondents', [SkdRespondentController::class, 'index'])
+            ->name('skd-respondents.index');
+        Route::get('skd-respondents/random-candidates', [SkdRespondentController::class, 'randomCandidates'])
+            ->name('skd-respondents.random-candidates');
+        Route::post('skd-respondents/send-batch', [SkdRespondentController::class, 'sendBatch'])
+            ->name('skd-respondents.send-batch');
+        Route::get('skd-respondents/export', [SkdRespondentController::class, 'export'])
+            ->name('skd-respondents.export');
+        Route::delete('skd-respondents/{source}/{id}', [SkdRespondentController::class, 'unflag'])
+            ->whereIn('source', ['VISIT', 'SERVICE_REQUEST'])
+            ->whereNumber('id')
+            ->name('skd-respondents.unflag');
 
         Route::get('notifications', [NotificationLogController::class, 'index'])
             ->name('notifications.index');
