@@ -20,7 +20,50 @@ class DocumentationTest extends TestCase
         $this->seed(RolePermissionSeeder::class);
     }
 
-    public function test_user_guide_web_and_pdf_endpoints_render_for_guests_and_staff(): void
+    public function test_guest_can_only_access_public_visitor_guide_and_cannot_access_internal_guide_or_presentation(): void
+    {
+        Satker::factory()->create([
+            'code' => '5271',
+            'slug' => 'mataram',
+            'name' => 'BPS Kota Mataram',
+            'bps_website_url' => 'https://mataramkota.bps.go.id',
+        ]);
+
+        // Guest visiting /panduan receives ONLY the Portal Pengunjung module (no internal Admin/Operator/Viewer modules)
+        $this->get(route('guide.index'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('guide/index')
+                ->where('isPublicOnly', true)
+                ->where('guide.meta.satker_code', '5271')
+                ->has('guide.modules', 1)
+                ->where('guide.modules.0.id', 'public')
+                ->has('guide.permission_matrix', 0),
+            );
+
+        // Guest can download Portal Pengunjung PDF (default or ?module=public)
+        $publicPdf = $this->get(route('guide.pdf', ['module' => 'public', 'download' => 1]))
+            ->assertOk();
+        $this->assertStringContainsString('application/pdf', (string) $publicPdf->headers->get('content-type'));
+        $this->assertStringStartsWith('%PDF-', (string) $publicPdf->getContent());
+
+        $defaultGuestPdf = $this->get(route('guide.pdf'))
+            ->assertOk();
+        $this->assertStringStartsWith('%PDF-', (string) $defaultGuestPdf->getContent());
+
+        // Guest requesting internal PDF modules is redirected to login
+        foreach (['all', 'admin', 'operator', 'viewer'] as $internalModule) {
+            $this->get(route('guide.pdf', ['module' => $internalModule]))
+                ->assertRedirect(route('login'));
+        }
+
+        // Guest cannot access Presentation web, PDF, or PPTX
+        $this->get(route('presentation.index'))->assertRedirect(route('login'));
+        $this->get(route('presentation.pdf'))->assertRedirect(route('login'));
+        $this->get(route('presentation.pptx'))->assertRedirect(route('login'));
+    }
+
+    public function test_authenticated_staff_can_access_full_guide_and_all_pdf_modules(): void
     {
         $satker = Satker::factory()->create([
             'code' => '5271',
@@ -31,16 +74,16 @@ class DocumentationTest extends TestCase
 
         $operator = User::factory()->withRole(RoleEnum::OPERATOR)->create(['satker_id' => $satker->id]);
 
-        // Guest can access web User Guide
-        $this->get(route('guide.index'))
+        $this->actingAs($operator)
+            ->get(route('guide.index'))
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
                 ->component('guide/index')
+                ->where('isPublicOnly', false)
                 ->where('guide.meta.satker_code', '5271')
                 ->has('guide.modules', 4),
             );
 
-        // Staff can access full and per-module PDFs
         foreach (['all', 'admin', 'operator', 'viewer', 'public'] as $module) {
             $response = $this->actingAs($operator)
                 ->get(route('guide.pdf', ['module' => $module, 'download' => 1]))
@@ -51,16 +94,19 @@ class DocumentationTest extends TestCase
         }
     }
 
-    public function test_presentation_web_and_pdf_endpoints_render_with_audience_filters(): void
+    public function test_authenticated_staff_can_access_presentation_web_pdf_and_pptx_exports(): void
     {
-        Satker::factory()->create([
+        $satker = Satker::factory()->create([
             'code' => '5271',
             'slug' => 'mataram',
             'name' => 'BPS Kota Mataram',
             'bps_website_url' => 'https://mataramkota.bps.go.id',
         ]);
 
-        $this->get(route('presentation.index'))
+        $viewer = User::factory()->withRole(RoleEnum::VIEWER)->create(['satker_id' => $satker->id]);
+
+        $this->actingAs($viewer)
+            ->get(route('presentation.index'))
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
                 ->component('presentation/index')
@@ -69,22 +115,13 @@ class DocumentationTest extends TestCase
             );
 
         foreach (['all', 'pengunjung', 'operator'] as $audience) {
-            $response = $this->get(route('presentation.pdf', ['audience' => $audience, 'download' => 1]))
+            $response = $this->actingAs($viewer)
+                ->get(route('presentation.pdf', ['audience' => $audience, 'download' => 1]))
                 ->assertOk();
 
             $this->assertStringContainsString('application/pdf', (string) $response->headers->get('content-type'));
             $this->assertStringStartsWith('%PDF-', (string) $response->getContent());
         }
-    }
-
-    public function test_presentation_pptx_export_produces_valid_openxml_archive_for_all_audiences(): void
-    {
-        Satker::factory()->create([
-            'code' => '5271',
-            'slug' => 'mataram',
-            'name' => 'BPS Kota Mataram',
-            'bps_website_url' => 'https://mataramkota.bps.go.id',
-        ]);
 
         $expectedCounts = [
             'all' => 12,
@@ -93,7 +130,8 @@ class DocumentationTest extends TestCase
         ];
 
         foreach ($expectedCounts as $audience => $expectedSlideCount) {
-            $response = $this->get(route('presentation.pptx', ['audience' => $audience]))
+            $response = $this->actingAs($viewer)
+                ->get(route('presentation.pptx', ['audience' => $audience]))
                 ->assertOk();
 
             $this->assertStringContainsString(
@@ -111,7 +149,6 @@ class DocumentationTest extends TestCase
             $zip = new \ZipArchive;
             $this->assertTrue($zip->open($tmp) === true);
 
-            // Verify every XML entry inside the PPTX is well-formed XML
             for ($i = 0; $i < $zip->numFiles; $i++) {
                 $name = (string) $zip->getNameIndex($i);
                 $content = (string) $zip->getFromIndex($i);

@@ -11,6 +11,7 @@ import {
     Contact,
     FileSpreadsheet,
     History,
+    Info,
     LayoutGrid,
     MailPlus,
     MessageSquareText,
@@ -56,6 +57,7 @@ import { index as messageTemplatesIndex } from '@/routes/message-templates';
 import { index as notificationsIndex } from '@/routes/notifications';
 import { index as presentationIndex } from '@/routes/presentation';
 import { index as profileOptionsIndex } from '@/routes/profile-options';
+import { show as publicAboutShow } from '@/routes/public/about';
 import { index as reportsIndex } from '@/routes/reports';
 import { index as requestsIndex } from '@/routes/requests';
 import { index as satkersIndex } from '@/routes/satkers';
@@ -76,9 +78,15 @@ export function AuthenticatedLayout({
     breadcrumbs = [],
     children,
 }: AuthenticatedLayoutProps) {
-    const { auth, flash, satkerContext } = usePage().props;
+    const { auth, flash, mayura, name, satkerContext } = usePage().props;
     const { isCurrentUrl } = useCurrentUrl();
     const isMultiSatker = satkerContext?.multiSatker ?? false;
+    const appName = mayura?.name || name || 'MAYURA';
+    const appAcronym =
+        mayura?.acronym ||
+        'Manajemen Akses Yang Unggul, Ramah, dan Akuntabel';
+    const appSlogan =
+        mayura?.slogan || 'Satu Pintu untuk Semua Layanan dan Kunjungan';
 
     const roles = auth.user?.roles ?? [];
     const permissions = auth.user?.permissions ?? [];
@@ -266,6 +274,12 @@ export function AuthenticatedLayout({
         });
     }
 
+    const aboutSatkerSlug =
+        satkerContext?.activeSatker?.slug ??
+        auth.user?.satker?.slug ??
+        satkerContext?.availableSatkers?.[0]?.slug ??
+        null;
+
     const helpNavItems: NavItem[] = [
         {
             title: 'Pedoman Penggunaan',
@@ -277,6 +291,15 @@ export function AuthenticatedLayout({
             href: presentationIndex(),
             icon: Presentation,
         },
+        ...(aboutSatkerSlug
+            ? [
+                  {
+                      title: 'Tentang & Filosofi Logo',
+                      href: publicAboutShow(aboutSatkerSlug),
+                      icon: Info,
+                  },
+              ]
+            : []),
     ];
 
     const primaryRole = roles[0] ?? 'user';
@@ -520,7 +543,38 @@ export function AuthenticatedLayout({
                         <SatkerSwitcher />
                     </div>
                 </header>
-                {children}
+                <div className="flex flex-1 flex-col">{children}</div>
+                <footer
+                    className="mt-auto border-t bg-card/70 px-4 py-3 text-[11px] text-muted-foreground md:px-6"
+                    data-test="dashboard-mayura-footer"
+                >
+                    <div className="flex flex-col justify-between gap-1 font-sans sm:flex-row sm:items-center">
+                        <div>
+                            <span className="font-bold text-mayura-navy dark:text-white">
+                                {appName}
+                            </span>
+                            <span className="mx-1.5 text-muted-foreground/60">
+                                —
+                            </span>
+                            <span>{appAcronym}</span>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-3">
+                            <span className="font-medium text-mayura-teal italic dark:text-teal-300">
+                                &ldquo;{appSlogan}&rdquo;
+                            </span>
+                            {aboutSatkerSlug && (
+                                <Link
+                                    href={publicAboutShow(aboutSatkerSlug)}
+                                    className="inline-flex items-center gap-1 font-semibold text-mayura-navy hover:text-mayura-teal hover:underline dark:text-slate-200"
+                                    data-test="dashboard-about-mayura-link"
+                                >
+                                    <Info className="size-3 text-mayura-gold" />
+                                    <span>Filosofi Logo</span>
+                                </Link>
+                            )}
+                        </div>
+                    </div>
+                </footer>
             </AppContent>
         </AppShell>
     );

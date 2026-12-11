@@ -21,6 +21,7 @@ import {
     Ticket,
     Users,
 } from 'lucide-react';
+import { MayuraLogo } from '@/components/MayuraLogo';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -33,6 +34,7 @@ import {
 import { dashboard, login } from '@/routes';
 import { index as guideIndex } from '@/routes/guide';
 import { index as presentationIndex } from '@/routes/presentation';
+import { show as publicAboutShow } from '@/routes/public/about';
 import { create as createPublicFeedback } from '@/routes/public/feedback';
 import { create as createGuestbook } from '@/routes/public/guestbook';
 import { show as queueDisplayShow } from '@/routes/public/queue-display';
@@ -82,9 +84,14 @@ export default function Welcome({
     officeServices = [],
     publicSummary,
 }: Props) {
-    const { auth, name, satkerContext } = usePage().props;
+    const { auth, name, mayura, satkerContext } = usePage().props;
     const isMultiSatker = satkerContext?.multiSatker ?? false;
-    const appName = name || 'MAYURA';
+    const appName = mayura?.name || name || 'MAYURA';
+    const appAcronym =
+        mayura?.acronym ||
+        'Manajemen Akses Yang Unggul, Ramah, dan Akuntabel';
+    const appSlogan =
+        mayura?.slogan || 'Satu Pintu untuk Semua Layanan dan Kunjungan';
     const satkerSlug = satker?.slug ?? defaultSatkerSlug ?? null;
     const satkerName = satker?.name ?? defaultSatkerName ?? 'BPS Kota Mataram';
     const satkerCode = satker?.code ?? defaultSatkerCode ?? '5271';
@@ -172,29 +179,28 @@ export default function Welcome({
                 <header className="border-b bg-mayura-navy text-white shadow-sm">
                     <div className="mx-auto flex max-w-6xl flex-col gap-3 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:px-6">
                         <div className="flex items-center gap-3">
-                            {satker?.logo_url ? (
-                                <img
-                                    src={satker.logo_url}
-                                    alt={satkerName}
-                                    className="size-11 shrink-0 rounded-xl border border-white/20 bg-white object-contain p-1 shadow-xs"
+                            <div className="flex size-12 shrink-0 items-center justify-center rounded-xl border border-white/20 bg-white/10 p-1.5 shadow-xs">
+                                <MayuraLogo
+                                    variant="inverted"
+                                    size="md"
+                                    showWordmark={false}
+                                    alt={`Logo ${appName}`}
                                 />
-                            ) : (
-                                <div className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-mayura-teal text-white shadow-xs ring-1 ring-white/25">
-                                    <Building2 className="size-5" />
-                                </div>
-                            )}
+                            </div>
                             <div>
                                 <div className="flex flex-wrap items-center gap-2">
-                                    <span className="text-base font-bold tracking-tight text-white">
+                                    <span className="font-sans text-base font-bold tracking-tight text-white">
                                         {satkerName}
                                     </span>
                                     <Badge className="border-mayura-gold/40 bg-mayura-gold/20 font-mono text-[11px] font-semibold text-amber-200 hover:bg-mayura-gold/25">
                                         BPS {satkerCode}
                                     </Badge>
+                                    <Badge className="border-teal-300/35 bg-mayura-teal/25 font-sans text-[11px] font-bold tracking-wide text-teal-100 hover:bg-mayura-teal/30">
+                                        {appName}
+                                    </Badge>
                                 </div>
-                                <p className="text-xs text-teal-200">
-                                    {appName} · Layanan Terpadu &amp; Buku Tamu
-                                    Digital
+                                <p className="font-sans text-xs font-medium text-teal-200">
+                                    {appName} — {appAcronym}
                                 </p>
                             </div>
                         </div>
@@ -237,20 +243,24 @@ export default function Welcome({
                             >
                                 <Link href={guideIndex()}>
                                     <BookOpen className="mr-1.5 size-3.5 text-teal-300" />
-                                    Panduan
+                                    {auth.user
+                                        ? 'Panduan'
+                                        : 'Panduan Pengunjung'}
                                 </Link>
                             </Button>
-                            <Button
-                                variant="ghost"
-                                size="sm"
-                                className="text-slate-100 hover:bg-white/10 hover:text-white"
-                                asChild
-                            >
-                                <Link href={presentationIndex()}>
-                                    <Presentation className="mr-1.5 size-3.5 text-amber-300" />
-                                    Presentasi
-                                </Link>
-                            </Button>
+                            {auth.user && (
+                                <Button
+                                    variant="ghost"
+                                    size="sm"
+                                    className="text-slate-100 hover:bg-white/10 hover:text-white"
+                                    asChild
+                                >
+                                    <Link href={presentationIndex()}>
+                                        <Presentation className="mr-1.5 size-3.5 text-amber-300" />
+                                        Presentasi
+                                    </Link>
+                                </Button>
+                            )}
                             {auth.user ? (
                                 <Button
                                     size="sm"
@@ -285,10 +295,13 @@ export default function Welcome({
                                     Pelayanan Statistik Terpadu (PST) &amp; Tamu
                                     Resmi
                                 </Badge>
-                                <h1 className="text-2xl font-extrabold tracking-tight text-mayura-navy sm:text-4xl dark:text-white">
+                                <h1 className="font-sans text-2xl font-extrabold tracking-tight text-mayura-navy sm:text-4xl dark:text-white">
                                     Selamat Datang di Portal Layanan Publik{' '}
                                     {satkerName}
                                 </h1>
+                                <p className="font-sans text-sm font-bold tracking-tight text-mayura-teal sm:text-base dark:text-teal-300">
+                                    {appName} — &ldquo;{appSlogan}&rdquo;
+                                </p>
                                 <p className="text-sm leading-relaxed text-muted-foreground sm:text-base">
                                     Akses seluruh layanan pengunjung dengan
                                     mudah dalam satu portal: isi buku tamu
@@ -751,11 +764,31 @@ export default function Welcome({
 
                 <footer className="border-t bg-card py-5 text-xs text-muted-foreground">
                     <div className="mx-auto flex max-w-6xl flex-col justify-between gap-3 px-4 sm:flex-row sm:items-center sm:px-6">
-                        <div className="flex items-center gap-2">
-                            <CheckCircle2 className="size-4 text-mayura-teal" />
-                            <span>
-                                {appName} · {satkerName} (BPS {satkerCode})
-                            </span>
+                        <div className="flex items-center gap-3">
+                            <MayuraLogo
+                                variant="mark"
+                                size="sm"
+                                alt={`Logo ${appName}`}
+                            />
+                            <div className="space-y-0.5">
+                                <div className="flex items-center gap-1.5 font-sans">
+                                    <span className="font-bold text-mayura-navy dark:text-white">
+                                        {appName}
+                                    </span>
+                                    <span className="text-muted-foreground/60">
+                                        —
+                                    </span>
+                                    <span className="font-medium text-foreground">
+                                        {appAcronym}
+                                    </span>
+                                </div>
+                                <p className="font-sans text-[11px] text-muted-foreground">
+                                    <span className="font-semibold text-mayura-teal dark:text-teal-300">
+                                        &ldquo;{appSlogan}&rdquo;
+                                    </span>{' '}
+                                    · {satkerName} (BPS {satkerCode})
+                                </p>
+                            </div>
                         </div>
                         {satkerSlug && (
                             <div className="flex flex-wrap items-center gap-4">
@@ -788,6 +821,12 @@ export default function Welcome({
                                     className="hover:text-foreground hover:underline"
                                 >
                                     Display Antrean
+                                </Link>
+                                <Link
+                                    href={publicAboutShow(satkerSlug)}
+                                    className="font-semibold text-mayura-navy hover:text-mayura-teal hover:underline dark:text-teal-300"
+                                >
+                                    Tentang &amp; Filosofi {appName}
                                 </Link>
                             </div>
                         )}

@@ -5,7 +5,7 @@
     <title>{{ $guide['meta']['title'] }} — {{ $moduleLabel }}</title>
     <style>
         @page {
-            margin: 18mm 16mm 18mm 16mm;
+            margin: 16mm 14mm 24mm 14mm;
         }
         body {
             font-family: DejaVu Sans, sans-serif;
@@ -190,17 +190,45 @@
         .page-break {
             page-break-before: always;
         }
-        .footer-note {
-            margin-top: 16px;
-            padding-top: 6px;
+        .mayura-pdf-footer {
+            position: fixed;
+            left: 0;
+            right: 0;
+            bottom: -17mm;
+            height: 13mm;
             border-top: 1px solid #cbd5e1;
-            font-size: 8px;
-            color: #64748b;
-            text-align: center;
+            padding-top: 5px;
+            font-size: 7.5px;
+            color: #475569;
+        }
+        .mayura-pdf-footer-table {
+            width: 100%;
+            border-collapse: collapse;
+        }
+        .mayura-pdf-footer-left {
+            text-align: left;
+            vertical-align: top;
+            width: 64%;
+            line-height: 1.4;
+        }
+        .mayura-pdf-footer-right {
+            text-align: right;
+            vertical-align: top;
+            width: 36%;
+            line-height: 1.4;
+        }
+        .mayura-pdf-brand {
+            color: #0f294a;
+        }
+        .mayura-pdf-slogan {
+            color: #0f766e;
+            font-style: italic;
         }
     </style>
 </head>
 <body>
+    @include('pdf.partials.footer-mayura', ['satker' => $satker, 'generatedAt' => $generatedAt])
+
     @include('pdf.partials.kop-satker', ['satker' => $satker])
 
     <div class="cover">
@@ -239,8 +267,10 @@
                 @endforeach
             </tbody>
         </table>
+    @endif
 
-        <div class="section-heading">2. Tautan Cepat Portal Publik</div>
+    @if($selectedModule === 'all' || $selectedModule === 'public')
+        <div class="section-heading">{{ $selectedModule === 'all' ? '2. Tautan Cepat Portal Publik' : '2. Tautan Cepat Portal Pengunjung' }}</div>
         <table class="clean-table">
             <thead>
                 <tr>
@@ -325,10 +355,14 @@
                 <div class="faq-a">J: {{ $faq['a'] }}</div>
             </div>
         @endforeach
+    @elseif($selectedModule === 'public' && !empty($guide['faqs']))
+        <div class="section-heading">Pertanyaan yang Sering Diajukan (FAQ Pengunjung)</div>
+        @foreach($guide['faqs'] as $faq)
+            <div class="faq-item">
+                <div class="faq-q">T: {{ $faq['q'] }}</div>
+                <div class="faq-a">J: {{ $faq['a'] }}</div>
+            </div>
+        @endforeach
     @endif
-
-    <div class="footer-note">
-        {{ $guide['meta']['title'] }} — {{ $guide['meta']['satker_name'] }} ({{ $guide['meta']['satker_code'] }}) · Dihasilkan otomatis pada {{ $generatedAt->format('d/m/Y H:i') }} WITA.
-    </div>
 </body>
 </html>

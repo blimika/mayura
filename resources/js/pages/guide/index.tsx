@@ -95,6 +95,7 @@ type GuidePayload = {
 
 type Props = {
     guide: GuidePayload;
+    isPublicOnly?: boolean;
     satker?: PublicSatkerInfo | null;
 };
 
@@ -130,9 +131,15 @@ const ACCENT_STYLES: Record<
     },
 };
 
-export default function UserGuideIndex({ guide, satker }: Props) {
+export default function UserGuideIndex({
+    guide,
+    isPublicOnly = false,
+    satker,
+}: Props) {
     const { auth } = usePage().props;
-    const [activeTab, setActiveTab] = useState<TabKey>('overview');
+    const [activeTab, setActiveTab] = useState<TabKey>(
+        isPublicOnly ? 'public' : 'overview',
+    );
     const [searchQuery, setSearchQuery] = useState('');
 
     const normalizedSearch = searchQuery.trim().toLowerCase();
@@ -274,17 +281,19 @@ export default function UserGuideIndex({ guide, satker }: Props) {
                                     {auth.user ? 'Dashboard' : 'Portal Utama'}
                                 </Link>
                             </Button>
-                            <Button
-                                size="sm"
-                                variant="outline"
-                                className="border-white/25 bg-white/10 text-white hover:bg-white/20 hover:text-white"
-                                asChild
-                            >
-                                <Link href={presentationIndex()}>
-                                    <Presentation className="mr-1.5 size-3.5 text-amber-300" />
-                                    Materi Presentasi
-                                </Link>
-                            </Button>
+                            {!isPublicOnly && (
+                                <Button
+                                    size="sm"
+                                    variant="outline"
+                                    className="border-white/25 bg-white/10 text-white hover:bg-white/20 hover:text-white"
+                                    asChild
+                                >
+                                    <Link href={presentationIndex()}>
+                                        <Presentation className="mr-1.5 size-3.5 text-amber-300" />
+                                        Materi Presentasi
+                                    </Link>
+                                </Button>
+                            )}
                             <Button
                                 size="sm"
                                 className="bg-mayura-teal text-white hover:bg-teal-600"
@@ -292,12 +301,23 @@ export default function UserGuideIndex({ guide, satker }: Props) {
                             >
                                 <a
                                     href={guidePdf.url({
-                                        query: { module: 'all', download: 1 },
+                                        query: {
+                                            module: isPublicOnly
+                                                ? 'public'
+                                                : 'all',
+                                            download: 1,
+                                        },
                                     })}
-                                    data-test="download-full-guide-pdf"
+                                    data-test={
+                                        isPublicOnly
+                                            ? 'download-public-guide-pdf'
+                                            : 'download-full-guide-pdf'
+                                    }
                                 >
                                     <Download className="mr-1.5 size-3.5" />
-                                    Unduh PDF Lengkap
+                                    {isPublicOnly
+                                        ? 'Unduh PDF Panduan'
+                                        : 'Unduh PDF Lengkap'}
                                 </a>
                             </Button>
                         </div>
@@ -310,8 +330,9 @@ export default function UserGuideIndex({ guide, satker }: Props) {
                         <div className="grid gap-6 lg:grid-cols-12 lg:items-center">
                             <div className="space-y-3 lg:col-span-7">
                                 <Badge className="bg-mayura-teal/15 text-mayura-teal hover:bg-mayura-teal/20">
-                                    Dokumentasi Resmi · Admin · Operator ·
-                                    Viewer · Pengunjung
+                                    {isPublicOnly
+                                        ? 'Portal Pengunjung · Panduan Layanan Publik Tanpa Login'
+                                        : 'Dokumentasi Resmi · Admin · Operator · Viewer · Pengunjung'}
                                 </Badge>
                                 <h1 className="text-2xl font-extrabold tracking-tight text-mayura-navy sm:text-3xl dark:text-white">
                                     {guide.meta.title}
@@ -327,7 +348,11 @@ export default function UserGuideIndex({ guide, satker }: Props) {
                                         onChange={(e) =>
                                             setSearchQuery(e.target.value)
                                         }
-                                        placeholder="Cari topik panduan (misal: SKD, SLA, Antrean, WA Gateway, Ekspor, QR)..."
+                                        placeholder={
+                                            isPublicOnly
+                                                ? 'Cari panduan (misal: Buku Tamu, Tiket, Lacak, PIN, SKM, SKD)...'
+                                                : 'Cari topik panduan (misal: SKD, SLA, Antrean, WA Gateway, Ekspor, QR)...'
+                                        }
                                         className="h-10 bg-background pl-10"
                                         data-test="guide-search-input"
                                     />
@@ -337,124 +362,181 @@ export default function UserGuideIndex({ guide, satker }: Props) {
                             <div className="space-y-2.5 rounded-xl border bg-card p-4 lg:col-span-5">
                                 <div className="flex items-center gap-2 text-xs font-bold tracking-wider text-muted-foreground uppercase">
                                     <FileText className="size-4 text-mayura-teal" />
-                                    <span>Unduh Versi PDF &amp; Presentasi</span>
+                                    <span>
+                                        {isPublicOnly
+                                            ? 'Unduh Panduan Pengunjung (PDF)'
+                                            : 'Unduh Versi PDF & Presentasi'}
+                                    </span>
                                 </div>
-                                <div className="grid grid-cols-2 gap-2">
-                                    <Button
-                                        size="sm"
-                                        variant="outline"
-                                        className="justify-start text-xs"
-                                        asChild
-                                    >
-                                        <a
-                                            href={guidePdf.url({
-                                                query: {
-                                                    module: 'all',
-                                                    download: 1,
-                                                },
-                                            })}
-                                        >
-                                            <Download className="mr-1.5 size-3.5 text-mayura-navy dark:text-teal-300" />
-                                            PDF Lengkap
-                                        </a>
-                                    </Button>
-                                    <Button
-                                        size="sm"
-                                        variant="outline"
-                                        className="justify-start text-xs"
-                                        asChild
-                                    >
-                                        <a
-                                            href={guidePdf.url({
-                                                query: {
-                                                    module: 'admin',
-                                                    download: 1,
-                                                },
-                                            })}
-                                        >
-                                            <Shield className="mr-1.5 size-3.5 text-mayura-navy dark:text-blue-300" />
-                                            PDF Admin
-                                        </a>
-                                    </Button>
-                                    <Button
-                                        size="sm"
-                                        variant="outline"
-                                        className="justify-start text-xs"
-                                        asChild
-                                    >
-                                        <a
-                                            href={guidePdf.url({
-                                                query: {
-                                                    module: 'operator',
-                                                    download: 1,
-                                                },
-                                            })}
-                                        >
-                                            <UserCheck className="mr-1.5 size-3.5 text-mayura-teal" />
-                                            PDF Operator
-                                        </a>
-                                    </Button>
-                                    <Button
-                                        size="sm"
-                                        variant="outline"
-                                        className="justify-start text-xs"
-                                        asChild
-                                    >
-                                        <a
-                                            href={guidePdf.url({
-                                                query: {
-                                                    module: 'viewer',
-                                                    download: 1,
-                                                },
-                                            })}
-                                        >
-                                            <Eye className="mr-1.5 size-3.5 text-amber-600" />
-                                            PDF Viewer
-                                        </a>
-                                    </Button>
-                                </div>
-                                <div className="grid grid-cols-3 gap-2 border-t pt-2">
-                                    <Button
-                                        size="sm"
-                                        variant="secondary"
-                                        className="justify-start text-xs"
-                                        asChild
-                                    >
-                                        <Link href={presentationIndex()}>
-                                            <Presentation className="mr-1.5 size-3.5 text-indigo-600" />
-                                            Slide Web
-                                        </Link>
-                                    </Button>
-                                    <Button
-                                        size="sm"
-                                        variant="outline"
-                                        className="justify-start text-xs"
-                                        asChild
-                                    >
-                                        <a
-                                            href={presentationPptx.url()}
-                                            data-test="guide-download-pptx"
-                                        >
-                                            <Download className="mr-1.5 size-3.5 text-amber-600" />
-                                            PPTX Slide
-                                        </a>
-                                    </Button>
-                                    <Button
-                                        size="sm"
-                                        variant="outline"
-                                        className="justify-start text-xs"
-                                        asChild
-                                    >
-                                        <a
-                                            href={presentationPdf.url({
-                                                query: { download: 1 },
-                                            })}
-                                        >
-                                            <Download className="mr-1.5 size-3.5 text-indigo-600" />
-                                            PDF Slide
-                                        </a>
-                                    </Button>
-                                </div>
+                                {isPublicOnly ? (
+                                    <div className="space-y-2.5">
+                                        <p className="text-xs leading-relaxed text-muted-foreground">
+                                            Simpan atau cetak panduan layanan
+                                            publik (Buku Tamu Digital,
+                                            Permintaan Online, Lacak Tiket, dan
+                                            Survei SKM/SKD) dalam format PDF.
+                                        </p>
+                                        <div className="grid grid-cols-2 gap-2">
+                                            <Button
+                                                size="sm"
+                                                className="justify-center bg-mayura-navy text-xs text-white hover:bg-mayura-navy/90 dark:bg-mayura-teal"
+                                                asChild
+                                            >
+                                                <a
+                                                    href={guidePdf.url({
+                                                        query: {
+                                                            module: 'public',
+                                                            download: 1,
+                                                        },
+                                                    })}
+                                                >
+                                                    <Download className="mr-1.5 size-3.5" />
+                                                    Unduh PDF
+                                                </a>
+                                            </Button>
+                                            <Button
+                                                size="sm"
+                                                variant="outline"
+                                                className="justify-center text-xs"
+                                                asChild
+                                            >
+                                                <a
+                                                    href={guidePdf.url({
+                                                        query: {
+                                                            module: 'public',
+                                                        },
+                                                    })}
+                                                    target="_blank"
+                                                    rel="noopener noreferrer"
+                                                >
+                                                    <Eye className="mr-1.5 size-3.5" />
+                                                    Pratinjau PDF
+                                                </a>
+                                            </Button>
+                                        </div>
+                                    </div>
+                                ) : (
+                                    <>
+                                        <div className="grid grid-cols-2 gap-2">
+                                            <Button
+                                                size="sm"
+                                                variant="outline"
+                                                className="justify-start text-xs"
+                                                asChild
+                                            >
+                                                <a
+                                                    href={guidePdf.url({
+                                                        query: {
+                                                            module: 'all',
+                                                            download: 1,
+                                                        },
+                                                    })}
+                                                >
+                                                    <Download className="mr-1.5 size-3.5 text-mayura-navy dark:text-teal-300" />
+                                                    PDF Lengkap
+                                                </a>
+                                            </Button>
+                                            <Button
+                                                size="sm"
+                                                variant="outline"
+                                                className="justify-start text-xs"
+                                                asChild
+                                            >
+                                                <a
+                                                    href={guidePdf.url({
+                                                        query: {
+                                                            module: 'admin',
+                                                            download: 1,
+                                                        },
+                                                    })}
+                                                >
+                                                    <Shield className="mr-1.5 size-3.5 text-mayura-navy dark:text-blue-300" />
+                                                    PDF Admin
+                                                </a>
+                                            </Button>
+                                            <Button
+                                                size="sm"
+                                                variant="outline"
+                                                className="justify-start text-xs"
+                                                asChild
+                                            >
+                                                <a
+                                                    href={guidePdf.url({
+                                                        query: {
+                                                            module: 'operator',
+                                                            download: 1,
+                                                        },
+                                                    })}
+                                                >
+                                                    <UserCheck className="mr-1.5 size-3.5 text-mayura-teal" />
+                                                    PDF Operator
+                                                </a>
+                                            </Button>
+                                            <Button
+                                                size="sm"
+                                                variant="outline"
+                                                className="justify-start text-xs"
+                                                asChild
+                                            >
+                                                <a
+                                                    href={guidePdf.url({
+                                                        query: {
+                                                            module: 'viewer',
+                                                            download: 1,
+                                                        },
+                                                    })}
+                                                >
+                                                    <Eye className="mr-1.5 size-3.5 text-amber-600" />
+                                                    PDF Viewer
+                                                </a>
+                                            </Button>
+                                        </div>
+                                        <div className="grid grid-cols-3 gap-2 border-t pt-2">
+                                            <Button
+                                                size="sm"
+                                                variant="secondary"
+                                                className="justify-start text-xs"
+                                                asChild
+                                            >
+                                                <Link
+                                                    href={presentationIndex()}
+                                                >
+                                                    <Presentation className="mr-1.5 size-3.5 text-indigo-600" />
+                                                    Slide Web
+                                                </Link>
+                                            </Button>
+                                            <Button
+                                                size="sm"
+                                                variant="outline"
+                                                className="justify-start text-xs"
+                                                asChild
+                                            >
+                                                <a
+                                                    href={presentationPptx.url()}
+                                                    data-test="guide-download-pptx"
+                                                >
+                                                    <Download className="mr-1.5 size-3.5 text-amber-600" />
+                                                    PPTX Slide
+                                                </a>
+                                            </Button>
+                                            <Button
+                                                size="sm"
+                                                variant="outline"
+                                                className="justify-start text-xs"
+                                                asChild
+                                            >
+                                                <a
+                                                    href={presentationPdf.url({
+                                                        query: { download: 1 },
+                                                    })}
+                                                >
+                                                    <Download className="mr-1.5 size-3.5 text-indigo-600" />
+                                                    PDF Slide
+                                                </a>
+                                            </Button>
+                                        </div>
+                                    </>
+                                )}
                             </div>
                         </div>
                     </section>
@@ -532,38 +614,42 @@ export default function UserGuideIndex({ guide, satker }: Props) {
                         </section>
                     ) : (
                         <>
-                            {/* Role Tabs */}
-                            <div
-                                className="flex flex-wrap gap-2 border-b pb-3"
-                                role="tablist"
-                            >
-                                {tabs.map((tab) => {
-                                    const Icon = tab.icon;
-                                    const isActive = activeTab === tab.key;
-                                    return (
-                                        <Button
-                                            key={tab.key}
-                                            type="button"
-                                            size="sm"
-                                            variant={
-                                                isActive ? 'default' : 'outline'
-                                            }
-                                            className={
-                                                isActive
-                                                    ? 'bg-mayura-navy text-white hover:bg-mayura-navy/90 dark:bg-mayura-teal'
-                                                    : ''
-                                            }
-                                            onClick={() =>
-                                                setActiveTab(tab.key)
-                                            }
-                                            data-test={`guide-tab-${tab.key}`}
-                                        >
-                                            <Icon className="mr-1.5 size-4" />
-                                            {tab.label}
-                                        </Button>
-                                    );
-                                })}
-                            </div>
+                            {/* Role Tabs (only when logged in) */}
+                            {!isPublicOnly && (
+                                <div
+                                    className="flex flex-wrap gap-2 border-b pb-3"
+                                    role="tablist"
+                                >
+                                    {tabs.map((tab) => {
+                                        const Icon = tab.icon;
+                                        const isActive = activeTab === tab.key;
+                                        return (
+                                            <Button
+                                                key={tab.key}
+                                                type="button"
+                                                size="sm"
+                                                variant={
+                                                    isActive
+                                                        ? 'default'
+                                                        : 'outline'
+                                                }
+                                                className={
+                                                    isActive
+                                                        ? 'bg-mayura-navy text-white hover:bg-mayura-navy/90 dark:bg-mayura-teal'
+                                                        : ''
+                                                }
+                                                onClick={() =>
+                                                    setActiveTab(tab.key)
+                                                }
+                                                data-test={`guide-tab-${tab.key}`}
+                                            >
+                                                <Icon className="mr-1.5 size-4" />
+                                                {tab.label}
+                                            </Button>
+                                        );
+                                    })}
+                                </div>
+                            )}
 
                             {/* Overview Tab */}
                             {activeTab === 'overview' && (
@@ -769,6 +855,99 @@ export default function UserGuideIndex({ guide, satker }: Props) {
                                             ),
                                         )}
                                     </div>
+
+                                    {isPublicOnly && (
+                                        <div className="space-y-6 pt-2">
+                                            <Card>
+                                                <CardHeader>
+                                                    <CardTitle className="flex items-center gap-2 text-base">
+                                                        <Globe className="size-5 text-mayura-teal" />
+                                                        <span>
+                                                            Tautan Cepat Portal
+                                                            Publik (Tanpa Login)
+                                                        </span>
+                                                    </CardTitle>
+                                                    <CardDescription>
+                                                        Akses langsung layanan
+                                                        publik BPS tanpa perlu
+                                                        membuat akun.
+                                                    </CardDescription>
+                                                </CardHeader>
+                                                <CardContent>
+                                                    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                                                        {guide.overview.shortcuts.map(
+                                                            (shortcut) => (
+                                                                <Link
+                                                                    key={
+                                                                        shortcut.path
+                                                                    }
+                                                                    href={
+                                                                        shortcut.path
+                                                                    }
+                                                                    className="rounded-xl border bg-muted/20 p-3.5 transition hover:border-mayura-teal/60 hover:bg-teal-50/30 dark:hover:bg-teal-950/20"
+                                                                >
+                                                                    <div className="flex items-center justify-between gap-2">
+                                                                        <span className="text-sm font-semibold text-foreground">
+                                                                            {
+                                                                                shortcut.label
+                                                                            }
+                                                                        </span>
+                                                                        <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] text-mayura-teal">
+                                                                            {
+                                                                                shortcut.path
+                                                                            }
+                                                                        </code>
+                                                                    </div>
+                                                                    <p className="mt-1.5 text-xs text-muted-foreground">
+                                                                        {
+                                                                            shortcut.description
+                                                                        }
+                                                                    </p>
+                                                                </Link>
+                                                            ),
+                                                        )}
+                                                    </div>
+                                                </CardContent>
+                                            </Card>
+
+                                            {guide.faqs.length > 0 && (
+                                                <Card>
+                                                    <CardHeader>
+                                                        <CardTitle className="flex items-center gap-2 text-base">
+                                                            <HelpCircle className="size-5 text-amber-600" />
+                                                            <span>
+                                                                Pertanyaan yang
+                                                                Sering Diajukan
+                                                                (FAQ Pengunjung)
+                                                            </span>
+                                                        </CardTitle>
+                                                    </CardHeader>
+                                                    <CardContent className="space-y-3">
+                                                        {guide.faqs.map(
+                                                            (faq, idx) => (
+                                                                <div
+                                                                    key={idx}
+                                                                    className="rounded-xl border bg-muted/20 p-4"
+                                                                >
+                                                                    <div className="flex items-start gap-2 font-semibold text-mayura-navy dark:text-white">
+                                                                        <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-mayura-teal" />
+                                                                        <span>
+                                                                            {
+                                                                                faq.q
+                                                                            }
+                                                                        </span>
+                                                                    </div>
+                                                                    <p className="mt-1.5 pl-6 text-sm leading-relaxed text-muted-foreground">
+                                                                        {faq.a}
+                                                                    </p>
+                                                                </div>
+                                                            ),
+                                                        )}
+                                                    </CardContent>
+                                                </Card>
+                                            )}
+                                        </div>
+                                    )}
                                 </section>
                             )}
 

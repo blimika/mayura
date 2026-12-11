@@ -24,6 +24,7 @@ use App\Models\User;
 use App\Services\EventService;
 use App\Services\InvitationService;
 use App\Support\AuditLogger;
+use App\Support\PdfFooterStamper;
 use App\Support\SatkerContext;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Database\Eloquent\Builder;
@@ -675,6 +676,8 @@ class EventController extends Controller
             'signatureDataUris' => $signatureDataUris,
             'generatedAt' => now(),
         ])->setPaper('a4', $paperOrientation);
+
+        PdfFooterStamper::stampPageNumbers($pdf);
 
         $filename = "daftar-hadir-{$event->event_code}.pdf";
 

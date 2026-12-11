@@ -12,6 +12,7 @@ use App\Http\Controllers\InvitationVerificationController;
 use App\Http\Controllers\MasterSettingsController;
 use App\Http\Controllers\MessageTemplateController;
 use App\Http\Controllers\NotificationLogController;
+use App\Http\Controllers\PublicAboutController;
 use App\Http\Controllers\PublicEventConfirmationController;
 use App\Http\Controllers\PublicGuestbookController;
 use App\Http\Controllers\PublicQueueDisplayController;
@@ -35,12 +36,13 @@ Route::get('/', HomeController::class)->name('home');
 
 Route::get('panduan', [DocumentationController::class, 'guide'])->name('guide.index');
 Route::get('panduan/pdf', [DocumentationController::class, 'guidePdf'])->name('guide.pdf');
-Route::get('presentasi', [DocumentationController::class, 'presentation'])->name('presentation.index');
-Route::get('presentasi/pdf', [DocumentationController::class, 'presentationPdf'])->name('presentation.pdf');
-Route::get('presentasi/pptx', [DocumentationController::class, 'presentationPptx'])->name('presentation.pptx');
 
 Route::middleware(['auth', 'verified', 'satker.context'])->group(function () {
     Route::get('dashboard', DashboardController::class)->name('dashboard');
+
+    Route::get('presentasi', [DocumentationController::class, 'presentation'])->name('presentation.index');
+    Route::get('presentasi/pdf', [DocumentationController::class, 'presentationPdf'])->name('presentation.pdf');
+    Route::get('presentasi/pptx', [DocumentationController::class, 'presentationPptx'])->name('presentation.pptx');
 
     Route::middleware('multi.satker')->group(function () {
         Route::post('satker-context', [SatkerContextController::class, 'update'])
@@ -294,6 +296,8 @@ Route::get('lacak', [PublicShortcutController::class, 'tracking'])
     ->name('public.shortcut.tracking');
 Route::get('survei', [PublicShortcutController::class, 'feedback'])
     ->name('public.shortcut.feedback');
+Route::get('tentang', [PublicShortcutController::class, 'about'])
+    ->name('public.shortcut.about');
 
 Route::prefix('{satker:slug}')->middleware('satker.public')->group(function () {
     Route::get('api/visitors/lookup', [VisitorController::class, 'lookup'])
@@ -333,6 +337,9 @@ Route::prefix('{satker:slug}')->middleware('satker.public')->group(function () {
     Route::post('survei', [FeedbackController::class, 'store'])
         ->middleware('throttle:20,1')
         ->name('public.feedback.store');
+
+    Route::get('tentang', [PublicAboutController::class, 'show'])
+        ->name('public.about.show');
 });
 
 require __DIR__.'/settings.php';

@@ -23,6 +23,7 @@ import { toast } from 'sonner';
 import { CustomFieldsRenderer } from '@/components/CustomFieldsRenderer';
 import { GuestbookPhotoCapture } from '@/components/GuestbookPhotoCapture';
 import InputError from '@/components/input-error';
+import { MayuraLogo } from '@/components/MayuraLogo';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -361,12 +362,21 @@ export default function PublicGuestbook({
                 >
                     <div className="h-2 w-full bg-mayura-teal print:hidden" />
 
-                    {/* Header khusus cetak */}
-                    <div className="hidden border-b border-dashed border-slate-300 px-6 py-4 text-center print:block">
-                        <div className="text-xs font-bold tracking-wider uppercase">
-                            Badan Pusat Statistik · {satker.name}
+                    {/* Header khusus cetak thermal (monochrome) */}
+                    <div className="hidden border-b border-dashed border-slate-400 px-6 py-4 text-center print:block">
+                        <div className="mb-2 flex justify-center">
+                            <MayuraLogo
+                                variant="monochrome"
+                                size="sm"
+                                layout="vertical"
+                                alt="Logo MAYURA"
+                            />
                         </div>
-                        <div className="mt-0.5 text-[11px] text-slate-600">
+                        <div className="text-xs font-bold tracking-wider text-black uppercase">
+                            Badan Pusat Statistik · {satker.name} ({satker.code}
+                            )
+                        </div>
+                        <div className="mt-0.5 text-[10px] text-slate-700">
                             {satker.address}
                         </div>
                     </div>

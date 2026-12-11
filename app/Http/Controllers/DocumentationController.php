@@ -5,9 +5,11 @@ namespace App\Http\Controllers;
 use App\Models\Satker;
 use App\Models\User;
 use App\Support\MayuraDocumentation;
+use App\Support\PdfFooterStamper;
 use App\Support\PresentationPptxBuilder;
 use App\Support\SatkerContext;
 use Barryvdh\DomPDF\Facade\Pdf;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response as HttpResponse;
 use Inertia\Inertia;
@@ -18,24 +20,41 @@ class DocumentationController extends Controller
     public function guide(Request $request): Response
     {
         $satker = $this->resolveSatker($request);
-        $guide = MayuraDocumentation::userGuide($satker);
+        $isAuthenticated = $request->user() instanceof User;
+        $guide = $isAuthenticated
+            ? MayuraDocumentation::userGuide($satker)
+            : MayuraDocumentation::publicVisitorGuide($satker);
 
         return Inertia::render('guide/index', [
             'guide' => $guide,
+            'isPublicOnly' => ! $isAuthenticated,
             'satker' => $this->formatSatker($satker),
         ]);
     }
 
-    public function guidePdf(Request $request): HttpResponse
+    public function guidePdf(Request $request): HttpResponse|RedirectResponse
     {
         $satker = $this->resolveSatker($request);
-        $guide = MayuraDocumentation::userGuide($satker);
+        $actor = $request->user();
+        $isAuthenticated = $actor instanceof User;
 
-        $module = strtolower(trim($request->string('module', 'all')->toString()));
-        $allowedModules = ['all', 'admin', 'operator', 'viewer', 'public'];
-        if (! in_array($module, $allowedModules, true)) {
-            $module = 'all';
+        $requestedModule = strtolower(trim($request->string('module', $isAuthenticated ? 'all' : 'public')->toString()));
+
+        if (! $isAuthenticated && $requestedModule !== 'public') {
+            return redirect()->guest(route('login'));
         }
+
+        $allowedModules = $isAuthenticated
+            ? ['all', 'admin', 'operator', 'viewer', 'public']
+            : ['public'];
+
+        $module = in_array($requestedModule, $allowedModules, true)
+            ? $requestedModule
+            : ($isAuthenticated ? 'all' : 'public');
+
+        $guide = $isAuthenticated
+            ? MayuraDocumentation::userGuide($satker)
+            : MayuraDocumentation::publicVisitorGuide($satker);
 
         $modules = $module === 'all'
             ? $guide['modules']
@@ -52,20 +71,19 @@ class DocumentationController extends Controller
             default => 'Lengkap (Admin, Operator, Viewer & Pengunjung)',
         };
 
-        /** @var User|null $actor */
-        $actor = $request->user();
-
         $pdf = Pdf::loadView('pdf.user-guide', [
             'satker' => $satker,
             'guide' => $guide,
             'modules' => $modules,
             'selectedModule' => $module,
             'moduleLabel' => $moduleLabel,
-            'generatedBy' => $actor?->full_name ?? 'Portal MAYURA',
+            'generatedBy' => $isAuthenticated ? $actor->full_name : 'Portal Publik MAYURA',
             'generatedAt' => now(),
         ])->setPaper('a4', 'portrait');
 
-        $slug = $module === 'all' ? 'lengkap' : "modul-{$module}";
+        PdfFooterStamper::stampPageNumbers($pdf);
+
+        $slug = $module === 'all' ? 'lengkap' : ($module === 'public' ? 'portal-pengunjung' : "modul-{$module}");
         $filename = "pedoman-penggunaan-mayura-{$slug}.pdf";
 
         if ($request->boolean('download')) {

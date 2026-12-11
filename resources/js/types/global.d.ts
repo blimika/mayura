@@ -1,5 +1,9 @@
 import type { Auth } from '@/types/auth';
-import type { FlashMessages, SatkerContextData } from '@/types/mayura';
+import type {
+    FlashMessages,
+    MayuraIdentity,
+    SatkerContextData,
+} from '@/types/mayura';
 
 declare module 'react' {
     interface InputHTMLAttributes<T> {
@@ -11,6 +15,7 @@ declare module '@inertiajs/core' {
     export interface InertiaConfig {
         sharedPageProps: {
             name: string;
+            mayura: MayuraIdentity;
             auth: Auth;
             satkerContext: SatkerContextData;
             flash: FlashMessages;

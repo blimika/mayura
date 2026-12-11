@@ -354,6 +354,59 @@ class MayuraDocumentation
     }
 
     /**
+     * Build public-safe guide payload containing ONLY the Portal Pengunjung guide (no internal Admin/Operator/Viewer docs).
+     *
+     * @return array<string, mixed>
+     */
+    public static function publicVisitorGuide(?Satker $satker): array
+    {
+        $full = self::userGuide($satker);
+        $appName = $full['meta']['app_name'];
+        $satkerName = $full['meta']['satker_name'];
+
+        $publicModules = array_values(array_filter(
+            $full['modules'],
+            fn (array $mod): bool => $mod['id'] === 'public',
+        ));
+
+        $publicRoles = array_values(array_filter(
+            $full['overview']['roles'],
+            fn (array $role): bool => $role['key'] === 'public',
+        ));
+
+        $publicFaqs = [
+            [
+                'q' => 'Apakah pengunjung perlu membuat akun untuk menggunakan layanan di portal ini?',
+                'a' => 'Tidak perlu. Seluruh layanan publik (Buku Tamu Digital, Permintaan Layanan Online, Lacak Status Tiket, dan Survei SKM) dapat langsung digunakan tanpa login.',
+            ],
+            [
+                'q' => 'Bagaimana jika saya lupa PIN Lacak Tiket?',
+                'a' => 'Anda tetap dapat melacak status permohonan di halaman Lacak (/lacak) menggunakan Nomor Tiket dan 4 digit terakhir nomor WhatsApp yang Anda daftarkan.',
+            ],
+            [
+                'q' => 'Apa perbedaan antara Survei SKM dan Survei SKD BPS?',
+                'a' => 'SKM (Survei Kepuasan Masyarakat) adalah penilaian cepat (bintang 1–5) terhadap petugas serta sarana & prasarana setelah menerima layanan. SKD (Survei Kebutuhan Data) adalah survei resmi BPS yang tautannya dikirim melalui WhatsApp/Email kepada pengguna layanan yang terpilih sebagai responden.',
+            ],
+        ];
+
+        return [
+            'meta' => [
+                ...$full['meta'],
+                'title' => "Panduan Portal Pengunjung {$appName}",
+                'subtitle' => "Panduan Mandiri Layanan Publik (Buku Tamu, Permintaan Online, Lacak Tiket & Survei) — {$satkerName}",
+            ],
+            'overview' => [
+                'summary' => "Panduan singkat bagi pengunjung dan pengguna data {$satkerName} untuk memanfaatkan layanan publik {$appName} secara mandiri tanpa login: check-in Buku Tamu Digital, mengajukan permintaan data daring, melacak status tiket & mengunduh hasil layanan, serta mengisi Survei SKM/SKD.",
+                'roles' => $publicRoles,
+                'shortcuts' => $full['overview']['shortcuts'],
+            ],
+            'modules' => $publicModules,
+            'permission_matrix' => [],
+            'faqs' => $publicFaqs,
+        ];
+    }
+
+    /**
      * Build Presentation Slide Deck designed to be easy to understand for Pengunjung (Visitors) and Operator (Staff).
      *
      * @return array<string, mixed>

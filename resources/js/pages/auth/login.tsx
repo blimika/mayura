@@ -19,12 +19,18 @@ type Props = {
 };
 
 export default function Login({ status, canResetPassword }: Props) {
-    const { satkerContext } = usePage().props;
+    const { mayura, name, satkerContext } = usePage().props;
     const isMultiSatker = satkerContext?.multiSatker ?? false;
+    const appName = mayura?.name || name || 'MAYURA';
+    const appAcronym =
+        mayura?.acronym ||
+        'Manajemen Akses Yang Unggul, Ramah, dan Akuntabel';
+    const appSlogan =
+        mayura?.slogan || 'Satu Pintu untuk Semua Layanan dan Kunjungan';
 
     return (
         <>
-            <Head title="Masuk Portal MAYURA" />
+            <Head title={`Masuk Portal ${appName}`} />
 
             <Form
                 {...store.form()}
@@ -90,11 +96,20 @@ export default function Login({ status, canResetPassword }: Props) {
                                 data-test="login-button"
                             >
                                 {processing && <Spinner />}
-                                Masuk ke MAYURA
+                                Masuk ke {appName}
                             </Button>
                         </div>
 
                         <div className="space-y-3 border-t pt-4 text-center">
+                            <p className="font-sans text-[11px] leading-relaxed text-muted-foreground">
+                                <span className="font-semibold text-foreground">
+                                    {appName}
+                                </span>{' '}
+                                — {appAcronym} ·{' '}
+                                <span className="text-mayura-teal italic dark:text-teal-300">
+                                    &ldquo;{appSlogan}&rdquo;
+                                </span>
+                            </p>
                             <p className="text-xs text-muted-foreground">
                                 {isMultiSatker
                                     ? 'Portal internal multi-satker BPS. Hubungi Admin Satker apabila belum memiliki akun pegawai.'

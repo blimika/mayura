@@ -1,6 +1,5 @@
-import { Head } from '@inertiajs/react';
+import { Head, usePage } from '@inertiajs/react';
 import {
-    Building2,
     Clock,
     Maximize2,
     Minimize2,
@@ -12,6 +11,7 @@ import {
     VolumeX,
 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { MayuraLogo } from '@/components/MayuraLogo';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -110,6 +110,14 @@ export default function DisplayAntrian({
     guestbookUrl,
     guestbookQrDataUri,
 }: Props) {
+    const { mayura } = usePage().props;
+    const appName = mayura?.name || 'MAYURA';
+    const appAcronym =
+        mayura?.acronym ||
+        'Manajemen Akses Yang Unggul, Ramah, dan Akuntabel';
+    const appSlogan =
+        mayura?.slogan || 'Satu Pintu untuk Semua Layanan dan Kunjungan';
+
     const [queueData, setQueueData] =
         useState<QueueStatusPayload>(initialQueueStatus);
     const [clockNow, setClockNow] = useState<Date>(() => new Date());
@@ -405,17 +413,14 @@ export default function DisplayAntrian({
             <header className="bg-mayura-navy px-6 py-4 text-white shadow-md">
                 <div className="mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-4">
                     <div className="flex items-center gap-4">
-                        {satker.logo_url ? (
-                            <img
-                                src={satker.logo_url}
-                                alt={satker.name}
-                                className="size-14 rounded-2xl border border-white/20 bg-white object-contain p-1.5 shadow-sm"
+                        <div className="flex size-16 shrink-0 items-center justify-center rounded-2xl border border-white/20 bg-white/10 p-2 shadow-sm">
+                            <MayuraLogo
+                                variant="inverted"
+                                size="md"
+                                showWordmark={false}
+                                alt={`Logo ${appName}`}
                             />
-                        ) : (
-                            <div className="flex size-14 items-center justify-center rounded-2xl bg-mayura-teal text-white shadow-sm ring-2 ring-white/20">
-                                <Building2 className="size-8" />
-                            </div>
-                        )}
+                        </div>
                         <div>
                             <div className="flex flex-wrap items-center gap-2.5">
                                 <h1 className="text-xl font-extrabold tracking-wide uppercase sm:text-2xl">
@@ -428,6 +433,15 @@ export default function DisplayAntrian({
                             <p className="mt-0.5 text-sm font-medium text-teal-200 sm:text-base">
                                 {satker.name} · Sistem Informasi Antrian Ruang
                                 Tunggu
+                            </p>
+                            <p
+                                className="mt-0.5 font-sans text-xs font-medium text-slate-200/95"
+                                data-test="tv-mayura-identity"
+                            >
+                                <span className="font-bold tracking-wide text-amber-200">
+                                    {appName}
+                                </span>{' '}
+                                — {appAcronym}
                             </p>
                         </div>
                     </div>
@@ -859,6 +873,9 @@ export default function DisplayAntrian({
                                 <h3 className="text-sm font-bold text-mayura-navy sm:text-base">
                                     Isi Buku Tamu dari Ponsel Anda
                                 </h3>
+                                <p className="font-sans text-[11px] font-semibold text-mayura-teal">
+                                    {appName} — &ldquo;{appSlogan}&rdquo;
+                                </p>
                                 <p className="text-xs text-muted-foreground">
                                     Pindai QR untuk mengambil nomor antrian atau
                                     membuka:
@@ -874,14 +891,18 @@ export default function DisplayAntrian({
 
             {/* Footer Running Text */}
             <footer className="overflow-hidden border-t border-white/15 bg-mayura-navy py-3 text-white">
-                <div className="animate-mayura-marquee text-sm font-medium tracking-wide">
-                    Selamat datang di Pelayanan Statistik Terpadu (PST){' '}
-                    {satker.name} · Jam Operasional Pelayanan: Senin–Kamis pukul
-                    08.00–15.30 &amp; Jumat pukul 08.00–16.00 · {satker.name}{' '}
-                    berkomitmen membangun Zona Integritas menuju Wilayah Bebas
-                    dari Korupsi (WBK) dan Wilayah Birokrasi Bersih Melayani
-                    (WBBM) · Seluruh layanan data dasar tersedia secara gratis,
-                    cepat, akurat, dan bebas gratifikasi.
+                <div
+                    className="animate-mayura-marquee font-sans text-sm font-medium tracking-wide"
+                    data-test="tv-running-ticker"
+                >
+                    {appName} — {appSlogan} · Selamat datang di Pelayanan
+                    Statistik Terpadu (PST) {satker.name} · Jam Operasional
+                    Pelayanan: Senin–Kamis pukul 08.00–15.30 &amp; Jumat pukul
+                    08.00–16.00 · {satker.name} berkomitmen membangun Zona
+                    Integritas menuju Wilayah Bebas dari Korupsi (WBK) dan
+                    Wilayah Birokrasi Bersih Melayani (WBBM) · Seluruh layanan
+                    data dasar tersedia secara gratis, cepat, akurat, dan bebas
+                    gratifikasi.
                 </div>
             </footer>
         </div>

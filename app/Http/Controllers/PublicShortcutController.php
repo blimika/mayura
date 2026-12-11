@@ -34,6 +34,11 @@ class PublicShortcutController extends Controller
         return $this->redirectToPrimary($request, 'public.queue-display.show');
     }
 
+    public function about(Request $request): RedirectResponse
+    {
+        return $this->redirectToPrimary($request, 'public.about.show');
+    }
+
     private function redirectToPrimary(Request $request, string $routeName): RedirectResponse
     {
         abort_if(SatkerContext::isMultiSatkerEnabled(), 404);

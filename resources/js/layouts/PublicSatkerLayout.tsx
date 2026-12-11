@@ -1,7 +1,7 @@
 import { Link, usePage } from '@inertiajs/react';
 import {
     BookOpenCheck,
-    Building2,
+    Info,
     Mail,
     MapPin,
     MessageSquareHeart,
@@ -9,9 +9,11 @@ import {
     Search,
     Ticket,
 } from 'lucide-react';
+import { MayuraLogo } from '@/components/MayuraLogo';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { home, login } from '@/routes';
+import { show as publicAboutShow } from '@/routes/public/about';
 import { create as createPublicFeedback } from '@/routes/public/feedback';
 import { create as createGuestbook } from '@/routes/public/guestbook';
 import { create as createPublicRequest } from '@/routes/public/requests';
@@ -30,7 +32,13 @@ export function PublicSatkerLayout({
     children,
 }: PublicSatkerLayoutProps) {
     const { url, props } = usePage();
-    const appName = props.name || 'MAYURA';
+    const mayura = props.mayura;
+    const appName = mayura?.name || props.name || 'MAYURA';
+    const appAcronym =
+        mayura?.acronym ||
+        'Manajemen Akses Yang Unggul, Ramah, dan Akuntabel';
+    const appSlogan =
+        mayura?.slogan || 'Satu Pintu untuk Semua Layanan dan Kunjungan';
 
     const isActive = (segment: string) =>
         url.includes(`/${satker.slug}/${segment}`);
@@ -44,28 +52,44 @@ export function PublicSatkerLayout({
                 <div className="mx-auto flex max-w-5xl flex-col gap-4 px-4 py-4 sm:px-6">
                     <div className="flex flex-col justify-between gap-4 md:flex-row md:items-center">
                         <div className="flex items-start gap-3.5">
-                            {satker.logo_url ? (
-                                <img
-                                    src={satker.logo_url}
-                                    alt={satker.name}
-                                    className="size-12 shrink-0 rounded-xl border border-white/20 bg-white object-contain p-1 shadow-xs"
+                            <Link
+                                href={publicAboutShow(satker.slug)}
+                                title={`Tentang & Filosofi ${appName}`}
+                                className="flex size-13 shrink-0 items-center justify-center rounded-xl border border-white/20 bg-white/10 p-1.5 shadow-xs transition hover:bg-white/15"
+                            >
+                                <MayuraLogo
+                                    variant="inverted"
+                                    size="md"
+                                    showWordmark={false}
+                                    alt={`Logo ${appName}`}
                                 />
-                            ) : (
-                                <div className="flex size-12 shrink-0 items-center justify-center rounded-xl bg-mayura-teal text-white shadow-xs ring-1 ring-white/25">
-                                    <Building2 className="size-6" />
-                                </div>
-                            )}
+                            </Link>
                             <div className="space-y-1">
                                 <div className="flex flex-wrap items-center gap-2">
-                                    <span className="text-base font-bold tracking-tight text-white sm:text-lg">
+                                    <span className="font-sans text-base font-bold tracking-tight text-white sm:text-lg">
                                         {satker.name}
                                     </span>
                                     <Badge className="border-mayura-gold/40 bg-mayura-gold/20 font-mono text-xs font-semibold text-amber-200 hover:bg-mayura-gold/25">
                                         BPS {satker.code}
                                     </Badge>
+                                    <span className="hidden text-white/30 sm:inline">
+                                        |
+                                    </span>
+                                    <Badge className="border-teal-300/35 bg-mayura-teal/25 font-sans text-xs font-bold tracking-wide text-teal-100 hover:bg-mayura-teal/30">
+                                        {appName}
+                                    </Badge>
                                 </div>
-                                <p className="text-xs font-medium text-teal-200">
-                                    {appName} · {subtitle}
+                                <p className="font-sans text-xs font-medium text-teal-200">
+                                    <span className="font-bold text-white">
+                                        {appName}
+                                    </span>{' '}
+                                    — {appAcronym}
+                                </p>
+                                <p className="font-sans text-[11px] font-semibold tracking-wide text-amber-200/95">
+                                    &ldquo;{appSlogan}&rdquo;
+                                    <span className="ml-2 font-normal text-slate-300">
+                                        · {subtitle}
+                                    </span>
                                 </p>
                                 <p className="hidden items-center gap-1.5 text-[11px] text-slate-300 sm:flex">
                                     <MapPin className="size-3 shrink-0 text-mayura-gold" />
@@ -163,22 +187,55 @@ export function PublicSatkerLayout({
             </main>
 
             <footer className="border-t bg-card py-5 text-xs text-muted-foreground print:hidden">
-                <div className="mx-auto flex max-w-5xl flex-col justify-between gap-2 px-4 sm:flex-row sm:items-center sm:px-6">
-                    <div className="flex items-center gap-1.5">
-                        <MapPin className="size-3.5 shrink-0 text-mayura-teal" />
-                        <span>{satker.address}</span>
+                <div className="mx-auto flex max-w-5xl flex-col gap-3 px-4 sm:px-6">
+                    <div className="flex flex-col justify-between gap-2 border-b border-border/60 pb-3 sm:flex-row sm:items-center">
+                        <div className="flex items-center gap-2.5 font-sans">
+                            <MayuraLogo
+                                variant="mark"
+                                size="sm"
+                                alt={`Logo ${appName}`}
+                            />
+                            <div>
+                                <span className="font-bold tracking-tight text-mayura-navy dark:text-white">
+                                    {appName}
+                                </span>
+                                <span className="mx-1.5 text-muted-foreground/60">
+                                    —
+                                </span>
+                                <span className="font-medium text-foreground/85">
+                                    {appAcronym}
+                                </span>
+                                <p className="font-sans text-xs font-semibold text-mayura-teal dark:text-teal-300">
+                                    &ldquo;{appSlogan}&rdquo;
+                                </p>
+                            </div>
+                        </div>
+                        <Link
+                            href={publicAboutShow(satker.slug)}
+                            className="inline-flex items-center gap-1.5 font-sans text-xs font-semibold text-mayura-navy transition hover:text-mayura-teal hover:underline dark:text-teal-300"
+                            data-test="footer-about-mayura-link"
+                        >
+                            <Info className="size-3.5 text-mayura-gold" />
+                            <span>Tentang &amp; Filosofi {appName}</span>
+                        </Link>
                     </div>
-                    <div className="flex shrink-0 flex-wrap items-center gap-4">
-                        {satker.email && (
-                            <span className="flex items-center gap-1.5">
-                                <Mail className="size-3.5 text-mayura-teal" />
-                                <span>{satker.email}</span>
+                    <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-center">
+                        <div className="flex items-center gap-1.5">
+                            <MapPin className="size-3.5 shrink-0 text-mayura-teal" />
+                            <span>{satker.address}</span>
+                        </div>
+                        <div className="flex shrink-0 flex-wrap items-center gap-4">
+                            {satker.email && (
+                                <span className="flex items-center gap-1.5">
+                                    <Mail className="size-3.5 text-mayura-teal" />
+                                    <span>{satker.email}</span>
+                                </span>
+                            )}
+                            <span className="flex items-center gap-1.5 font-mono">
+                                <Phone className="size-3.5 text-mayura-gold" />
+                                <span>{satker.phone}</span>
                             </span>
-                        )}
-                        <span className="flex items-center gap-1.5 font-mono">
-                            <Phone className="size-3.5 text-mayura-gold" />
-                            <span>{satker.phone}</span>
-                        </span>
+                        </div>
                     </div>
                 </div>
             </footer>

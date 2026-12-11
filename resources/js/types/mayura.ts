@@ -1,5 +1,41 @@
 import type { SatkerSummary, UnitSummary } from './auth';
 
+export type MayuraBrandColor = {
+    key: 'primary' | 'accent' | string;
+    name: string;
+    hex: string;
+    ratio: string;
+    role: string;
+    meaning: string;
+};
+
+export type MayuraPhilosophyElement = {
+    key: 'roof' | 'portal' | 'pillars' | 'wave' | 'typography' | string;
+    title: string;
+    subtitle: string;
+    description: string;
+};
+
+export type MayuraPhilosophy = {
+    history_title: string;
+    history_summary: string;
+    elements: MayuraPhilosophyElement[];
+    guidelines: {
+        dos: string[];
+        donts: string[];
+    };
+};
+
+export type MayuraIdentity = {
+    name: string;
+    acronym: string;
+    slogan: string;
+    logo_path?: string;
+    logo_url?: string | null;
+    brand_colors?: MayuraBrandColor[];
+    philosophy?: MayuraPhilosophy;
+};
+
 export type SatkerContextData = {
     multiSatker: boolean;
     isSuperAdmin: boolean;

@@ -8,6 +8,7 @@ use App\Enums\VisitCategoryEnum;
 use App\Exports\TabularReportExport;
 use App\Models\User;
 use App\Services\ReportExportService;
+use App\Support\PdfFooterStamper;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response as HttpResponse;
@@ -152,6 +153,8 @@ class ReportController extends Controller
             'generatedAt' => now(),
             'generatedBy' => $actor->full_name,
         ])->setPaper('a4', $config['orientation']);
+
+        PdfFooterStamper::stampPageNumbers($pdf);
 
         return $pdf->download("{$config['filename']}.pdf");
     }

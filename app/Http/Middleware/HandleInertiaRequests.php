@@ -46,15 +46,29 @@ class HandleInertiaRequests extends Middleware
         $brandingSatker = $activeSatker ?? SatkerContext::primarySatker();
         $appName = $brandingSatker instanceof Satker && filled($brandingSatker->app_name)
             ? $brandingSatker->app_name
-            : (string) config('app.name');
+            : (string) config('mayura.name', config('app.name', 'MAYURA'));
 
         if ($user instanceof User) {
             $user->loadMissing(['roles', 'satker', 'unit']);
         }
 
+        $logoPath = ltrim((string) config('mayura.logo_path', 'images/mayura-logo.png'), '/');
+        $logoUrl = $logoPath !== '' && is_file(public_path($logoPath))
+            ? '/'.$logoPath
+            : null;
+
         return [
             ...parent::share($request),
             'name' => $appName,
+            'mayura' => [
+                'name' => $appName,
+                'acronym' => (string) config('mayura.acronym', 'Manajemen Akses Yang Unggul, Ramah, dan Akuntabel'),
+                'slogan' => (string) config('mayura.slogan', 'Satu Pintu untuk Semua Layanan dan Kunjungan'),
+                'logo_path' => $logoPath,
+                'logo_url' => $logoUrl,
+                'brand_colors' => config('mayura.brand_colors', []),
+                'philosophy' => config('mayura.philosophy', []),
+            ],
             'auth' => [
                 'user' => $user instanceof User ? [
                     'id' => $user->id,

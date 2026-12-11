@@ -4,11 +4,14 @@
     <meta charset="utf-8">
     <title>Daftar Hadir — {{ $event->event_code }}</title>
     <style>
+        @page {
+            margin: 16mm 14mm 24mm 14mm;
+        }
         body {
             font-family: DejaVu Sans, sans-serif;
             font-size: 10px;
             color: #1f2937;
-            margin: 22px 26px;
+            margin: 0;
         }
         .kop {
             border-bottom: 3px double #111827;
@@ -111,25 +114,50 @@
             margin-left: auto;
             text-align: center;
         }
-        .footer-note {
-            margin-top: 18px;
-            font-size: 8.5px;
-            color: #6b7280;
-            border-top: 1px solid #e5e7eb;
-            padding-top: 6px;
+        .mayura-pdf-footer {
+            position: fixed;
+            left: 0;
+            right: 0;
+            bottom: -17mm;
+            height: 13mm;
+            border-top: 1px solid #cbd5e1;
+            padding-top: 5px;
+            font-size: 7.5px;
+            color: #475569;
+        }
+        .mayura-pdf-footer-table {
+            width: 100%;
+            border-collapse: collapse;
+        }
+        .mayura-pdf-footer-left {
+            text-align: left;
+            vertical-align: top;
+            width: 64%;
+            line-height: 1.4;
+        }
+        .mayura-pdf-footer-right {
+            text-align: right;
+            vertical-align: top;
+            width: 36%;
+            line-height: 1.4;
+        }
+        .mayura-pdf-brand {
+            color: #0f294a;
+        }
+        .mayura-pdf-slogan {
+            color: #0f766e;
+            font-style: italic;
         }
     </style>
 </head>
 <body>
+    @include('pdf.partials.footer-mayura', ['satker' => $satker, 'generatedAt' => $generatedAt])
+
     @php
         $totalColSpan = 2 + count($selectedColumns);
     @endphp
 
-    <div class="kop">
-        <div class="kop-agency">BADAN PUSAT STATISTIK</div>
-        <div class="kop-satker">{{ $satker->name }} ({{ $satker->code }})</div>
-        <div class="kop-contact">{{ $satker->address }} · Telp. {{ $satker->phone }}</div>
-    </div>
+    @include('pdf.partials.kop-satker', ['satker' => $satker])
 
     <div class="doc-title">Daftar Hadir Peserta Kegiatan (SPJ)</div>
 
@@ -275,10 +303,6 @@
             <div><strong>( ___________________________ )</strong></div>
             <div>{{ $satker->name }}</div>
         </div>
-    </div>
-
-    <div class="footer-note">
-        Dokumen dihasilkan otomatis oleh sistem MAYURA ({{ $satker->code }}).
     </div>
 </body>
 </html>

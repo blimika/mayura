@@ -4,11 +4,14 @@
     <meta charset="utf-8">
     <title>@yield('title', 'Laporan MAYURA')</title>
     <style>
+        @page {
+            margin: 16mm 14mm 24mm 14mm;
+        }
         body {
             font-family: DejaVu Sans, sans-serif;
             font-size: 9.5px;
             color: #1f2937;
-            margin: 18px 22px;
+            margin: 0;
         }
         .kop {
             border-bottom: 3px double #111827;
@@ -77,22 +80,47 @@
             font-family: DejaVu Sans Mono, monospace;
             font-size: 8.5px;
         }
-        .footer-note {
-            margin-top: 14px;
-            font-size: 8px;
-            color: #6b7280;
-            border-top: 1px solid #e5e7eb;
+        .mayura-pdf-footer {
+            position: fixed;
+            left: 0;
+            right: 0;
+            bottom: -17mm;
+            height: 13mm;
+            border-top: 1px solid #cbd5e1;
             padding-top: 5px;
+            font-size: 7.5px;
+            color: #475569;
+        }
+        .mayura-pdf-footer-table {
+            width: 100%;
+            border-collapse: collapse;
+        }
+        .mayura-pdf-footer-left {
+            text-align: left;
+            vertical-align: top;
+            width: 64%;
+            line-height: 1.4;
+        }
+        .mayura-pdf-footer-right {
+            text-align: right;
+            vertical-align: top;
+            width: 36%;
+            line-height: 1.4;
+        }
+        .mayura-pdf-brand {
+            color: #0f294a;
+        }
+        .mayura-pdf-slogan {
+            color: #0f766e;
+            font-style: italic;
         }
     </style>
 </head>
 <body>
+    @include('pdf.partials.footer-mayura', ['satker' => $satker, 'generatedAt' => $generatedAt])
+
     @include('pdf.partials.kop-satker', ['satker' => $satker])
 
     @yield('content')
-
-    <div class="footer-note">
-        Dicetak oleh {{ $generatedBy ?? 'Sistem MAYURA' }} pada {{ $generatedAt->format('d/m/Y H:i') }} WITA melalui MAYURA.
-    </div>
 </body>
 </html>

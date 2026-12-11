@@ -1,20 +1,26 @@
 import { usePage } from '@inertiajs/react';
 
-import AppLogoIcon from '@/components/app-logo-icon';
+import { MayuraLogo } from '@/components/MayuraLogo';
 
 export default function AppLogo() {
-    const { name, satkerContext } = usePage().props;
+    const { mayura, name, satkerContext } = usePage().props;
     const activeSatker = satkerContext?.activeSatker;
     const isMultiSatker = satkerContext?.multiSatker ?? false;
+    const appName = mayura?.name || name || 'MAYURA';
 
     return (
         <>
-            <div className="flex aspect-square size-8 shrink-0 items-center justify-center rounded-lg bg-mayura-teal text-white shadow-xs ring-1 ring-white/20">
-                <AppLogoIcon className="size-5 fill-current text-white" />
+            <div className="flex aspect-square size-9 shrink-0 items-center justify-center rounded-lg border border-white/15 bg-white/10 p-1 shadow-xs">
+                <MayuraLogo
+                    variant="inverted"
+                    size="xs"
+                    showWordmark={false}
+                    alt={`Logo ${appName}`}
+                />
             </div>
             <div className="ml-1.5 grid flex-1 text-left text-sm">
-                <span className="truncate leading-tight font-bold tracking-tight text-sidebar-foreground">
-                    {name || 'MAYURA'}
+                <span className="truncate font-sans leading-tight font-extrabold tracking-wide text-sidebar-foreground">
+                    {appName}
                 </span>
                 <span className="truncate text-[11px] text-sidebar-foreground/75">
                     {activeSatker
