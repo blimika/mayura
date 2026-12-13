@@ -238,7 +238,7 @@ class DefaultSatkerSeeder extends Seeder
             [
                 'username' => 'viewer',
                 'email' => 'viewer@mayura.test',
-                'nip' => '000000000000000003',
+                'nip' => '000000000000000004',
                 'full_name' => 'Viewer Demo',
                 'phone_wa' => '0000000000',
                 'satker_id' => $mataram->id,

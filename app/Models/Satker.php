@@ -27,6 +27,8 @@ use Illuminate\Support\Carbon;
  * @property string|null $wa_gateway_api_key
  * @property string|null $skd_survey_url
  * @property string|null $bps_website_url
+ * @property string $service_start_time
+ * @property string $service_end_time
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  */
@@ -47,6 +49,8 @@ use Illuminate\Support\Carbon;
     'wa_gateway_api_key',
     'skd_survey_url',
     'bps_website_url',
+    'service_start_time',
+    'service_end_time',
 ])]
 class Satker extends Model
 {

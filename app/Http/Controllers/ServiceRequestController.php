@@ -386,10 +386,11 @@ class ServiceRequestController extends Controller
             $request,
         );
 
-        return back()->with(
-            'success',
-            "Status tiket {$serviceRequest->ticket_number} diubah menjadi {$newStatus->label()}.",
-        );
+        $successMessage = $newStatus === RequestStatusEnum::SELESAI
+            ? "Status tiket {$serviceRequest->ticket_number} diubah menjadi {$newStatus->label()}. Notifikasi terima kasih & tautan SKM dikirim otomatis ke pemohon."
+            : "Status tiket {$serviceRequest->ticket_number} diubah menjadi {$newStatus->label()}.";
+
+        return back()->with('success', $successMessage);
     }
 
     public function sendSkd(

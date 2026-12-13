@@ -112,6 +112,30 @@ class MessageTemplateService
                         ['key' => 'tracking_url', 'label' => 'Tautan Lacak Tiket', 'sample' => 'https://mayura.bps.go.id/mataram/lacak'],
                     ],
                 ],
+                WaTemplateTypeEnum::PERMINTAAN_ONLINE_BARU->value => [
+                    'title' => 'Notifikasi Permintaan Online Baru (Petugas)',
+                    'description' => 'Dikirim otomatis ke petugas PST / Admin satker ketika ada permintaan layanan online baru pada hari kerja dan jam layanan.',
+                    'default_subject' => null,
+                    'default_body' => "[{{app_name}} {{satker_code}}] Permintaan Layanan Online Baru\n"
+                        ."Nomor Tiket: {{ticket_number}}\n"
+                        ."Pemohon: {{visitor_name}}\n"
+                        ."Instansi: {{institution}}\n"
+                        ."Jenis Layanan: {{service_name}}\n"
+                        ."Subjek: {{subject}}\n"
+                        ."Batas SLA: {{due_date}}\n\n"
+                        .'Mohon segera ditindaklanjuti melalui dashboard {{app_name}}.',
+                    'placeholders' => [
+                        ['key' => 'app_name', 'label' => 'Nama Aplikasi', 'sample' => 'MAYURA'],
+                        ['key' => 'satker_code', 'label' => 'Kode Satker', 'sample' => '5271'],
+                        ['key' => 'satker_name', 'label' => 'Nama Satker', 'sample' => 'BPS Kota Mataram'],
+                        ['key' => 'ticket_number', 'label' => 'Nomor Tiket', 'sample' => 'PST-5271-2026-00001'],
+                        ['key' => 'visitor_name', 'label' => 'Nama Pemohon', 'sample' => 'Baiq Kartika'],
+                        ['key' => 'institution', 'label' => 'Instansi Pemohon', 'sample' => 'Bappeda Kota Mataram'],
+                        ['key' => 'service_name', 'label' => 'Jenis Layanan', 'sample' => 'Permintaan Data Mikro'],
+                        ['key' => 'subject', 'label' => 'Subjek Permintaan', 'sample' => 'Data Susenas Kota Mataram 2025'],
+                        ['key' => 'due_date', 'label' => 'Batas SLA', 'sample' => '18/12/2026'],
+                    ],
+                ],
                 WaTemplateTypeEnum::UPDATE_STATUS->value => [
                     'title' => 'Pembaruan Status Tiket',
                     'description' => 'Dikirim ke pemohon setiap kali petugas memperbarui status tiket layanan.',
@@ -156,21 +180,21 @@ class MessageTemplateService
                     ],
                 ],
                 WaTemplateTypeEnum::PENGINGAT_SURVEI->value => [
-                    'title' => 'Pengingat Survei Kepuasan (SKM)',
-                    'description' => 'Dikirim saat petugas menekan tombol Ingatkan SKM pada kunjungan yang sudah selesai.',
+                    'title' => 'Terima Kasih & Survei Kepuasan (SKM)',
+                    'description' => 'Dikirim otomatis ke pengunjung/pengguna saat layanan dinyatakan selesai (kunjungan, tiket layanan, maupun kegiatan) serta saat petugas menekan tombol Ingatkan SKM.',
                     'default_subject' => null,
-                    'default_body' => "[{{app_name}} {{satker_code}}] Pengingat Survei Kepuasan Masyarakat\n"
+                    'default_body' => "[{{app_name}} {{satker_code}}] Terima Kasih & Survei Kepuasan Masyarakat\n"
                         ."Yth. {{visitor_name}},\n\n"
-                        ."Terima kasih telah berkunjung ke {{satker_name}} ({{visit_code}} · {{service_name}}).\n"
-                        ."Mohon kesediaan Anda meluangkan waktu sejenak untuk memberikan penilaian terhadap petugas kami serta sarana dan prasarana kami melalui tautan berikut:\n"
+                        ."Terima kasih telah menggunakan layanan {{satker_name}} ({{visit_code}} · {{service_name}}).\n"
+                        ."Layanan Anda telah selesai. Mohon kesediaan Anda meluangkan waktu sejenak untuk mengisi Survei Kepuasan Masyarakat (SKM) sebagai penilaian terhadap petugas serta sarana dan prasarana kami melalui tautan berikut:\n"
                         ."{{survey_url}}\n\n"
                         .'Masukan Anda sangat membantu peningkatan kualitas pelayanan kami.',
                     'placeholders' => [
                         ['key' => 'app_name', 'label' => 'Nama Aplikasi', 'sample' => 'MAYURA'],
                         ['key' => 'satker_code', 'label' => 'Kode Satker', 'sample' => '5271'],
                         ['key' => 'satker_name', 'label' => 'Nama Satker', 'sample' => 'BPS Kota Mataram'],
-                        ['key' => 'visitor_name', 'label' => 'Nama Pengunjung', 'sample' => 'Rina Handayani'],
-                        ['key' => 'visit_code', 'label' => 'Kode Kunjungan', 'sample' => 'VIS-5271-20261210-004'],
+                        ['key' => 'visitor_name', 'label' => 'Nama Pengunjung / Pemohon', 'sample' => 'Rina Handayani'],
+                        ['key' => 'visit_code', 'label' => 'Kode Kunjungan / Nomor Tiket', 'sample' => 'VIS-5271-20261210-004'],
                         ['key' => 'service_name', 'label' => 'Jenis Layanan', 'sample' => 'Konsultasi Statistik'],
                         ['key' => 'survey_url', 'label' => 'Tautan Survei SKM', 'sample' => 'https://mayura.bps.go.id/mataram/survei?visit=VIS-5271-20261210-004'],
                     ],
@@ -303,17 +327,17 @@ class MessageTemplateService
                     ],
                 ],
                 WaTemplateTypeEnum::PENGINGAT_SURVEI->value => [
-                    'title' => 'Email Pengingat Survei Kepuasan (SKM)',
-                    'description' => 'Dikirim ke email pengunjung (jika email diisi) saat petugas mengirimkan pengingat Survei Kepuasan Masyarakat (SKM).',
-                    'default_subject' => '[{{app_name}}] Pengingat Survei Kepuasan Masyarakat — {{visit_code}}',
-                    'default_body' => "Terima kasih telah berkunjung ke {{satker_name}} ({{visit_code}} · {{service_name}}).\n\n"
-                        .'Mohon kesediaan Anda meluangkan waktu sejenak untuk memberikan penilaian terhadap petugas kami serta sarana dan prasarana melalui tautan Survei Kepuasan Masyarakat di bawah ini. Masukan Anda sangat membantu peningkatan kualitas pelayanan kami.',
+                    'title' => 'Email Terima Kasih & Survei Kepuasan (SKM)',
+                    'description' => 'Dikirim otomatis ke email pengunjung/pengguna (jika email diisi) saat layanan dinyatakan selesai serta saat petugas mengirimkan pengingat SKM.',
+                    'default_subject' => '[{{app_name}}] Terima Kasih & Survei Kepuasan Masyarakat — {{visit_code}}',
+                    'default_body' => "Terima kasih telah menggunakan layanan {{satker_name}} ({{visit_code}} · {{service_name}}).\n\n"
+                        .'Layanan Anda telah selesai. Mohon kesediaan Anda meluangkan waktu sejenak untuk mengisi Survei Kepuasan Masyarakat (SKM) sebagai penilaian terhadap petugas serta sarana dan prasarana kami melalui tautan di bawah ini. Masukan Anda sangat membantu peningkatan kualitas pelayanan kami.',
                     'placeholders' => [
                         ['key' => 'app_name', 'label' => 'Nama Aplikasi', 'sample' => 'MAYURA'],
                         ['key' => 'satker_code', 'label' => 'Kode Satker', 'sample' => '5271'],
                         ['key' => 'satker_name', 'label' => 'Nama Satker', 'sample' => 'BPS Kota Mataram'],
-                        ['key' => 'visitor_name', 'label' => 'Nama Pengunjung', 'sample' => 'Rina Handayani'],
-                        ['key' => 'visit_code', 'label' => 'Kode Kunjungan', 'sample' => 'VIS-5271-20261210-004'],
+                        ['key' => 'visitor_name', 'label' => 'Nama Pengunjung / Pemohon', 'sample' => 'Rina Handayani'],
+                        ['key' => 'visit_code', 'label' => 'Kode Kunjungan / Nomor Tiket', 'sample' => 'VIS-5271-20261210-004'],
                         ['key' => 'service_name', 'label' => 'Jenis Layanan', 'sample' => 'Konsultasi Statistik'],
                         ['key' => 'survey_url', 'label' => 'Tautan Survei SKM', 'sample' => 'https://mayura.bps.go.id/mataram/survei?visit=VIS-5271-20261210-004'],
                     ],

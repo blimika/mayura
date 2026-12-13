@@ -32,6 +32,8 @@ class UpdateMasterSettingsRequest extends FormRequest
             'wa_gateway_api_key' => ['nullable', 'string', 'max:500'],
             'skd_survey_url' => ['nullable', 'url:http,https', 'max:500'],
             'bps_website_url' => ['nullable', 'url:http,https', 'max:500'],
+            'service_start_time' => ['sometimes', 'required', 'date_format:H:i'],
+            'service_end_time' => ['sometimes', 'required', 'date_format:H:i', 'after:service_start_time'],
         ];
     }
 
@@ -48,6 +50,11 @@ class UpdateMasterSettingsRequest extends FormRequest
             'wa_gateway_url.url' => 'URL WA Gateway harus berupa alamat HTTP/HTTPS yang valid.',
             'skd_survey_url.url' => 'Link Survei SKD harus berupa alamat HTTP/HTTPS yang valid.',
             'bps_website_url.url' => 'Link Website BPS harus berupa alamat HTTP/HTTPS yang valid.',
+            'service_start_time.required' => 'Jam buka layanan wajib diisi.',
+            'service_start_time.date_format' => 'Format jam buka layanan harus HH:MM (contoh: 08:00).',
+            'service_end_time.required' => 'Jam tutup layanan wajib diisi.',
+            'service_end_time.date_format' => 'Format jam tutup layanan harus HH:MM (contoh: 16:00).',
+            'service_end_time.after' => 'Jam tutup layanan harus lebih lambat dari jam buka layanan.',
         ];
     }
 }

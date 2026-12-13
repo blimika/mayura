@@ -4,6 +4,7 @@ import {
     Building2,
     CheckCircle2,
     ClipboardList,
+    Clock,
     FileText,
     Globe,
     KeyRound,
@@ -48,6 +49,8 @@ type MasterSettingsData = {
     wa_gateway_api_key: string;
     skd_survey_url: string;
     bps_website_url: string;
+    service_start_time: string;
+    service_end_time: string;
 };
 
 type GatewayStatus = {
@@ -90,6 +93,8 @@ export default function MasterSettingsIndex({
         wa_gateway_api_key: settings.wa_gateway_api_key,
         skd_survey_url: settings.skd_survey_url,
         bps_website_url: settings.bps_website_url,
+        service_start_time: settings.service_start_time || '08:00',
+        service_end_time: settings.service_end_time || '16:00',
     });
 
     const testForm = useForm<{
@@ -385,6 +390,77 @@ export default function MasterSettingsIndex({
                                             BPS (ditampilkan di portal publik
                                             &amp; pesan SKD).
                                         </p>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div className="space-y-4 border-t pt-4">
+                                <div>
+                                    <h3 className="flex items-center gap-1.5 text-sm font-semibold text-foreground">
+                                        <Clock className="size-4 text-mayura-teal" />
+                                        <span>
+                                            Jam Layanan Kunjungan Langsung
+                                            (Senin–Jumat)
+                                        </span>
+                                    </h3>
+                                    <p className="text-xs text-muted-foreground">
+                                        Atur jam buka dan jam tutup layanan
+                                        kunjungan langsung pada hari kerja
+                                        (Senin–Jumat, di luar hari libur).
+                                        Notifikasi otomatis layanan kunjungan,
+                                        SKM, dan permintaan layanan online masuk
+                                        hanya dikirim pada hari kerja dan jam
+                                        layanan ini.
+                                    </p>
+                                </div>
+
+                                <div className="grid gap-4 sm:grid-cols-2">
+                                    <div className="grid gap-2">
+                                        <Label htmlFor="ms-service-start-time">
+                                            Jam Buka Layanan (WITA) *
+                                        </Label>
+                                        <Input
+                                            id="ms-service-start-time"
+                                            type="time"
+                                            value={form.data.service_start_time}
+                                            onChange={(e) =>
+                                                form.setData(
+                                                    'service_start_time',
+                                                    e.target.value,
+                                                )
+                                            }
+                                            required
+                                            data-test="input-service-start-time"
+                                        />
+                                        <InputError
+                                            message={
+                                                form.errors.service_start_time
+                                            }
+                                        />
+                                    </div>
+
+                                    <div className="grid gap-2">
+                                        <Label htmlFor="ms-service-end-time">
+                                            Jam Tutup Layanan (WITA) *
+                                        </Label>
+                                        <Input
+                                            id="ms-service-end-time"
+                                            type="time"
+                                            value={form.data.service_end_time}
+                                            onChange={(e) =>
+                                                form.setData(
+                                                    'service_end_time',
+                                                    e.target.value,
+                                                )
+                                            }
+                                            required
+                                            data-test="input-service-end-time"
+                                        />
+                                        <InputError
+                                            message={
+                                                form.errors.service_end_time
+                                            }
+                                        />
                                     </div>
                                 </div>
                             </div>

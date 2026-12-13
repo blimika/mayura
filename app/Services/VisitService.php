@@ -8,11 +8,8 @@ use App\Enums\RoleEnum;
 use App\Enums\VisitCategoryEnum;
 use App\Enums\VisitPartyTypeEnum;
 use App\Enums\VisitStatusEnum;
-use App\Enums\WaLogStatusEnum;
 use App\Enums\WaTemplateTypeEnum;
-use App\Mail\FeedbackReminderMail;
 use App\Mail\VisitConfirmationMail;
-use App\Models\Feedback;
 use App\Models\RequestTrackingLog;
 use App\Models\Satker;
 use App\Models\Scopes\SatkerScope;
@@ -44,6 +41,7 @@ class VisitService
         private readonly MessageTemplateService $messageTemplateService,
         private readonly ServiceRequestService $serviceRequestService,
         private readonly WorkingDayService $workingDayService,
+        private readonly FeedbackNotificationService $feedbackNotificationService,
     ) {}
 
     /**
@@ -236,6 +234,10 @@ class VisitService
 
         $visit->update($updates);
 
+        if ($newStatus === VisitStatusEnum::SELESAI) {
+            $this->feedbackNotificationService->sendForVisit($visit, throwOnIneligible: false);
+        }
+
         AuditLogger::record(
             $request,
             $actor,
@@ -312,93 +314,10 @@ class VisitService
         User $actor,
         ?Request $request = null,
     ): array {
-        if ($visit->status !== VisitStatusEnum::SELESAI) {
-            throw ValidationException::withMessages([
-                'visit' => ['Pengingat survei kepuasan hanya dapat dikirim untuk kunjungan yang telah SELESAI.'],
-            ]);
-        }
-
-        $hasFeedback = Feedback::withoutGlobalScope(SatkerScope::class)
-            ->where(function ($query) use ($visit): void {
-                $query->where('visit_id', $visit->id);
-                if ($visit->linked_request_id !== null) {
-                    $query->orWhere('request_id', $visit->linked_request_id);
-                }
-            })
-            ->exists();
-
-        if ($hasFeedback) {
-            throw ValidationException::withMessages([
-                'visit' => ['Pengunjung sudah mengisi survei kepuasan untuk kunjungan ini.'],
-            ]);
-        }
-
-        $visit->loadMissing(['satker', 'visitor', 'serviceType']);
-        $satker = $visit->satker;
-        $visitor = $visit->visitor;
-        $hasPhone = $visitor instanceof Visitor && trim($visitor->phone_wa) !== '';
-        $hasEmail = $visitor instanceof Visitor && filled($visitor->email);
-
-        if (! $satker instanceof Satker || ! $visitor instanceof Visitor || (! $hasPhone && ! $hasEmail)) {
-            throw ValidationException::withMessages([
-                'visit' => ['Nomor WhatsApp maupun email pengunjung tidak tersedia untuk mengirim pengingat survei.'],
-            ]);
-        }
-
-        $surveyUrl = route('public.feedback.create', [
-            'satker' => $satker->slug,
-            'visit' => $visit->visit_code,
-        ]);
-
-        $appName = filled($satker->app_name) ? $satker->app_name : (string) config('app.name', 'MAYURA');
-        $serviceName = $visit->serviceType->name ?? $visit->visit_category->label();
-
-        $log = null;
-        if ($hasPhone) {
-            $messageBody = $this->messageTemplateService->renderWhatsApp(
-                $satker,
-                WaTemplateTypeEnum::PENGINGAT_SURVEI,
-                [
-                    'app_name' => $appName,
-                    'satker_code' => $satker->code,
-                    'satker_name' => $satker->name,
-                    'visitor_name' => $visitor->full_name,
-                    'visit_code' => $visit->visit_code,
-                    'service_name' => $serviceName,
-                    'survey_url' => $surveyUrl,
-                ],
-            );
-
-            $log = $this->whatsAppService->dispatch(
-                $satker,
-                $visitor->phone_wa,
-                WaTemplateTypeEnum::PENGINGAT_SURVEI,
-                $messageBody,
-            );
-        }
-
-        $emailSent = false;
-        $recipientEmail = $hasEmail ? (string) $visitor->email : null;
-        if ($recipientEmail !== null) {
-            try {
-                Mail::to($recipientEmail)->send(new FeedbackReminderMail($visit, $surveyUrl));
-                $emailSent = true;
-            } catch (Throwable $exception) {
-                Log::warning('[MAYURA Mail] Gagal mengirim email pengingat survei kepuasan.', [
-                    'visit_id' => $visit->id,
-                    'visit_code' => $visit->visit_code,
-                    'email' => $recipientEmail,
-                    'error' => $exception->getMessage(),
-                ]);
-            }
-        }
-
-        $waDelivered = $log instanceof WaNotificationLog && $log->status !== WaLogStatusEnum::FAILED;
-        if ($waDelivered || $emailSent) {
-            $visit->update([
-                'feedback_reminded_at' => now(),
-            ]);
-        }
+        $result = $this->feedbackNotificationService->sendForVisit($visit, throwOnIneligible: true);
+        $log = $result['wa_log'];
+        $emailSent = $result['email_sent'];
+        $recipientEmail = $result['recipient_email'];
 
         AuditLogger::record(
             $request,
@@ -406,7 +325,7 @@ class VisitService
             'REMIND_FEEDBACK',
             'visits',
             $visit->id,
-            $satker->id,
+            $visit->satker_id,
             [
                 'visit_code' => $visit->visit_code,
                 'wa_log_id' => $log?->id,
@@ -807,6 +726,10 @@ class VisitService
 
     private function queueOfficeVisitNotification(Satker $satker, Visit $visit, Visitor $visitor): void
     {
+        if (! $this->workingDayService->isWithinServiceHours($satker)) {
+            return;
+        }
+
         $visit->loadMissing(['targetEmployee', 'targetUnit', 'serviceType']);
 
         $recipientPhone = null;
@@ -875,6 +798,10 @@ class VisitService
 
     private function sendVisitorVisitNotification(Satker $satker, Visit $visit, Visitor $visitor): void
     {
+        if (! $this->workingDayService->isWithinServiceHours($satker)) {
+            return;
+        }
+
         $visit->loadMissing(['targetEmployee', 'targetUnit', 'serviceType']);
 
         $appName = filled($satker->app_name) ? $satker->app_name : (string) config('app.name', 'MAYURA');

@@ -2,11 +2,14 @@
 
 namespace App\Services;
 
+use App\Enums\DutyRoleEnum;
 use App\Enums\RequestChannelEnum;
 use App\Enums\RequestStatusEnum;
+use App\Enums\RoleEnum;
 use App\Enums\WaTemplateTypeEnum;
 use App\Mail\ServiceRequestCreatedMail;
 use App\Mail\ServiceRequestStatusUpdatedMail;
+use App\Models\DutySchedule;
 use App\Models\RequestTrackingLog;
 use App\Models\Satker;
 use App\Models\Scopes\SatkerScope;
@@ -33,6 +36,7 @@ class ServiceRequestService
         private readonly WhatsAppService $whatsAppService,
         private readonly MessageTemplateService $messageTemplateService,
         private readonly WorkingDayService $workingDayService,
+        private readonly FeedbackNotificationService $feedbackNotificationService,
     ) {}
 
     /**
@@ -303,7 +307,7 @@ class ServiceRequestService
                     'created_at' => now(),
                 ]);
 
-                if ($serviceRequest->visitor !== null) {
+                if ($serviceRequest->visitor !== null && $this->workingDayService->isWithinServiceHours($satker)) {
                     $appName = filled($satker->app_name) ? $satker->app_name : (string) config('app.name', 'MAYURA');
                     $trackingUrl = route('public.tracking.index', ['satker' => $satker->slug]);
 
@@ -350,6 +354,10 @@ class ServiceRequestService
                                 'error' => $exception->getMessage(),
                             ]);
                         }
+                    }
+
+                    if ($newStatus === RequestStatusEnum::SELESAI) {
+                        $this->feedbackNotificationService->sendForServiceRequest($serviceRequest, throwOnIneligible: false);
                     }
                 }
 
@@ -459,7 +467,8 @@ class ServiceRequestService
     }
 
     /**
-     * Send new service request ticket notifications via WhatsApp (if phone available) and Email (if email filled).
+     * Send new service request ticket notifications via WhatsApp (if phone available) and Email (if email filled),
+     * plus internal PST/Admin alert for new ONLINE requests — strictly during working days & configured service hours.
      */
     public function dispatchTicketCreatedNotifications(
         Satker $satker,
@@ -467,6 +476,10 @@ class ServiceRequestService
         Visitor $visitor,
         ServiceType $serviceType,
     ): void {
+        if (! $this->workingDayService->isWithinServiceHours($satker)) {
+            return;
+        }
+
         $appName = filled($satker->app_name) ? $satker->app_name : (string) config('app.name', 'MAYURA');
         $trackingUrl = route('public.tracking.index', ['satker' => $satker->slug]);
         $dueDateLabel = $serviceRequest->due_date?->format('d/m/Y') ?? '-';
@@ -508,6 +521,111 @@ class ServiceRequestService
                     'error' => $exception->getMessage(),
                 ]);
             }
+        }
+
+        if ($serviceRequest->channel === RequestChannelEnum::ONLINE) {
+            $this->notifyOfficersOfNewOnlineRequest($satker, $serviceRequest, $visitor, $serviceType, $appName, $dueDateLabel);
+        }
+    }
+
+    /**
+     * Notify on-duty PST officers (or PST unit / Satker Admin) when a new online request arrives during service hours.
+     */
+    private function notifyOfficersOfNewOnlineRequest(
+        Satker $satker,
+        ServiceRequest $serviceRequest,
+        Visitor $visitor,
+        ServiceType $serviceType,
+        string $appName,
+        string $dueDateLabel,
+    ): void {
+        $recipientPhones = [];
+
+        $onDutyPstPhones = DutySchedule::withoutGlobalScope(SatkerScope::class)
+            ->with('user:id,phone_wa,is_active')
+            ->where('satker_id', $satker->id)
+            ->whereDate('duty_date', now()->toDateString())
+            ->where('duty_role', DutyRoleEnum::PST->value)
+            ->get()
+            ->map(fn (DutySchedule $schedule): ?string => $schedule->user?->is_active ? $schedule->user->phone_wa : null)
+            ->filter(fn (?string $phone): bool => is_string($phone) && trim($phone) !== '')
+            ->values()
+            ->all();
+
+        if ($onDutyPstPhones !== []) {
+            $recipientPhones = $onDutyPstPhones;
+        } else {
+            $pstUnitIds = Unit::withoutGlobalScope(SatkerScope::class)
+                ->where('satker_id', $satker->id)
+                ->where('is_pst', true)
+                ->where('is_active', true)
+                ->pluck('id');
+
+            if ($pstUnitIds->isNotEmpty()) {
+                $recipientPhones = User::query()
+                    ->where('satker_id', $satker->id)
+                    ->whereIn('unit_id', $pstUnitIds)
+                    ->where('is_active', true)
+                    ->where('phone_wa', '!=', '')
+                    ->orderBy('id')
+                    ->pluck('phone_wa')
+                    ->all();
+            }
+        }
+
+        if ($recipientPhones === []) {
+            $adminPhone = User::query()
+                ->where('satker_id', $satker->id)
+                ->where('is_active', true)
+                ->where('phone_wa', '!=', '')
+                ->whereHas('roles', fn ($q) => $q->where('name', RoleEnum::ADMIN->value))
+                ->orderBy('id')
+                ->value('phone_wa');
+
+            if (is_string($adminPhone) && trim($adminPhone) !== '') {
+                $recipientPhones = [$adminPhone];
+            }
+        }
+
+        $uniquePhones = [];
+        foreach ($recipientPhones as $rawPhone) {
+            $normalized = PhoneNormalizer::normalize((string) $rawPhone) ?: trim((string) $rawPhone);
+            if ($normalized !== '') {
+                $uniquePhones[$normalized] = $normalized;
+            }
+        }
+
+        if ($uniquePhones === []) {
+            return;
+        }
+
+        $institution = filled($visitor->institution_name)
+            ? (string) $visitor->institution_name
+            : $visitor->institution_type->label();
+
+        $messageBody = $this->messageTemplateService->renderWhatsApp(
+            $satker,
+            WaTemplateTypeEnum::PERMINTAAN_ONLINE_BARU,
+            [
+                'app_name' => $appName,
+                'satker_code' => $satker->code,
+                'satker_name' => $satker->name,
+                'ticket_number' => $serviceRequest->ticket_number,
+                'visitor_name' => $visitor->full_name,
+                'institution' => $institution,
+                'service_name' => $serviceType->name,
+                'subject' => $serviceRequest->subject,
+                'due_date' => $dueDateLabel,
+            ],
+        );
+
+        foreach ($uniquePhones as $phone) {
+            $this->whatsAppService->dispatch(
+                $satker,
+                $phone,
+                WaTemplateTypeEnum::PERMINTAAN_ONLINE_BARU,
+                $messageBody,
+            );
         }
     }
 

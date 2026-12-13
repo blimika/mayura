@@ -718,6 +718,7 @@ export type WaTemplateType =
     | 'UNDANGAN'
     | 'KUNJUNGAN_BARU'
     | 'TIKET_BARU'
+    | 'PERMINTAAN_ONLINE_BARU'
     | 'UPDATE_STATUS'
     | 'TAMU_DATANG'
     | 'PENGINGAT_SURVEI'
@@ -921,9 +922,14 @@ export type MessageTemplateItem = {
 
 export type OfficeStatus = {
     is_open: boolean;
+    is_working_day?: boolean;
     is_weekend: boolean;
     is_holiday: boolean;
+    is_outside_service_hours?: boolean;
     holiday_name: string | null;
+    service_start_time?: string;
+    service_end_time?: string;
+    service_hours_label?: string;
     reason: string | null;
     message: string;
     today_date: string;

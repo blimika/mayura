@@ -10,6 +10,10 @@ use Illuminate\Support\Carbon;
 
 class WorkingDayService
 {
+    public const string DEFAULT_SERVICE_START_TIME = '08:00';
+
+    public const string DEFAULT_SERVICE_END_TIME = '16:00';
+
     /**
      * In-memory per-request holiday cache keyed by "{satkerKey}:{year}" => ["YYYY-MM-DD" => "Holiday Name"].
      *
@@ -58,6 +62,56 @@ class WorkingDayService
         $carbon = $this->toCarbon($date ?? now());
 
         return ! $this->isWeekend($carbon) && ! $this->isHoliday($satker, $carbon);
+    }
+
+    /**
+     * Resolve configured walk-in service hours (HH:MM) for a Satker, with defaults.
+     *
+     * @return array{start: string, end: string}
+     */
+    public function resolveServiceHours(Satker|int|null $satker): array
+    {
+        $model = $satker instanceof Satker
+            ? $satker
+            : (is_int($satker) ? Satker::query()->find($satker) : null);
+
+        $start = is_string($model?->service_start_time) && preg_match('/^\d{2}:\d{2}$/', trim($model->service_start_time)) === 1
+            ? trim($model->service_start_time)
+            : self::DEFAULT_SERVICE_START_TIME;
+
+        $end = is_string($model?->service_end_time) && preg_match('/^\d{2}:\d{2}$/', trim($model->service_end_time)) === 1
+            ? trim($model->service_end_time)
+            : self::DEFAULT_SERVICE_END_TIME;
+
+        if ($end <= $start) {
+            return [
+                'start' => self::DEFAULT_SERVICE_START_TIME,
+                'end' => self::DEFAULT_SERVICE_END_TIME,
+            ];
+        }
+
+        return [
+            'start' => $start,
+            'end' => $end,
+        ];
+    }
+
+    /**
+     * Determine whether the given timestamp falls on a working day (Mon–Fri, non-holiday)
+     * AND within the Satker's configured service hours.
+     */
+    public function isWithinServiceHours(Satker|int|null $satker, CarbonInterface|string|null $dateTime = null): bool
+    {
+        $target = $this->toCarbon($dateTime ?? now());
+
+        if (! $this->isWorkingDay($satker, $target)) {
+            return false;
+        }
+
+        $hours = $this->resolveServiceHours($satker);
+        $currentTime = $target->format('H:i');
+
+        return $currentTime >= $hours['start'] && $currentTime <= $hours['end'];
     }
 
     /**
@@ -131,13 +185,18 @@ class WorkingDayService
     }
 
     /**
-     * Build structured office open/closed status for walk-in visits on a given date.
+     * Build structured office open/closed status for walk-in visits on a given date/time.
      *
      * @return array{
      *     is_open: bool,
+     *     is_working_day: bool,
      *     is_weekend: bool,
      *     is_holiday: bool,
+     *     is_outside_service_hours: bool,
      *     holiday_name: string|null,
+     *     service_start_time: string,
+     *     service_end_time: string,
+     *     service_hours_label: string,
      *     reason: string|null,
      *     message: string,
      *     today_date: string,
@@ -152,7 +211,16 @@ class WorkingDayService
         $isWeekend = $this->isWeekend($targetDate);
         $holidayName = $this->holidayName($satker, $targetDate);
         $isHoliday = $holidayName !== null;
-        $isOpen = ! $isWeekend && ! $isHoliday;
+        $isWorkingDay = ! $isWeekend && ! $isHoliday;
+
+        $hours = $this->resolveServiceHours($satker);
+        $serviceHoursLabel = "{$hours['start']} – {$hours['end']} WITA";
+        $currentTime = $targetDate->format('H:i');
+        $isBeforeOpen = $isWorkingDay && $currentTime < $hours['start'];
+        $isAfterClose = $isWorkingDay && $currentTime > $hours['end'];
+        $isOutsideServiceHours = $isBeforeOpen || $isAfterClose;
+
+        $isOpen = $isWorkingDay && ! $isOutsideServiceHours;
 
         $todayLabel = $this->formatIndonesianDate($targetDate);
         $dayName = $this->formatIndonesianDayName($targetDate);
@@ -166,17 +234,30 @@ class WorkingDayService
             $reason = "Hari Libur: {$holidayName}";
         } elseif ($isWeekend) {
             $reason = "Hari {$dayName} (Akhir Pekan)";
+        } elseif ($isOutsideServiceHours) {
+            $reason = "Di Luar Jam Layanan ({$serviceHoursLabel})";
         }
 
-        $message = $isOpen
-            ? 'Layanan kunjungan langsung dibuka pada hari kerja (Senin–Jumat, di luar hari libur nasional/hari besar).'
-            : "Kunjungan langsung hanya dilayani pada hari kerja (Senin–Jumat, di luar hari libur). Hari ini kantor tutup ({$reason}). Layanan dibuka kembali pada {$nextWorkingDayLabel}.";
+        if ($isOpen) {
+            $message = "Layanan kunjungan langsung dibuka pada hari kerja (Senin–Jumat, di luar hari libur) pukul {$serviceHoursLabel}.";
+        } elseif ($isBeforeOpen) {
+            $message = "Kunjungan langsung dilayani pada hari kerja (Senin–Jumat) pukul {$serviceHoursLabel}. Saat ini belum memasuki jam layanan. Layanan dibuka hari ini pukul {$hours['start']} WITA.";
+        } elseif ($isAfterClose) {
+            $message = "Kunjungan langsung dilayani pada hari kerja (Senin–Jumat) pukul {$serviceHoursLabel}. Jam layanan hari ini telah berakhir. Layanan dibuka kembali pada {$nextWorkingDayLabel} pukul {$hours['start']} WITA.";
+        } else {
+            $message = "Kunjungan langsung hanya dilayani pada hari kerja (Senin–Jumat, di luar hari libur) pukul {$serviceHoursLabel}. Hari ini kantor tutup ({$reason}). Layanan dibuka kembali pada {$nextWorkingDayLabel} pukul {$hours['start']} WITA.";
+        }
 
         return [
             'is_open' => $isOpen,
+            'is_working_day' => $isWorkingDay,
             'is_weekend' => $isWeekend,
             'is_holiday' => $isHoliday,
+            'is_outside_service_hours' => $isOutsideServiceHours,
             'holiday_name' => $holidayName,
+            'service_start_time' => $hours['start'],
+            'service_end_time' => $hours['end'],
+            'service_hours_label' => $serviceHoursLabel,
             'reason' => $reason,
             'message' => $message,
             'today_date' => $targetDate->toDateString(),

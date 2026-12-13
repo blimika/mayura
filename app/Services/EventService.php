@@ -25,6 +25,10 @@ class EventService
 {
     public const string STORAGE_DISK = 'local';
 
+    public function __construct(
+        private readonly FeedbackNotificationService $feedbackNotificationService,
+    ) {}
+
     /**
      * Create a new Satker event with automatic EVT-{code}-{YYYY}-{001} code
      * and optional dynamic document/kelengkapan requirements.
@@ -116,6 +120,10 @@ class EventService
 
             if ($quotasPayload !== null) {
                 $this->syncInstitutionQuotas($event, $quotasPayload);
+            }
+
+            if ($before['status'] !== EventStatusEnum::COMPLETED && $event->status === EventStatusEnum::COMPLETED) {
+                $this->feedbackNotificationService->sendForCompletedEvent($event);
             }
 
             AuditLogger::record(
@@ -215,6 +223,10 @@ class EventService
                     false,
                 );
                 $uploadedTitles[] = $requirement->title;
+            }
+
+            if ($previousStatus !== EventStatusEnum::COMPLETED->value) {
+                $this->feedbackNotificationService->sendForCompletedEvent($event);
             }
 
             AuditLogger::record(

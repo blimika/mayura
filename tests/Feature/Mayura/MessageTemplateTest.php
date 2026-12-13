@@ -61,14 +61,14 @@ class MessageTemplateTest extends TestCase
         $this->actingAs($operator)->get(route('message-templates.index'))->assertForbidden();
         $this->actingAs($viewer)->get(route('message-templates.index'))->assertForbidden();
 
-        // Admin views template page (8 WA + 6 Email = 14 templates)
+        // Admin views template page (9 WA + 6 Email = 15 templates)
         $this->actingAs($admin)
             ->get(route('message-templates.index'))
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
                 ->component('message-templates/index')
                 ->where('satker.code', '5271')
-                ->has('templates', 14),
+                ->has('templates', 15),
             );
 
         // Customize WhatsApp UNDANGAN template

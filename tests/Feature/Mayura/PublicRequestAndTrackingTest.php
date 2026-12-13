@@ -36,6 +36,7 @@ class PublicRequestAndTrackingTest extends TestCase
     {
         parent::setUp();
         $this->seed(RolePermissionSeeder::class);
+        $this->travelTo(now()->next('Wednesday')->setTime(10, 0));
     }
 
     public function test_public_request_submission_requires_document_when_configured_and_generates_ticket_and_wa_queue(): void

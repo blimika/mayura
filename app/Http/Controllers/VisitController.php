@@ -259,10 +259,11 @@ class VisitController extends Controller
             $followUpNote,
         );
 
-        return back()->with(
-            'success',
-            "Status kunjungan {$visit->visit_code} diperbarui menjadi {$newStatus->label()}.",
-        );
+        $successMessage = $newStatus === VisitStatusEnum::SELESAI
+            ? "Status kunjungan {$visit->visit_code} diperbarui menjadi {$newStatus->label()}. Notifikasi terima kasih & tautan SKM dikirim otomatis ke pengunjung."
+            : "Status kunjungan {$visit->visit_code} diperbarui menjadi {$newStatus->label()}.";
+
+        return back()->with('success', $successMessage);
     }
 
     public function updateFollowUp(

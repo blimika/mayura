@@ -34,6 +34,8 @@ class SatkerFactory extends Factory
             'guestbook_photo_enabled' => true,
             'wa_gateway_url' => null,
             'wa_gateway_api_key' => null,
+            'service_start_time' => '08:00',
+            'service_end_time' => '16:00',
         ];
     }
 

@@ -8,6 +8,7 @@ use App\Http\Requests\Master\UpdateMasterSettingsRequest;
 use App\Models\Satker;
 use App\Models\User;
 use App\Services\WhatsAppService;
+use App\Services\WorkingDayService;
 use App\Support\AuditLogger;
 use App\Support\PhoneNormalizer;
 use App\Support\SatkerContext;
@@ -49,6 +50,8 @@ class MasterSettingsController extends Controller
                 'wa_gateway_api_key' => $satker->wa_gateway_api_key ?? '',
                 'skd_survey_url' => $satker->skd_survey_url ?? '',
                 'bps_website_url' => $satker->bps_website_url ?? '',
+                'service_start_time' => filled($satker->service_start_time) ? $satker->service_start_time : WorkingDayService::DEFAULT_SERVICE_START_TIME,
+                'service_end_time' => filled($satker->service_end_time) ? $satker->service_end_time : WorkingDayService::DEFAULT_SERVICE_END_TIME,
             ],
             'gatewayStatus' => [
                 'driver' => $gateway['driver'],
@@ -77,6 +80,8 @@ class MasterSettingsController extends Controller
             'wa_gateway_api_key_configured' => filled($satker->wa_gateway_api_key),
             'skd_survey_url' => $satker->skd_survey_url,
             'bps_website_url' => $satker->bps_website_url,
+            'service_start_time' => $satker->service_start_time,
+            'service_end_time' => $satker->service_end_time,
         ];
 
         $appName = trim((string) $validated['app_name']);
@@ -100,6 +105,12 @@ class MasterSettingsController extends Controller
         $bpsWebsiteUrl = isset($validated['bps_website_url']) && trim((string) $validated['bps_website_url']) !== ''
             ? trim((string) $validated['bps_website_url'])
             : null;
+        $serviceStartTime = isset($validated['service_start_time']) && trim((string) $validated['service_start_time']) !== ''
+            ? trim((string) $validated['service_start_time'])
+            : ($satker->service_start_time ?: WorkingDayService::DEFAULT_SERVICE_START_TIME);
+        $serviceEndTime = isset($validated['service_end_time']) && trim((string) $validated['service_end_time']) !== ''
+            ? trim((string) $validated['service_end_time'])
+            : ($satker->service_end_time ?: WorkingDayService::DEFAULT_SERVICE_END_TIME);
 
         $satker->update([
             'app_name' => $appName,
@@ -111,6 +122,8 @@ class MasterSettingsController extends Controller
             'wa_gateway_api_key' => $waApiKey,
             'skd_survey_url' => $skdSurveyUrl,
             'bps_website_url' => $bpsWebsiteUrl,
+            'service_start_time' => $serviceStartTime,
+            'service_end_time' => $serviceEndTime,
         ]);
 
         AuditLogger::record(
@@ -132,6 +145,8 @@ class MasterSettingsController extends Controller
                     'wa_gateway_api_key_configured' => filled($satker->wa_gateway_api_key),
                     'skd_survey_url' => $satker->skd_survey_url,
                     'bps_website_url' => $satker->bps_website_url,
+                    'service_start_time' => $satker->service_start_time,
+                    'service_end_time' => $satker->service_end_time,
                 ],
             ],
         );
