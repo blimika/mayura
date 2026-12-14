@@ -1,6 +1,8 @@
 <?php
 
 use App\Http\Controllers\AuditLogController;
+use App\Http\Controllers\Auth\ForcePasswordChangeController;
+use App\Http\Controllers\Auth\WhatsAppPasswordResetController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\DocumentationController;
 use App\Http\Controllers\DutyScheduleController;
@@ -38,7 +40,18 @@ Route::get('/', HomeController::class)->name('home');
 Route::get('panduan', [DocumentationController::class, 'guide'])->name('guide.index');
 Route::get('panduan/pdf', [DocumentationController::class, 'guidePdf'])->name('guide.pdf');
 
-Route::middleware(['auth', 'verified', 'satker.context'])->group(function () {
+Route::post('forgot-password/whatsapp', [WhatsAppPasswordResetController::class, 'store'])
+    ->middleware(['guest', 'throttle:5,1'])
+    ->name('password.whatsapp');
+
+Route::middleware(['auth'])->group(function () {
+    Route::get('force-password-change', [ForcePasswordChangeController::class, 'show'])
+        ->name('password.force-change');
+    Route::put('force-password-change', [ForcePasswordChangeController::class, 'update'])
+        ->name('password.force-change.update');
+});
+
+Route::middleware(['auth', 'verified', 'password.changed', 'satker.context'])->group(function () {
     Route::get('dashboard', DashboardController::class)->name('dashboard');
 
     Route::get('presentasi', [DocumentationController::class, 'presentation'])->name('presentation.index');
@@ -351,6 +364,9 @@ Route::prefix('{satker:slug}')->middleware('satker.public')->group(function () {
     Route::post('survei', [FeedbackController::class, 'store'])
         ->middleware('throttle:20,1')
         ->name('public.feedback.store');
+    Route::put('survei', [FeedbackController::class, 'update'])
+        ->middleware('throttle:20,1')
+        ->name('public.feedback.update');
 
     Route::get('tentang', [PublicAboutController::class, 'show'])
         ->name('public.about.show');

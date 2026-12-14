@@ -135,6 +135,45 @@ class FeedbackAndAnalyticsDashboardTest extends TestCase
             'staff_rating' => 3,
             'facility_rating' => 3,
         ])->assertSessionHasErrors('ticket_number');
+
+        // Visitor can edit/revise previously submitted feedback for BOTH visit and ticket without creating duplicates
+        $this->put(route('public.feedback.update', $satker), [
+            'visit_code' => $doneVisit->visit_code,
+            'staff_rating' => 5,
+            'facility_rating' => 5,
+            'comment' => 'Diperbarui: pelayanan sangat memuaskan.',
+        ])
+            ->assertRedirect(route('public.feedback.create', ['satker' => $satker, 'visit' => $doneVisit->visit_code]))
+            ->assertSessionHas('feedbackReceipt.updated', true)
+            ->assertSessionHas('feedbackReceipt.rating', 5);
+
+        $this->assertSame(1, Feedback::withoutGlobalScopes()->where('visit_id', $doneVisit->id)->count());
+        $this->assertDatabaseHas('feedbacks', [
+            'visit_id' => $doneVisit->id,
+            'staff_rating' => 5,
+            'facility_rating' => 5,
+            'rating' => 5,
+            'comment' => 'Diperbarui: pelayanan sangat memuaskan.',
+        ]);
+
+        $this->put(route('public.feedback.update', $satker), [
+            'ticket_number' => $doneTicket->ticket_number,
+            'staff_rating' => 5,
+            'facility_rating' => 4,
+            'comment' => 'Diperbarui: data sangat lengkap.',
+        ])
+            ->assertRedirect(route('public.feedback.create', ['satker' => $satker, 'ticket' => $doneTicket->ticket_number]))
+            ->assertSessionHas('feedbackReceipt.updated', true)
+            ->assertSessionHas('feedbackReceipt.rating', 4.5);
+
+        $this->assertSame(1, Feedback::withoutGlobalScopes()->where('request_id', $doneTicket->id)->count());
+        $this->assertDatabaseHas('feedbacks', [
+            'request_id' => $doneTicket->id,
+            'staff_rating' => 5,
+            'facility_rating' => 4,
+            'rating' => 4.5,
+            'comment' => 'Diperbarui: data sangat lengkap.',
+        ]);
     }
 
     public function test_analytics_dashboard_computes_kpis_trends_demographics_sla_and_satker_isolation(): void

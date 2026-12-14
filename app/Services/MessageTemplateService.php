@@ -247,6 +247,26 @@ class MessageTemplateService
                         ['key' => 'notes_section', 'label' => 'Bagian Catatan (Otomatis)', 'sample' => "\n\nCatatan: Briefing pagi pukul 07.50 WITA"],
                     ],
                 ],
+                WaTemplateTypeEnum::RESET_PASSWORD->value => [
+                    'title' => 'Reset Kata Sandi Pegawai (WhatsApp)',
+                    'description' => 'Dikirim otomatis ke WhatsApp pegawai saat mengajukan lupa kata sandi dengan username & nomor WhatsApp yang cocok.',
+                    'default_subject' => null,
+                    'default_body' => "[{{app_name}} {{satker_code}}] Reset Kata Sandi Akun Pegawai\n"
+                        ."Yth. {{full_name}} ({{username}}),\n\n"
+                        ."Permintaan reset kata sandi Anda telah diproses. Berikut kata sandi sementara Anda:\n"
+                        ."*{{temporary_password}}*\n\n"
+                        ."Silakan login melalui {{login_url}} menggunakan kata sandi sementara tersebut.\n"
+                        .'Demi keamanan, Anda wajib langsung mengganti kata sandi baru setelah berhasil login.',
+                    'placeholders' => [
+                        ['key' => 'app_name', 'label' => 'Nama Aplikasi', 'sample' => 'MAYURA'],
+                        ['key' => 'satker_code', 'label' => 'Kode Satker', 'sample' => '5271'],
+                        ['key' => 'satker_name', 'label' => 'Nama Satker', 'sample' => 'BPS Kota Mataram'],
+                        ['key' => 'full_name', 'label' => 'Nama Pegawai', 'sample' => 'Budi Santoso'],
+                        ['key' => 'username', 'label' => 'Username Pegawai', 'sample' => 'budi.santoso'],
+                        ['key' => 'temporary_password', 'label' => 'Kata Sandi Sementara', 'sample' => 'MYR-7K4P9W'],
+                        ['key' => 'login_url', 'label' => 'Tautan Halaman Login', 'sample' => 'https://mayura.bps.go.id/login'],
+                    ],
+                ],
             ],
             self::CHANNEL_EMAIL => [
                 WaTemplateTypeEnum::UNDANGAN->value => [

@@ -3,8 +3,11 @@ import {
     AlertTriangle,
     CheckCircle2,
     MessageSquareHeart,
+    Pencil,
+    Save,
     Search,
     Send,
+    X,
 } from 'lucide-react';
 import { useState } from 'react';
 import { DualFeedbackRatingFields } from '@/components/DualFeedbackRatingFields';
@@ -25,6 +28,7 @@ import PublicSatkerLayout from '@/layouts/PublicSatkerLayout';
 import {
     create as createFeedback,
     store as storeFeedback,
+    update as updateFeedback,
 } from '@/routes/public/feedback';
 import type { FeedbackReceipt, PublicSatkerInfo, SurveyTarget } from '@/types';
 
@@ -52,13 +56,33 @@ export default function PublicFeedback({
         queryVisitCode || queryTicketNumber || '',
     );
 
+    const [isEditing, setIsEditing] = useState(false);
+
     const form = useForm({
         visit_code: surveyTarget?.type === 'visit' ? surveyTarget.code : '',
         ticket_number: surveyTarget?.type === 'ticket' ? surveyTarget.code : '',
-        staff_rating: 5,
-        facility_rating: 5,
-        comment: '',
+        staff_rating: surveyTarget?.existing_staff_rating ?? 5,
+        facility_rating: surveyTarget?.existing_facility_rating ?? 5,
+        comment: surveyTarget?.existing_comment ?? '',
     });
+
+    const startEditing = () => {
+        if (!surveyTarget) return;
+        form.setData({
+            visit_code: surveyTarget.type === 'visit' ? surveyTarget.code : '',
+            ticket_number:
+                surveyTarget.type === 'ticket' ? surveyTarget.code : '',
+            staff_rating:
+                surveyTarget.existing_staff_rating ??
+                Math.round(surveyTarget.existing_rating ?? 5),
+            facility_rating:
+                surveyTarget.existing_facility_rating ??
+                Math.round(surveyTarget.existing_rating ?? 5),
+            comment: surveyTarget.existing_comment ?? '',
+        });
+        form.clearErrors();
+        setIsEditing(true);
+    };
 
     const handleFindTarget = (e: React.FormEvent) => {
         e.preventDefault();
@@ -67,10 +91,20 @@ export default function PublicFeedback({
             return;
         }
 
+        const effectiveType: 'ticket' | 'visit' = trimmed.startsWith('VIS-')
+            ? 'visit'
+            : trimmed.startsWith('PST-') || trimmed.startsWith('REQ-')
+              ? 'ticket'
+              : refType;
+
+        if (effectiveType !== refType) {
+            setRefType(effectiveType);
+        }
+
         router.get(
             createFeedback.url(satker.slug, {
                 query:
-                    refType === 'visit'
+                    effectiveType === 'visit'
                         ? { visit: trimmed }
                         : { ticket: trimmed },
             }),
@@ -91,6 +125,15 @@ export default function PublicFeedback({
             ticket_number:
                 surveyTarget.type === 'ticket' ? surveyTarget.code : '',
         }));
+
+        if (surveyTarget.already_submitted && isEditing) {
+            form.put(updateFeedback.url(satker.slug), {
+                preserveScroll: true,
+                onSuccess: () => setIsEditing(false),
+            });
+
+            return;
+        }
 
         form.post(storeFeedback.url(satker.slug), {
             preserveScroll: true,
@@ -127,7 +170,9 @@ export default function PublicFeedback({
                     >
                         <CheckCircle2 className="size-5 text-emerald-600" />
                         <AlertTitle>
-                            Terima Kasih atas Penilaian Anda!
+                            {feedbackReceipt.updated
+                                ? 'Penilaian Anda Berhasil Diperbarui!'
+                                : 'Terima Kasih atas Penilaian Anda!'}
                         </AlertTitle>
                         <AlertDescription>
                             Survei untuk referensi{' '}
@@ -258,41 +303,74 @@ export default function PublicFeedback({
                         </CardHeader>
 
                         <CardContent className="space-y-5">
-                            {surveyTarget.already_submitted ? (
-                                <Alert className="border-emerald-500/60 bg-emerald-50 text-emerald-950 dark:bg-emerald-950/30 dark:text-emerald-100">
-                                    <CheckCircle2 className="size-5 text-emerald-600" />
-                                    <AlertTitle>Survei Sudah Diisi</AlertTitle>
-                                    <AlertDescription className="space-y-1">
-                                        <p>
-                                            Penilaian untuk referensi ini sudah
-                                            tercatat (Petugas:{' '}
-                                            <strong>
-                                                {surveyTarget.existing_staff_rating ??
-                                                    surveyTarget.existing_rating}{' '}
-                                                / 5
-                                            </strong>
-                                            , Sarana &amp; Prasarana:{' '}
-                                            <strong>
-                                                {surveyTarget.existing_facility_rating ??
-                                                    surveyTarget.existing_rating}{' '}
-                                                / 5
-                                            </strong>
-                                            , Rata-rata:{' '}
-                                            <strong>
-                                                {surveyTarget.existing_rating} /
-                                                5
-                                            </strong>
-                                            ).
-                                        </p>
-                                        {surveyTarget.existing_comment && (
-                                            <p className="text-xs italic">
-                                                &ldquo;
-                                                {surveyTarget.existing_comment}
-                                                &rdquo;
+                            {surveyTarget.already_submitted && !isEditing ? (
+                                <div className="space-y-4">
+                                    <Alert className="border-emerald-500/60 bg-emerald-50 text-emerald-950 dark:bg-emerald-950/30 dark:text-emerald-100">
+                                        <CheckCircle2 className="size-5 text-emerald-600" />
+                                        <AlertTitle>
+                                            Survei Sudah Diisi
+                                        </AlertTitle>
+                                        <AlertDescription className="space-y-1">
+                                            <p>
+                                                Penilaian untuk referensi ini
+                                                sudah tercatat (Petugas:{' '}
+                                                <strong>
+                                                    {surveyTarget.existing_staff_rating ??
+                                                        surveyTarget.existing_rating}{' '}
+                                                    / 5
+                                                </strong>
+                                                , Sarana &amp; Prasarana:{' '}
+                                                <strong>
+                                                    {surveyTarget.existing_facility_rating ??
+                                                        surveyTarget.existing_rating}{' '}
+                                                    / 5
+                                                </strong>
+                                                , Rata-rata:{' '}
+                                                <strong>
+                                                    {
+                                                        surveyTarget.existing_rating
+                                                    }{' '}
+                                                    / 5
+                                                </strong>
+                                                ).
                                             </p>
-                                        )}
-                                    </AlertDescription>
-                                </Alert>
+                                            {surveyTarget.existing_comment && (
+                                                <p className="text-xs italic">
+                                                    &ldquo;
+                                                    {
+                                                        surveyTarget.existing_comment
+                                                    }
+                                                    &rdquo;
+                                                </p>
+                                            )}
+                                        </AlertDescription>
+                                    </Alert>
+
+                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                        <Button
+                                            type="button"
+                                            variant="ghost"
+                                            asChild
+                                        >
+                                            <Link
+                                                href={createFeedback.url(
+                                                    satker.slug,
+                                                )}
+                                            >
+                                                Ganti Kode Referensi
+                                            </Link>
+                                        </Button>
+                                        <Button
+                                            type="button"
+                                            variant="outline"
+                                            onClick={startEditing}
+                                            data-test="edit-feedback-btn"
+                                        >
+                                            <Pencil className="mr-1.5 size-4" />
+                                            Edit / Perbaiki Penilaian
+                                        </Button>
+                                    </div>
+                                </div>
                             ) : !surveyTarget.is_eligible ? (
                                 <Alert variant="destructive">
                                     <AlertTriangle className="size-5" />
@@ -357,28 +435,54 @@ export default function PublicFeedback({
                                     </div>
 
                                     <div className="flex flex-wrap items-center justify-between gap-2">
-                                        <Button
-                                            type="button"
-                                            variant="ghost"
-                                            asChild
-                                        >
-                                            <Link
-                                                href={createFeedback.url(
-                                                    satker.slug,
-                                                )}
+                                        {isEditing ? (
+                                            <Button
+                                                type="button"
+                                                variant="outline"
+                                                onClick={() =>
+                                                    setIsEditing(false)
+                                                }
+                                                disabled={form.processing}
+                                                data-test="cancel-edit-feedback-btn"
                                             >
-                                                Ganti Kode Referensi
-                                            </Link>
-                                        </Button>
+                                                <X className="mr-1.5 size-4" />
+                                                Batal
+                                            </Button>
+                                        ) : (
+                                            <Button
+                                                type="button"
+                                                variant="ghost"
+                                                asChild
+                                            >
+                                                <Link
+                                                    href={createFeedback.url(
+                                                        satker.slug,
+                                                    )}
+                                                >
+                                                    Ganti Kode Referensi
+                                                </Link>
+                                            </Button>
+                                        )}
                                         <Button
                                             type="submit"
                                             disabled={form.processing}
                                             data-test="submit-feedback-btn"
                                         >
-                                            <Send className="mr-1.5 size-4" />
-                                            {form.processing
-                                                ? 'Mengirim...'
-                                                : 'Kirim Penilaian'}
+                                            {isEditing ? (
+                                                <>
+                                                    <Save className="mr-1.5 size-4" />
+                                                    {form.processing
+                                                        ? 'Menyimpan...'
+                                                        : 'Simpan Perubahan Penilaian'}
+                                                </>
+                                            ) : (
+                                                <>
+                                                    <Send className="mr-1.5 size-4" />
+                                                    {form.processing
+                                                        ? 'Mengirim...'
+                                                        : 'Kirim Penilaian'}
+                                                </>
+                                            )}
                                         </Button>
                                     </div>
                                 </form>

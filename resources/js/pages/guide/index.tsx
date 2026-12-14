@@ -350,8 +350,8 @@ export default function UserGuideIndex({
                                         }
                                         placeholder={
                                             isPublicOnly
-                                                ? 'Cari panduan (misal: Buku Tamu, Tiket, Lacak, PIN, SKM, SKD)...'
-                                                : 'Cari topik panduan (misal: SKD, SLA, Antrean, WA Gateway, Ekspor, QR)...'
+                                                ? 'Cari panduan (misal: Buku Tamu, Jam Layanan, Lacak, Edit SKM, SKD, Instansi)...'
+                                                : 'Cari topik panduan (misal: Jam Layanan, Hari Libur, SKM, SKD, TTD, Lupa Sandi, QR)...'
                                         }
                                         className="h-10 bg-background pl-10"
                                         data-test="guide-search-input"

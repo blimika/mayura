@@ -32,6 +32,7 @@ use Spatie\Permission\Traits\HasRoles;
  * @property string $password
  * @property int|null $unit_id
  * @property bool $is_active
+ * @property bool $must_change_password
  * @property string|null $two_factor_secret
  * @property string|null $two_factor_recovery_codes
  * @property Carbon|null $two_factor_confirmed_at
@@ -50,6 +51,7 @@ use Spatie\Permission\Traits\HasRoles;
     'password',
     'unit_id',
     'is_active',
+    'must_change_password',
 ])]
 #[Hidden(['password', 'two_factor_secret', 'two_factor_recovery_codes', 'remember_token'])]
 class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
@@ -72,6 +74,7 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
             'password' => 'hashed',
             'two_factor_confirmed_at' => 'datetime',
             'is_active' => 'boolean',
+            'must_change_password' => 'boolean',
         ];
     }
 

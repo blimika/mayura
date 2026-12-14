@@ -725,7 +725,8 @@ export type WaTemplateType =
     | 'TAMU_DATANG'
     | 'PENGINGAT_SURVEI'
     | 'SURVEI_SKD'
-    | 'JADWAL_JAGA';
+    | 'JADWAL_JAGA'
+    | 'RESET_PASSWORD';
 
 export type WaNotificationLogItem = {
     id: number;
@@ -782,6 +783,7 @@ export type FeedbackReceipt = {
     facility_rating?: number | null;
     comment: string | null;
     submitted_at: string | null;
+    updated?: boolean;
 };
 
 export type VisitTrendPoint = {

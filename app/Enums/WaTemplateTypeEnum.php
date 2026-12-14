@@ -13,6 +13,7 @@ enum WaTemplateTypeEnum: string
     case PENGINGAT_SURVEI = 'PENGINGAT_SURVEI';
     case SURVEI_SKD = 'SURVEI_SKD';
     case JADWAL_JAGA = 'JADWAL_JAGA';
+    case RESET_PASSWORD = 'RESET_PASSWORD';
 
     public function label(): string
     {
@@ -26,6 +27,7 @@ enum WaTemplateTypeEnum: string
             self::PENGINGAT_SURVEI => 'Pengingat Survei Kepuasan',
             self::SURVEI_SKD => 'Survei Kebutuhan Data (SKD)',
             self::JADWAL_JAGA => 'Pengingat Jadwal Jaga',
+            self::RESET_PASSWORD => 'Reset Kata Sandi (WhatsApp)',
         };
     }
 

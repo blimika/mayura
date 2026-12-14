@@ -75,6 +75,22 @@ export default function PresentationIndex({ presentation }: Props) {
     const [showNotes, setShowNotes] = useState(true);
     const [isFullscreen, setIsFullscreen] = useState(false);
 
+    const pengunjungCount = useMemo(
+        () =>
+            presentation.slides.filter(
+                (s) => s.audience === 'all' || s.audience === 'pengunjung',
+            ).length,
+        [presentation.slides],
+    );
+
+    const operatorCount = useMemo(
+        () =>
+            presentation.slides.filter(
+                (s) => s.audience === 'all' || s.audience === 'operator',
+            ).length,
+        [presentation.slides],
+    );
+
     const visibleSlides = useMemo(() => {
         if (audience === 'all') {
             return presentation.slides;
@@ -268,7 +284,7 @@ export default function PresentationIndex({ presentation }: Props) {
                                 data-test="audience-pengunjung"
                             >
                                 <Users className="mr-1.5 size-3.5" />
-                                Fokus Pengunjung
+                                Fokus Pengunjung ({pengunjungCount})
                             </Button>
                             <Button
                                 type="button"
@@ -287,7 +303,7 @@ export default function PresentationIndex({ presentation }: Props) {
                                 data-test="audience-operator"
                             >
                                 <UserCheck className="mr-1.5 size-3.5" />
-                                Fokus Operator
+                                Fokus Operator ({operatorCount})
                             </Button>
                         </div>
 
@@ -450,25 +466,33 @@ export default function PresentationIndex({ presentation }: Props) {
                                 {/* Layout: Grid 4 */}
                                 {slide.layout === 'grid4' && slide.cards && (
                                     <div className="mt-7 grid gap-4 sm:grid-cols-2">
-                                        {slide.cards.map((card, i) => (
-                                            <div
-                                                key={i}
-                                                className="rounded-xl border border-t-4 border-t-mayura-teal bg-muted/20 p-5"
-                                            >
-                                                <Badge
-                                                    variant="secondary"
-                                                    className="mb-2 font-mono text-[11px]"
+                                        {slide.cards.map((card, i) => {
+                                            const accentBorders = [
+                                                'border-t-mayura-teal',
+                                                'border-t-mayura-navy dark:border-t-blue-400',
+                                                'border-t-amber-500',
+                                                'border-t-mayura-orange',
+                                            ];
+                                            return (
+                                                <div
+                                                    key={i}
+                                                    className={`rounded-xl border border-t-4 bg-muted/20 p-5 shadow-xs ${accentBorders[i % accentBorders.length]}`}
                                                 >
-                                                    {card.badge}
-                                                </Badge>
-                                                <h2 className="text-base font-bold text-mayura-navy dark:text-white">
-                                                    {card.title}
-                                                </h2>
-                                                <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">
-                                                    {card.desc}
-                                                </p>
-                                            </div>
-                                        ))}
+                                                    <Badge
+                                                        variant="secondary"
+                                                        className="mb-2 font-mono text-[11px]"
+                                                    >
+                                                        {card.badge}
+                                                    </Badge>
+                                                    <h2 className="text-base font-bold text-mayura-navy dark:text-white">
+                                                        {card.title}
+                                                    </h2>
+                                                    <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">
+                                                        {card.desc}
+                                                    </p>
+                                                </div>
+                                            );
+                                        })}
                                     </div>
                                 )}
 
@@ -476,22 +500,29 @@ export default function PresentationIndex({ presentation }: Props) {
                                 {slide.layout === 'steps' && slide.steps && (
                                     <div className="mt-7 space-y-4">
                                         <div className="grid gap-4 md:grid-cols-3">
-                                            {slide.steps.map((step, i) => (
-                                                <div
-                                                    key={i}
-                                                    className="flex flex-col rounded-xl border border-t-4 border-t-mayura-navy bg-muted/20 p-5 dark:border-t-mayura-teal"
-                                                >
-                                                    <Badge className="mb-2.5 w-fit bg-mayura-teal text-white">
-                                                        {step.step}
-                                                    </Badge>
-                                                    <h2 className="text-base font-bold text-mayura-navy dark:text-white">
-                                                        {step.title}
-                                                    </h2>
-                                                    <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">
-                                                        {step.desc}
-                                                    </p>
-                                                </div>
-                                            ))}
+                                            {slide.steps.map((step, i) => {
+                                                const stepBorders = [
+                                                    'border-t-mayura-navy dark:border-t-blue-400',
+                                                    'border-t-mayura-teal',
+                                                    'border-t-amber-500',
+                                                ];
+                                                return (
+                                                    <div
+                                                        key={i}
+                                                        className={`flex flex-col rounded-xl border border-t-4 bg-muted/20 p-5 shadow-xs ${stepBorders[i % stepBorders.length]}`}
+                                                    >
+                                                        <Badge className="mb-2.5 w-fit bg-mayura-teal text-white">
+                                                            {step.step}
+                                                        </Badge>
+                                                        <h2 className="text-base font-bold text-mayura-navy dark:text-white">
+                                                            {step.title}
+                                                        </h2>
+                                                        <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">
+                                                            {step.desc}
+                                                        </p>
+                                                    </div>
+                                                );
+                                            })}
                                         </div>
 
                                         {slide.callout && (
@@ -551,10 +582,15 @@ export default function PresentationIndex({ presentation }: Props) {
                                         : 'bg-muted/30 text-muted-foreground'
                                 }`}
                             >
-                                <span>
-                                    {presentation.meta.app_name} ·{' '}
-                                    {presentation.meta.satker_name}
-                                </span>
+                                <div className="flex flex-wrap items-center gap-3">
+                                    <span>
+                                        {presentation.meta.app_name} ·{' '}
+                                        {presentation.meta.satker_name}
+                                    </span>
+                                    <span className="hidden opacity-75 sm:inline">
+                                        · Navigasi: ← / → · Layar Penuh: F
+                                    </span>
+                                </div>
                                 <div className="flex items-center gap-2">
                                     <Button
                                         type="button"

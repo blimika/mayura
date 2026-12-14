@@ -30,16 +30,42 @@ class FeedbackController extends Controller
         $surveyTarget = null;
         $lookupError = null;
 
-        if ($visitCode !== '') {
-            $visit = Visit::withoutGlobalScope(SatkerScope::class)
-                ->with(['visitor:id,full_name', 'serviceType:id,name', 'handler:id,full_name', 'feedbacks'])
-                ->where('satker_id', $satker->id)
-                ->where('visit_code', $visitCode)
-                ->first();
+        if ($visitCode !== '' || $ticketNumber !== '') {
+            $lookupCode = $visitCode !== '' ? $visitCode : $ticketNumber;
+            $visit = null;
+            $serviceRequest = null;
 
-            if (! $visit instanceof Visit) {
-                $lookupError = "Kode kunjungan {$visitCode} tidak ditemukan pada {$satker->name}.";
+            if ($visitCode !== '') {
+                $visit = Visit::withoutGlobalScope(SatkerScope::class)
+                    ->with(['visitor:id,full_name', 'serviceType:id,name', 'handler:id,full_name', 'feedbacks'])
+                    ->where('satker_id', $satker->id)
+                    ->where('visit_code', $visitCode)
+                    ->first();
+
+                if (! $visit instanceof Visit) {
+                    $serviceRequest = ServiceRequest::withoutGlobalScope(SatkerScope::class)
+                        ->with(['visitor:id,full_name', 'serviceType:id,name', 'assignee:id,full_name', 'feedbacks'])
+                        ->where('satker_id', $satker->id)
+                        ->where('ticket_number', $visitCode)
+                        ->first();
+                }
             } else {
+                $serviceRequest = ServiceRequest::withoutGlobalScope(SatkerScope::class)
+                    ->with(['visitor:id,full_name', 'serviceType:id,name', 'assignee:id,full_name', 'feedbacks'])
+                    ->where('satker_id', $satker->id)
+                    ->where('ticket_number', $ticketNumber)
+                    ->first();
+
+                if (! $serviceRequest instanceof ServiceRequest) {
+                    $visit = Visit::withoutGlobalScope(SatkerScope::class)
+                        ->with(['visitor:id,full_name', 'serviceType:id,name', 'handler:id,full_name', 'feedbacks'])
+                        ->where('satker_id', $satker->id)
+                        ->where('visit_code', $ticketNumber)
+                        ->first();
+                }
+            }
+
+            if ($visit instanceof Visit) {
                 $existingFeedback = $visit->feedbacks->first();
                 $surveyTarget = [
                     'type' => 'visit',
@@ -63,17 +89,7 @@ class FeedbackController extends Controller
                         : null,
                     'existing_comment' => $existingFeedback?->comment,
                 ];
-            }
-        } elseif ($ticketNumber !== '') {
-            $serviceRequest = ServiceRequest::withoutGlobalScope(SatkerScope::class)
-                ->with(['visitor:id,full_name', 'serviceType:id,name', 'assignee:id,full_name', 'feedbacks'])
-                ->where('satker_id', $satker->id)
-                ->where('ticket_number', $ticketNumber)
-                ->first();
-
-            if (! $serviceRequest instanceof ServiceRequest) {
-                $lookupError = "Nomor tiket {$ticketNumber} tidak ditemukan pada {$satker->name}.";
-            } else {
+            } elseif ($serviceRequest instanceof ServiceRequest) {
                 $existingFeedback = $serviceRequest->feedbacks->first();
                 $surveyTarget = [
                     'type' => 'ticket',
@@ -97,6 +113,10 @@ class FeedbackController extends Controller
                         : null,
                     'existing_comment' => $existingFeedback?->comment,
                 ];
+            } else {
+                $lookupError = $visitCode !== ''
+                    ? "Kode kunjungan {$lookupCode} tidak ditemukan pada {$satker->name}."
+                    : "Nomor tiket {$lookupCode} tidak ditemukan pada {$satker->name}.";
             }
         }
 
@@ -213,6 +233,113 @@ class FeedbackController extends Controller
                     'facility_rating' => $feedback->facility_rating,
                     'comment' => $feedback->comment,
                     'submitted_at' => $feedback->created_at?->toIso8601String(),
+                    'updated' => false,
+                ]);
+            });
+        });
+    }
+
+    public function update(StoreFeedbackRequest $request, Satker $satker): RedirectResponse
+    {
+        abort_unless($satker->is_active, 404);
+
+        $visitCode = strtoupper(trim((string) ($request->validated('visit_code') ?? '')));
+        $ticketNumber = strtoupper(trim((string) ($request->validated('ticket_number') ?? '')));
+        $staffRating = (int) $request->validated('staff_rating');
+        $facilityRating = (int) $request->validated('facility_rating');
+        $rating = round(($staffRating + $facilityRating) / 2, 2);
+        $comment = isset($request->validated()['comment']) && trim((string) $request->validated()['comment']) !== ''
+            ? trim((string) $request->validated()['comment'])
+            : null;
+
+        return SatkerContext::forSatker($satker->id, function () use ($satker, $visitCode, $ticketNumber, $rating, $staffRating, $facilityRating, $comment): RedirectResponse {
+            return DB::transaction(function () use ($satker, $visitCode, $ticketNumber, $rating, $staffRating, $facilityRating, $comment): RedirectResponse {
+                $visit = null;
+                $serviceRequest = null;
+
+                if ($visitCode !== '') {
+                    $visit = Visit::withoutGlobalScope(SatkerScope::class)
+                        ->where('satker_id', $satker->id)
+                        ->where('visit_code', $visitCode)
+                        ->lockForUpdate()
+                        ->first();
+
+                    if (! $visit instanceof Visit) {
+                        throw ValidationException::withMessages([
+                            'visit_code' => ['Kode kunjungan tidak ditemukan pada satker ini.'],
+                        ]);
+                    }
+
+                    if ($visit->status !== VisitStatusEnum::SELESAI) {
+                        throw ValidationException::withMessages([
+                            'visit_code' => ['Survei kepuasan hanya dapat diubah untuk kunjungan yang telah selesai dilayani.'],
+                        ]);
+                    }
+
+                    $feedback = Feedback::withoutGlobalScope(SatkerScope::class)
+                        ->where('visit_id', $visit->id)
+                        ->lockForUpdate()
+                        ->first();
+
+                    if (! $feedback instanceof Feedback) {
+                        throw ValidationException::withMessages([
+                            'visit_code' => ['Kunjungan ini belum memiliki penilaian untuk diperbarui.'],
+                        ]);
+                    }
+                } else {
+                    $serviceRequest = ServiceRequest::withoutGlobalScope(SatkerScope::class)
+                        ->where('satker_id', $satker->id)
+                        ->where('ticket_number', $ticketNumber)
+                        ->lockForUpdate()
+                        ->first();
+
+                    if (! $serviceRequest instanceof ServiceRequest) {
+                        throw ValidationException::withMessages([
+                            'ticket_number' => ['Nomor tiket layanan tidak ditemukan pada satker ini.'],
+                        ]);
+                    }
+
+                    if ($serviceRequest->current_status !== RequestStatusEnum::SELESAI) {
+                        throw ValidationException::withMessages([
+                            'ticket_number' => ['Survei kepuasan hanya dapat diubah untuk permintaan layanan yang berstatus SELESAI.'],
+                        ]);
+                    }
+
+                    $feedback = Feedback::withoutGlobalScope(SatkerScope::class)
+                        ->where('request_id', $serviceRequest->id)
+                        ->lockForUpdate()
+                        ->first();
+
+                    if (! $feedback instanceof Feedback) {
+                        throw ValidationException::withMessages([
+                            'ticket_number' => ['Tiket layanan ini belum memiliki penilaian untuk diperbarui.'],
+                        ]);
+                    }
+                }
+
+                $feedback->update([
+                    'rating' => $rating,
+                    'staff_rating' => $staffRating,
+                    'facility_rating' => $facilityRating,
+                    'comment' => $comment,
+                ]);
+
+                $referenceCode = $visit instanceof Visit
+                    ? $visit->visit_code
+                    : $serviceRequest->ticket_number;
+
+                $queryParams = $visit instanceof Visit
+                    ? ['satker' => $satker->slug, 'visit' => $visit->visit_code]
+                    : ['satker' => $satker->slug, 'ticket' => $serviceRequest->ticket_number];
+
+                return to_route('public.feedback.create', $queryParams)->with('feedbackReceipt', [
+                    'reference_code' => $referenceCode,
+                    'rating' => $feedback->rating,
+                    'staff_rating' => $feedback->staff_rating,
+                    'facility_rating' => $feedback->facility_rating,
+                    'comment' => $feedback->comment,
+                    'submitted_at' => $feedback->created_at?->toIso8601String(),
+                    'updated' => true,
                 ]);
             });
         });

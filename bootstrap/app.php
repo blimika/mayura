@@ -2,6 +2,7 @@
 
 use App\Http\Middleware\EnsureAllowedPublicSatker;
 use App\Http\Middleware\EnsureMultiSatkerEnabled;
+use App\Http\Middleware\EnsurePasswordChanged;
 use App\Http\Middleware\EnsureSatkerContext;
 use App\Http\Middleware\HandleAppearance;
 use App\Http\Middleware\HandleInertiaRequests;
@@ -36,6 +37,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'satker.context' => EnsureSatkerContext::class,
             'multi.satker' => EnsureMultiSatkerEnabled::class,
             'satker.public' => EnsureAllowedPublicSatker::class,
+            'password.changed' => EnsurePasswordChanged::class,
             'role' => RoleMiddleware::class,
             'permission' => PermissionMiddleware::class,
             'role_or_permission' => RoleOrPermissionMiddleware::class,
