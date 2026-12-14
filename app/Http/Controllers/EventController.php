@@ -104,6 +104,7 @@ class EventController extends Controller
                     'max_participants' => $event->max_participants,
                     'invitation_mode' => $event->invitation_mode->value,
                     'lock_institutions' => $event->lock_institutions,
+                    'requires_signature' => $event->requires_signature,
                     'attendance_pdf_columns' => $event->resolvedAttendancePdfColumns(),
                     'institution_quotas' => $event->institutionQuotas->map(fn (EventInstitutionQuota $q): array => [
                         'id' => $q->id,
@@ -333,6 +334,7 @@ class EventController extends Controller
                 'invitation_mode' => $event->invitation_mode->value,
                 'invitation_mode_label' => $event->invitation_mode->label(),
                 'lock_institutions' => $event->lock_institutions,
+                'requires_signature' => $event->requires_signature,
                 'attendance_pdf_columns' => $event->resolvedAttendancePdfColumns(),
                 'confirmation_url' => route('public.event-confirmation.show', ['eventCode' => $event->event_code]),
                 'institution_quotas' => $institutionQuotas,

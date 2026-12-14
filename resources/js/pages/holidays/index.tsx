@@ -238,8 +238,10 @@ export default function HolidaysIndex({
                             }
                         >
                             {officeStatus.is_open
-                                ? 'Hari Kerja — Kantor Buka'
-                                : `Kantor Tutup (${officeStatus.reason})`}
+                                ? `Hari Kerja — Layanan Buka (${officeStatus.service_hours_label ?? '08:00 – 16:00 WITA'})`
+                                : officeStatus.is_outside_service_hours
+                                  ? `Hari Kerja — ${officeStatus.reason} · Buka kembali: ${officeStatus.reopen_label ?? officeStatus.next_working_day_label}`
+                                  : `Kantor Tutup (${officeStatus.reason}) · Buka kembali: ${officeStatus.reopen_label ?? officeStatus.next_working_day_label}`}
                         </span>
                     </AlertTitle>
                     <AlertDescription className="mt-1 text-xs">

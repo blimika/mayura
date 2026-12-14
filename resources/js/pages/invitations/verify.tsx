@@ -76,6 +76,8 @@ export default function VerifyInvitations({
             if (
                 verificationResult?.outcome === 'VERIFIED' &&
                 verificationResult.invitation &&
+                verificationResult.invitation.event?.requires_signature !==
+                    false &&
                 !verificationResult.invitation.has_signature
             ) {
                 setSigningInvitation({
@@ -447,8 +449,11 @@ export default function VerifyInvitations({
                                                     )}
                                                 </dl>
                                             )}
-                                            {result.invitation && (
-                                                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-300/70 bg-white/90 px-3.5 py-2.5 dark:border-emerald-800 dark:bg-slate-900/70">
+                                            {result.invitation &&
+                                                result.invitation.event
+                                                    ?.requires_signature !==
+                                                    false && (
+                                                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-300/70 bg-white/90 px-3.5 py-2.5 dark:border-emerald-800 dark:bg-slate-900/70">
                                                     {result.invitation
                                                         .has_signature ? (
                                                         <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300">
@@ -582,6 +587,9 @@ export default function VerifyInvitations({
                                             {result.outcome ===
                                                 'ALREADY_CHECKED_IN' &&
                                                 result.invitation &&
+                                                result.invitation.event
+                                                    ?.requires_signature !==
+                                                    false &&
                                                 !result.invitation
                                                     .has_signature && (
                                                     <div className="pt-1">

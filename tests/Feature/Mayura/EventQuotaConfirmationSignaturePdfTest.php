@@ -316,4 +316,187 @@ class EventQuotaConfirmationSignaturePdfTest extends TestCase
             $renderedHtml,
         );
     }
+
+    public function test_institution_can_share_one_whatsapp_and_email_across_its_quota_with_distinct_qr_codes_and_one_wa_per_institution(): void
+    {
+        Storage::fake('local');
+        Mail::fake();
+        Http::fake(['https://simawa.statsntb.id/*' => Http::response(['success' => true], 200)]);
+
+        $satker = Satker::factory()->create([
+            'code' => '5271',
+            'slug' => 'mataram',
+            'wa_gateway_url' => 'https://simawa.statsntb.id/api/send',
+            'wa_gateway_api_key' => 'test-key',
+        ]);
+        $operator = User::factory()->withRole(RoleEnum::OPERATOR)->create(['satker_id' => $satker->id]);
+
+        $event = Event::factory()->create([
+            'satker_id' => $satker->id,
+            'title' => 'Sosialisasi Sensus Ekonomi 2026',
+            'status' => EventStatusEnum::ACTIVE,
+            'invitation_mode' => EventInvitationModeEnum::CONFIRMATION,
+            'lock_institutions' => true,
+            'max_participants' => 10,
+            'created_by' => $operator->id,
+        ]);
+
+        $kominfoQuota = EventInstitutionQuota::query()->create([
+            'satker_id' => $satker->id,
+            'event_id' => $event->id,
+            'institution_name' => 'Dinas Kominfo',
+            'quota' => 3,
+        ]);
+
+        $bappedaQuota = EventInstitutionQuota::query()->create([
+            'satker_id' => $satker->id,
+            'event_id' => $event->id,
+            'institution_name' => 'Bappeda Kota Mataram',
+            'quota' => 2,
+        ]);
+
+        // 1. Batch submit 2 different participants from Dinas Kominfo using 1 shared WA & 1 shared Email
+        $response = $this->post(route('public.event-confirmation.store', $event->event_code), [
+            'event_institution_quota_id' => $kominfoQuota->id,
+            'invitee_phone_wa' => '081234567777',
+            'invitee_email' => 'pic@kominfo.go.id',
+            'participants' => [
+                ['invitee_name' => 'Lalu Ahmad', 'invitee_gender' => 'L', 'invitee_position' => 'Kabid'],
+                ['invitee_name' => 'Baiq Sari', 'invitee_gender' => 'P', 'invitee_position' => 'Staf'],
+            ],
+        ]);
+
+        $response->assertRedirect(route('public.event-confirmation.show', $event->event_code));
+        $response->assertSessionHas('confirmedTickets');
+        $confirmedTickets = session('confirmedTickets');
+        $this->assertCount(2, $confirmedTickets);
+        $this->assertNotSame($confirmedTickets[0]['invite_code'], $confirmedTickets[1]['invite_code']);
+        $this->assertNotSame($confirmedTickets[0]['qr_png_url'], $confirmedTickets[1]['qr_png_url']);
+
+        // 2. Duplicate name within the same institution must be rejected
+        $this->post(route('public.event-confirmation.store', $event->event_code), [
+            'event_institution_quota_id' => $kominfoQuota->id,
+            'invitee_phone_wa' => '081234567777',
+            'invitee_email' => 'pic@kominfo.go.id',
+            'participants' => [
+                ['invitee_name' => 'lalu ahmad', 'invitee_gender' => 'L'],
+            ],
+        ])->assertSessionHasErrors('participants.0.invitee_name');
+
+        // 3. Third different name from the SAME institution using their OWN different WA & Email also succeeds (fills quota 3/3)
+        $this->post(route('public.event-confirmation.store', $event->event_code), [
+            'event_institution_quota_id' => $kominfoQuota->id,
+            'invitee_phone_wa' => '081234567777',
+            'invitee_email' => 'pic@kominfo.go.id',
+            'participants' => [
+                [
+                    'invitee_name' => 'Made Putra',
+                    'invitee_gender' => 'L',
+                    'invitee_position' => 'Pranata',
+                    'invitee_phone_wa' => '081234567799',
+                    'invitee_email' => 'made@kominfo.go.id',
+                ],
+            ],
+        ])->assertRedirect(route('public.event-confirmation.show', $event->event_code));
+
+        $kominfoInvitations = Invitation::withoutGlobalScopes()
+            ->where('event_id', $event->id)
+            ->where('event_institution_quota_id', $kominfoQuota->id)
+            ->orderBy('id')
+            ->get();
+
+        $this->assertCount(3, $kominfoInvitations);
+        $this->assertSame(3, $kominfoInvitations->pluck('invite_code')->unique()->count());
+        $this->assertSame(3, $kominfoInvitations->pluck('qr_token')->unique()->count());
+        $this->assertSame(
+            ['081234567777', '081234567777', '081234567799'],
+            $kominfoInvitations->pluck('invitee_phone_wa')->values()->all(),
+        );
+        $this->assertSame(
+            ['pic@kominfo.go.id', 'pic@kominfo.go.id', 'made@kominfo.go.id'],
+            $kominfoInvitations->pluck('invitee_email')->values()->all(),
+        );
+
+        Mail::assertSent(EventInvitationMail::class, 3);
+        Mail::assertSent(EventInvitationMail::class, fn (EventInvitationMail $mail) => $mail->hasTo('made@kominfo.go.id'));
+
+        // 4. Fourth participant for Dinas Kominfo exceeds quota (3) -> rejected
+        $this->post(route('public.event-confirmation.store', $event->event_code), [
+            'event_institution_quota_id' => $kominfoQuota->id,
+            'invitee_phone_wa' => '081234567777',
+            'participants' => [
+                ['invitee_name' => 'Peserta Keempat', 'invitee_gender' => 'P'],
+            ],
+        ])->assertSessionHasErrors('event_institution_quota_id');
+
+        // 5. Using either the PIC WA (081234567777) OR a participant's WA (081234567799) for a DIFFERENT institution (Bappeda) -> REJECTED!
+        $this->post(route('public.event-confirmation.store', $event->event_code), [
+            'event_institution_quota_id' => $bappedaQuota->id,
+            'invitee_phone_wa' => '081234567777',
+            'participants' => [
+                ['invitee_name' => 'Rudi Bappeda', 'invitee_gender' => 'L'],
+            ],
+        ])->assertSessionHasErrors('invitee_phone_wa');
+
+        $this->post(route('public.event-confirmation.store', $event->event_code), [
+            'event_institution_quota_id' => $bappedaQuota->id,
+            'invitee_phone_wa' => '081234568888',
+            'participants' => [
+                [
+                    'invitee_name' => 'Rudi Bappeda',
+                    'invitee_gender' => 'L',
+                    'invitee_phone_wa' => '081234567799',
+                ],
+            ],
+        ])->assertSessionHasErrors('participants.0.invitee_phone_wa');
+
+        // 6. Bappeda with its OWN WhatsApp number succeeds
+        $this->post(route('public.event-confirmation.store', $event->event_code), [
+            'event_institution_quota_id' => $bappedaQuota->id,
+            'invitee_phone_wa' => '081234568888',
+            'participants' => [
+                ['invitee_name' => 'Rudi Bappeda', 'invitee_gender' => 'L'],
+            ],
+        ])->assertRedirect(route('public.event-confirmation.show', $event->event_code));
+    }
+
+    public function test_event_can_be_created_without_signature_requirement_and_skips_ttd_prompt_on_checkin(): void
+    {
+        $satker = Satker::factory()->create(['code' => '5271', 'slug' => 'mataram']);
+        $operator = User::factory()->withRole(RoleEnum::OPERATOR)->create(['satker_id' => $satker->id]);
+
+        $this->actingAs($operator)
+            ->post(route('events.store'), [
+                'title' => 'Webinar Tanpa Tanda Tangan',
+                'event_date' => now()->toDateString(),
+                'start_time' => '09:00',
+                'end_time' => '11:00',
+                'location' => 'Zoom Meeting',
+                'status' => EventStatusEnum::ACTIVE->value,
+                'invitation_mode' => EventInvitationModeEnum::DIRECT->value,
+                'requires_signature' => false,
+            ])
+            ->assertRedirect();
+
+        $event = Event::withoutGlobalScopes()->where('title', 'Webinar Tanpa Tanda Tangan')->firstOrFail();
+        $this->assertFalse($event->requires_signature);
+        $this->assertNotContains('signature', $event->resolvedAttendancePdfColumns());
+
+        $invitation = Invitation::factory()->create([
+            'satker_id' => $satker->id,
+            'event_id' => $event->id,
+            'invitee_name' => 'Peserta Tanpa TTD',
+            'invitee_phone_wa' => '081234569111',
+            'checkin_status' => CheckinStatusEnum::BELUM_HADIR,
+        ]);
+
+        $this->actingAs($operator)
+            ->post(route('events.verify', $event), [
+                'code' => $invitation->invite_code,
+            ])
+            ->assertRedirect()
+            ->assertSessionHas('verificationResult.outcome', 'VERIFIED')
+            ->assertSessionHas('verificationResult.invitation.event.requires_signature', false)
+            ->assertSessionHas('verificationResult.message', fn (string $msg): bool => ! str_contains(strtolower($msg), 'tanda tangan'));
+    }
 }

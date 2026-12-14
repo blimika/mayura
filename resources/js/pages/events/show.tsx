@@ -211,6 +211,14 @@ export default function EventShow({
     const [savingPdfCols, setSavingPdfCols] = useState(false);
     const [copiedConfirmLink, setCopiedConfirmLink] = useState(false);
 
+    // Confirm WA queue dialog state
+    const [waConfirmTarget, setWaConfirmTarget] = useState<
+        | { mode: 'all' }
+        | { mode: 'single'; invitation: InvitationItem }
+        | null
+    >(null);
+    const [queueingWa, setQueueingWa] = useState(false);
+
     // Requirement & Complete Event modals
     const [addReqOpen, setAddReqOpen] = useState(false);
     const [uploadingReq, setUploadingReq] =
@@ -245,6 +253,7 @@ export default function EventShow({
             if (
                 verificationResult?.outcome === 'VERIFIED' &&
                 verificationResult.invitation &&
+                event.requires_signature !== false &&
                 !verificationResult.invitation.has_signature
             ) {
                 setSigningInvitation({
@@ -588,11 +597,35 @@ export default function EventShow({
     };
 
     const handleQueueSingleWa = (invitation: InvitationItem) => {
-        router.post(queueWa.url(invitation.id), {}, { preserveScroll: true });
+        setWaConfirmTarget({ mode: 'single', invitation });
     };
 
     const handleQueueAllWa = () => {
-        router.post(queueWaAll.url(event.id), {}, { preserveScroll: true });
+        setWaConfirmTarget({ mode: 'all' });
+    };
+
+    const handleConfirmQueueWa = () => {
+        if (!waConfirmTarget) return;
+
+        const targetUrl =
+            waConfirmTarget.mode === 'all'
+                ? queueWaAll.url(event.id)
+                : queueWa.url(waConfirmTarget.invitation.id);
+
+        setQueueingWa(true);
+        router.post(
+            targetUrl,
+            {},
+            {
+                preserveScroll: true,
+                onSuccess: () => {
+                    setWaConfirmTarget(null);
+                },
+                onFinish: () => {
+                    setQueueingWa(false);
+                },
+            },
+        );
     };
 
     return (
@@ -1577,6 +1610,8 @@ export default function EventShow({
                                                     </p>
                                                 )}
                                                 {scanResult.invitation &&
+                                                    event.requires_signature !==
+                                                        false &&
                                                     (scanResult.outcome ===
                                                         'VERIFIED' ||
                                                         scanResult.outcome ===
@@ -1897,14 +1932,15 @@ export default function EventShow({
                                                             >
                                                                 Sudah TTD
                                                             </Badge>
-                                                        ) : (
+                                                        ) : event.requires_signature !==
+                                                          false ? (
                                                             <Badge
                                                                 variant="outline"
                                                                 className="border-amber-400 bg-amber-50 text-[10px] text-amber-800 dark:bg-amber-950/30 dark:text-amber-300"
                                                             >
                                                                 Belum TTD
                                                             </Badge>
-                                                        ))}
+                                                        ) : null)}
                                                 </div>
                                                 {item.has_signature &&
                                                     item.signature_url && (
@@ -1938,6 +1974,8 @@ export default function EventShow({
                                             <td className="px-4 py-3 text-right">
                                                 <div className="flex flex-wrap justify-end gap-1">
                                                     {canVerifyInvitation &&
+                                                        event.requires_signature !==
+                                                            false &&
                                                         item.checkin_status ===
                                                             'HADIR' && (
                                                             <Button
@@ -3085,6 +3123,88 @@ export default function EventShow({
                             </div>
                         </div>
                     )}
+                </DialogContent>
+            </Dialog>
+
+            {/* Konfirmasi Antrekan / Kirim WA Undangan */}
+            <Dialog
+                open={waConfirmTarget !== null}
+                onOpenChange={(open) => {
+                    if (!open && !queueingWa) {
+                        setWaConfirmTarget(null);
+                    }
+                }}
+            >
+                <DialogContent
+                    className="sm:max-w-md"
+                    data-test="confirm-queue-wa-dialog"
+                >
+                    <DialogHeader>
+                        <DialogTitle className="flex items-center gap-2">
+                            <Send className="size-4 text-mayura-teal" />
+                            <span>
+                                {waConfirmTarget?.mode === 'all'
+                                    ? 'Konfirmasi Antrekan WA Undangan'
+                                    : 'Konfirmasi Kirim WA Undangan'}
+                            </span>
+                        </DialogTitle>
+                        <DialogDescription className="leading-relaxed">
+                            {waConfirmTarget?.mode === 'all' ? (
+                                <>
+                                    Undangan WhatsApp beserta QR Code akan
+                                    diantrekan untuk{' '}
+                                    <strong>
+                                        {summary.waPending} peserta
+                                    </strong>{' '}
+                                    yang belum terkirim pada kegiatan{' '}
+                                    <strong>{event.title}</strong>. Apakah Anda
+                                    yakin ingin memproses pengiriman sekarang?
+                                </>
+                            ) : waConfirmTarget?.mode === 'single' ? (
+                                <>
+                                    Undangan WhatsApp beserta QR Code akan
+                                    dikirimkan ke{' '}
+                                    <strong>
+                                        {
+                                            waConfirmTarget.invitation
+                                                .invitee_name
+                                        }
+                                    </strong>{' '}
+                                    (
+                                    <span className="font-mono">
+                                        {
+                                            waConfirmTarget.invitation
+                                                .invitee_phone_wa
+                                        }
+                                    </span>
+                                    ). Apakah Anda yakin ingin memproses
+                                    pengiriman sekarang?
+                                </>
+                            ) : null}
+                        </DialogDescription>
+                    </DialogHeader>
+                    <DialogFooter className="gap-2 sm:gap-2">
+                        <Button
+                            type="button"
+                            variant="outline"
+                            onClick={() => setWaConfirmTarget(null)}
+                            disabled={queueingWa}
+                            data-test="cancel-queue-wa-btn"
+                        >
+                            Batal
+                        </Button>
+                        <Button
+                            type="button"
+                            onClick={handleConfirmQueueWa}
+                            disabled={queueingWa}
+                            data-test="confirm-queue-wa-btn"
+                        >
+                            <Send className="mr-1.5 size-4" />
+                            {queueingWa
+                                ? 'Memproses...'
+                                : 'Ya, Proses Sekarang'}
+                        </Button>
+                    </DialogFooter>
                 </DialogContent>
             </Dialog>
 

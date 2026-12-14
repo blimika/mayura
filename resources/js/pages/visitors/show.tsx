@@ -2,12 +2,25 @@ import { Head, Link, useForm, usePage } from '@inertiajs/react';
 import {
     ArrowLeft,
     BookOpenCheck,
+    Briefcase,
+    Building2,
+    CalendarClock,
     Camera,
+    ChevronLeft,
+    ChevronRight,
     Contact,
+    Download,
+    ExternalLink,
     FileText,
+    Image as ImageIcon,
+    Mail,
+    MapPin,
     Pencil,
+    Phone,
     Ticket,
+    UserCheck,
     Users,
+    ZoomIn,
 } from 'lucide-react';
 import { useState } from 'react';
 import InputError from '@/components/input-error';
@@ -87,6 +100,33 @@ const formatDateTime = (iso: string | null) => {
     });
 };
 
+const getInitials = (name: string): string => {
+    const parts = name.trim().split(/\s+/).filter(Boolean);
+    if (parts.length === 0) return '?';
+    if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+    return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+};
+
+const formatVisitCategoryLabel = (category: string): string => {
+    if (category === 'PST') return 'Layanan PST';
+    if (category === 'URUSAN_KANTOR') return 'Urusan Kantor';
+    if (category === 'UNDANGAN') return 'Undangan';
+    return category;
+};
+
+const visitStatusBadgeClass = (status: string): string => {
+    if (status === 'SELESAI') {
+        return 'border-emerald-300/70 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300';
+    }
+    if (status === 'DILAYANI') {
+        return 'border-sky-300/70 bg-sky-50 text-sky-700 dark:border-sky-800 dark:bg-sky-950/40 dark:text-sky-300';
+    }
+    if (status === 'BATAL') {
+        return 'border-rose-300/70 bg-rose-50 text-rose-700 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-300';
+    }
+    return 'border-amber-300/70 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300';
+};
+
 export default function VisitorShow({
     visitor,
     visits,
@@ -101,6 +141,34 @@ export default function VisitorShow({
         'visitors.update',
     );
     const [editOpen, setEditOpen] = useState(false);
+    const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
+
+    const photoVisits = visits.filter(
+        (v): v is VisitorVisitHistoryItem & { photo_url: string } =>
+            typeof v.photo_url === 'string' && v.photo_url.trim() !== '',
+    );
+    const latestPhotoVisit = photoVisits[0] ?? null;
+    const activeLightboxVisit =
+        lightboxIndex !== null ? (photoVisits[lightboxIndex] ?? null) : null;
+
+    const openPhotoByVisitId = (visitId: number) => {
+        const idx = photoVisits.findIndex((item) => item.id === visitId);
+        if (idx !== -1) {
+            setLightboxIndex(idx);
+        }
+    };
+
+    const showPrevPhoto = () => {
+        if (lightboxIndex === null || photoVisits.length <= 1) return;
+        setLightboxIndex(
+            (lightboxIndex - 1 + photoVisits.length) % photoVisits.length,
+        );
+    };
+
+    const showNextPhoto = () => {
+        if (lightboxIndex === null || photoVisits.length <= 1) return;
+        setLightboxIndex((lightboxIndex + 1) % photoVisits.length);
+    };
 
     const currentYear = new Date().getFullYear();
 
@@ -172,71 +240,307 @@ export default function VisitorShow({
                     )}
                 </div>
 
-                <Card>
-                    <CardHeader>
-                        <CardTitle className="text-base">
-                            Identitas Pengunjung
-                        </CardTitle>
-                    </CardHeader>
-                    <CardContent>
-                        <dl className="grid gap-4 text-sm sm:grid-cols-2 lg:grid-cols-3">
-                            <div>
-                                <dt className="text-xs text-muted-foreground">
-                                    Nomor WhatsApp
-                                </dt>
-                                <dd className="mt-0.5 font-mono font-medium">
-                                    {visitor.phone_wa}
-                                </dd>
+                <Card className="overflow-hidden border-mayura-navy/15 shadow-xs">
+                    <div className="h-1.5 w-full bg-gradient-to-r from-mayura-navy via-mayura-teal to-mayura-gold" />
+                    <CardContent className="p-5 md:p-6">
+                        <div className="grid gap-6 lg:grid-cols-12">
+                            {/* Featured Portrait Photo */}
+                            <div className="lg:col-span-4 xl:col-span-3">
+                                {latestPhotoVisit ? (
+                                    <div className="group relative overflow-hidden rounded-2xl border border-mayura-navy/15 bg-muted/30 shadow-sm">
+                                        <button
+                                            type="button"
+                                            onClick={() => setLightboxIndex(0)}
+                                            className="relative block aspect-[4/3] w-full overflow-hidden focus-visible:ring-2 focus-visible:ring-mayura-teal focus-visible:outline-none lg:aspect-square"
+                                            data-test="visitor-featured-photo-btn"
+                                        >
+                                            <img
+                                                src={latestPhotoVisit.photo_url}
+                                                alt={`Foto terbaru ${visitor.full_name}`}
+                                                className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
+                                            />
+                                            <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-mayura-navy/80 via-mayura-navy/10 to-transparent opacity-85 transition-opacity group-hover:opacity-95" />
+                                            <div className="absolute top-3 left-3 flex flex-wrap items-center gap-1.5">
+                                                <Badge className="border-0 bg-mayura-teal/95 text-[11px] font-semibold text-white shadow-xs">
+                                                    <Camera className="mr-1 size-3" />
+                                                    Foto Terbaru
+                                                </Badge>
+                                                {photoVisits.length > 1 && (
+                                                    <Badge className="border-0 bg-black/65 text-[11px] text-white backdrop-blur-xs">
+                                                        <ImageIcon className="mr-1 size-3" />
+                                                        {photoVisits.length}{' '}
+                                                        Foto
+                                                    </Badge>
+                                                )}
+                                            </div>
+                                            <div className="absolute top-3 right-3 flex size-8 items-center justify-center rounded-full bg-black/50 text-white opacity-0 backdrop-blur-xs transition-opacity group-hover:opacity-100">
+                                                <ZoomIn className="size-4" />
+                                            </div>
+                                            <div className="absolute right-3 bottom-3 left-3 text-left text-white">
+                                                <div className="truncate text-xs font-semibold">
+                                                    {latestPhotoVisit
+                                                        .service_type?.name ??
+                                                        formatVisitCategoryLabel(
+                                                            latestPhotoVisit.visit_category,
+                                                        )}
+                                                </div>
+                                                <div className="mt-0.5 flex items-center gap-1 text-[11px] text-white/85">
+                                                    <CalendarClock className="size-3 shrink-0" />
+                                                    <span className="truncate">
+                                                        {formatDateTime(
+                                                            latestPhotoVisit.checkin_at,
+                                                        )}
+                                                    </span>
+                                                </div>
+                                            </div>
+                                        </button>
+                                    </div>
+                                ) : (
+                                    <div className="flex aspect-[4/3] w-full flex-col items-center justify-center rounded-2xl border border-dashed border-mayura-navy/20 bg-gradient-to-br from-slate-50 via-teal-50/40 to-amber-50/40 p-6 text-center lg:aspect-square dark:from-slate-900/60 dark:via-teal-950/30 dark:to-amber-950/20">
+                                        <div className="flex size-20 items-center justify-center rounded-full bg-mayura-navy text-2xl font-bold tracking-wide text-white shadow-sm ring-4 ring-mayura-teal/20">
+                                            {getInitials(visitor.full_name)}
+                                        </div>
+                                        <p className="mt-3 text-xs font-medium text-foreground">
+                                            Belum Ada Foto Kunjungan
+                                        </p>
+                                        <p className="mt-0.5 text-[11px] text-muted-foreground">
+                                            Foto otomatis tampil saat pengunjung
+                                            berfoto di buku tamu.
+                                        </p>
+                                    </div>
+                                )}
                             </div>
-                            <div>
-                                <dt className="text-xs text-muted-foreground">
-                                    Email
-                                </dt>
-                                <dd className="mt-0.5 break-all">
-                                    {visitor.email ?? '—'}
-                                </dd>
+
+                            {/* Visitor Identity & Quick Stats */}
+                            <div className="flex flex-col justify-between gap-5 lg:col-span-8 xl:col-span-9">
+                                <div className="flex flex-wrap items-center justify-between gap-3 border-b pb-3">
+                                    <div>
+                                        <h2 className="text-base font-semibold text-mayura-navy dark:text-white">
+                                            Identitas Pengunjung
+                                        </h2>
+                                        <p className="text-xs text-muted-foreground">
+                                            Ringkasan data profil dan kontak
+                                            pengunjung terdaftar.
+                                        </p>
+                                    </div>
+                                    <div className="flex flex-wrap items-center gap-2">
+                                        <Badge
+                                            variant="secondary"
+                                            className="gap-1.5 px-2.5 py-1 text-xs"
+                                        >
+                                            <BookOpenCheck className="size-3.5 text-mayura-teal" />
+                                            <span>
+                                                {visits.length} Kunjungan
+                                            </span>
+                                        </Badge>
+                                        <Badge
+                                            variant="secondary"
+                                            className="gap-1.5 px-2.5 py-1 text-xs"
+                                        >
+                                            <Ticket className="size-3.5 text-mayura-gold" />
+                                            <span>
+                                                {serviceRequests.length} Tiket
+                                            </span>
+                                        </Badge>
+                                        <Badge
+                                            variant="secondary"
+                                            className="gap-1.5 px-2.5 py-1 text-xs"
+                                        >
+                                            <Camera className="size-3.5 text-mayura-navy dark:text-sky-300" />
+                                            <span>
+                                                {photoVisits.length} Foto
+                                            </span>
+                                        </Badge>
+                                    </div>
+                                </div>
+
+                                <dl className="grid gap-4 text-sm sm:grid-cols-2 xl:grid-cols-3">
+                                    <div className="rounded-xl border bg-muted/20 p-3">
+                                        <dt className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                                            <Phone className="size-3.5 text-mayura-teal" />
+                                            <span>Nomor WhatsApp</span>
+                                        </dt>
+                                        <dd className="mt-1 font-mono font-semibold text-foreground">
+                                            {visitor.phone_wa}
+                                        </dd>
+                                    </div>
+                                    <div className="rounded-xl border bg-muted/20 p-3">
+                                        <dt className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                                            <Mail className="size-3.5 text-mayura-teal" />
+                                            <span>Email</span>
+                                        </dt>
+                                        <dd className="mt-1 font-medium break-all text-foreground">
+                                            {visitor.email ?? '—'}
+                                        </dd>
+                                    </div>
+                                    <div className="rounded-xl border bg-muted/20 p-3">
+                                        <dt className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                                            <Contact className="size-3.5 text-mayura-teal" />
+                                            <span>
+                                                Jenis Kelamin &amp; Tahun Lahir
+                                            </span>
+                                        </dt>
+                                        <dd className="mt-1 font-medium text-foreground">
+                                            {formatGenderLabel(visitor.gender)}
+                                            {visitor.birth_year
+                                                ? ` · Lahir ${visitor.birth_year}`
+                                                : ''}
+                                        </dd>
+                                    </div>
+                                    <div className="rounded-xl border bg-muted/20 p-3">
+                                        <dt className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                                            <Building2 className="size-3.5 text-mayura-teal" />
+                                            <span>
+                                                Nama Instansi / Universitas
+                                            </span>
+                                        </dt>
+                                        <dd className="mt-1 font-medium text-foreground">
+                                            {visitor.institution_name ?? '—'}
+                                        </dd>
+                                    </div>
+                                    <div className="rounded-xl border bg-muted/20 p-3">
+                                        <dt className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                                            <Briefcase className="size-3.5 text-mayura-teal" />
+                                            <span>
+                                                Pekerjaan &amp; Pendidikan
+                                            </span>
+                                        </dt>
+                                        <dd className="mt-1 font-medium text-foreground">
+                                            {visitor.occupation ?? '—'}
+                                            {visitor.education
+                                                ? ` · ${visitor.education}`
+                                                : ''}
+                                        </dd>
+                                    </div>
+                                    <div className="rounded-xl border bg-muted/20 p-3">
+                                        <dt className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                                            <MapPin className="size-3.5 text-mayura-teal" />
+                                            <span>Alamat</span>
+                                        </dt>
+                                        <dd className="mt-1 font-medium text-foreground">
+                                            {visitor.address ?? '—'}
+                                        </dd>
+                                    </div>
+                                </dl>
                             </div>
-                            <div>
-                                <dt className="text-xs text-muted-foreground">
-                                    Jenis Kelamin &amp; Tahun Lahir
-                                </dt>
-                                <dd className="mt-0.5">
-                                    {formatGenderLabel(visitor.gender)}
-                                    {visitor.birth_year
-                                        ? ` · Lahir ${visitor.birth_year}`
-                                        : ''}
-                                </dd>
-                            </div>
-                            <div>
-                                <dt className="text-xs text-muted-foreground">
-                                    Nama Instansi / Universitas
-                                </dt>
-                                <dd className="mt-0.5 font-medium">
-                                    {visitor.institution_name ?? '—'}
-                                </dd>
-                            </div>
-                            <div>
-                                <dt className="text-xs text-muted-foreground">
-                                    Pekerjaan &amp; Pendidikan
-                                </dt>
-                                <dd className="mt-0.5">
-                                    {visitor.occupation ?? '—'}
-                                    {visitor.education
-                                        ? ` · ${visitor.education}`
-                                        : ''}
-                                </dd>
-                            </div>
-                            <div>
-                                <dt className="text-xs text-muted-foreground">
-                                    Alamat
-                                </dt>
-                                <dd className="mt-0.5">
-                                    {visitor.address ?? '—'}
-                                </dd>
-                            </div>
-                        </dl>
+                        </div>
                     </CardContent>
                 </Card>
+
+                {/* Galeri Foto Kunjungan */}
+                {photoVisits.length > 0 && (
+                    <Card data-test="visitor-photo-gallery">
+                        <CardHeader className="pb-3">
+                            <CardTitle className="flex items-center gap-2 text-base">
+                                <Camera className="size-4 text-mayura-teal" />
+                                <span>
+                                    Galeri Foto Kunjungan ({photoVisits.length})
+                                </span>
+                            </CardTitle>
+                            <CardDescription>
+                                Dokumentasi foto kamera buku tamu beserta detail
+                                waktu, layanan, dan petugas. Klik foto untuk
+                                memperbesar.
+                            </CardDescription>
+                        </CardHeader>
+                        <CardContent>
+                            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+                                {photoVisits.map((pv, idx) => (
+                                    <button
+                                        key={pv.id}
+                                        type="button"
+                                        onClick={() => setLightboxIndex(idx)}
+                                        className="group flex flex-col overflow-hidden rounded-2xl border bg-card text-left shadow-xs transition-all hover:-translate-y-0.5 hover:border-mayura-teal/50 hover:shadow-md focus-visible:ring-2 focus-visible:ring-mayura-teal focus-visible:outline-none"
+                                        data-test={`visitor-gallery-photo-${pv.id}`}
+                                    >
+                                        <div className="relative aspect-[4/3] w-full overflow-hidden bg-muted">
+                                            <img
+                                                src={pv.photo_url}
+                                                alt={`Foto kunjungan ${pv.visit_code}`}
+                                                loading="lazy"
+                                                className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
+                                            />
+                                            <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent opacity-70 transition-opacity group-hover:opacity-90" />
+                                            <div className="absolute top-2.5 left-2.5 flex flex-wrap gap-1.5">
+                                                <Badge className="border-0 bg-mayura-navy/85 text-[10px] font-medium text-white backdrop-blur-xs">
+                                                    {formatVisitCategoryLabel(
+                                                        pv.visit_category,
+                                                    )}
+                                                </Badge>
+                                                {pv.queue_number && (
+                                                    <Badge className="border-0 bg-mayura-gold/95 font-mono text-[10px] font-semibold text-white">
+                                                        {pv.queue_number}
+                                                    </Badge>
+                                                )}
+                                            </div>
+                                            <div className="absolute top-2.5 right-2.5 flex size-7 items-center justify-center rounded-full bg-black/55 text-white opacity-0 backdrop-blur-xs transition-opacity group-hover:opacity-100">
+                                                <ZoomIn className="size-3.5" />
+                                            </div>
+                                            <div className="absolute right-2.5 bottom-2 left-2.5 flex items-center justify-between gap-2 text-[11px] font-medium text-white">
+                                                <span className="truncate font-mono">
+                                                    {pv.visit_code}
+                                                </span>
+                                                {idx === 0 && (
+                                                    <span className="shrink-0 rounded-full bg-mayura-teal/90 px-2 py-0.5 text-[10px]">
+                                                        Terbaru
+                                                    </span>
+                                                )}
+                                            </div>
+                                        </div>
+
+                                        <div className="flex flex-1 flex-col justify-between gap-2 p-3">
+                                            <div>
+                                                <div className="flex items-start justify-between gap-2">
+                                                    <p className="line-clamp-1 text-xs font-semibold text-foreground">
+                                                        {pv.service_type
+                                                            ?.name ??
+                                                            formatVisitCategoryLabel(
+                                                                pv.visit_category,
+                                                            )}
+                                                    </p>
+                                                    <Badge
+                                                        variant="outline"
+                                                        className={`shrink-0 text-[10px] ${visitStatusBadgeClass(pv.status)}`}
+                                                    >
+                                                        {pv.status}
+                                                    </Badge>
+                                                </div>
+                                                {pv.purpose_detail && (
+                                                    <p className="mt-1 line-clamp-2 text-[11px] text-muted-foreground">
+                                                        {pv.purpose_detail}
+                                                    </p>
+                                                )}
+                                            </div>
+
+                                            <div className="space-y-1 border-t pt-2 text-[11px] text-muted-foreground">
+                                                <div className="flex items-center gap-1.5">
+                                                    <CalendarClock className="size-3 shrink-0 text-mayura-teal" />
+                                                    <span className="truncate">
+                                                        {formatDateTime(
+                                                            pv.checkin_at,
+                                                        )}
+                                                    </span>
+                                                </div>
+                                                {pv.handler && (
+                                                    <div className="flex items-center gap-1.5">
+                                                        <UserCheck className="size-3 shrink-0 text-mayura-gold" />
+                                                        <span className="truncate">
+                                                            Petugas:{' '}
+                                                            {
+                                                                pv.handler
+                                                                    .full_name
+                                                            }
+                                                        </span>
+                                                    </div>
+                                                )}
+                                            </div>
+                                        </div>
+                                    </button>
+                                ))}
+                            </div>
+                        </CardContent>
+                    </Card>
+                )}
 
                 <Card>
                     <CardHeader>
@@ -358,17 +662,26 @@ export default function VisitorShow({
                                                             </a>
                                                         )}
                                                         {visit.photo_url && (
-                                                            <a
-                                                                href={
-                                                                    visit.photo_url
+                                                            <button
+                                                                type="button"
+                                                                onClick={() =>
+                                                                    openPhotoByVisitId(
+                                                                        visit.id,
+                                                                    )
                                                                 }
-                                                                target="_blank"
-                                                                rel="noopener noreferrer"
-                                                                className="inline-flex items-center gap-1 text-mayura-teal underline"
+                                                                className="group inline-flex items-center gap-1.5 rounded-lg border border-mayura-teal/30 bg-teal-50/60 px-2 py-1 text-xs font-medium text-mayura-teal transition-colors hover:bg-teal-100/80 dark:border-teal-800 dark:bg-teal-950/40 dark:text-teal-300"
                                                             >
-                                                                <Camera className="size-3" />
-                                                                Foto Tamu
-                                                            </a>
+                                                                <img
+                                                                    src={
+                                                                        visit.photo_url
+                                                                    }
+                                                                    alt={`Thumbnail ${visit.visit_code}`}
+                                                                    className="size-5 rounded object-cover"
+                                                                />
+                                                                <span>
+                                                                    Lihat Foto
+                                                                </span>
+                                                            </button>
                                                         )}
                                                     </div>
                                                 </td>
@@ -744,6 +1057,190 @@ export default function VisitorShow({
                     </DialogContent>
                 </Dialog>
             )}
+
+            {/* Lightbox Preview Foto Kunjungan */}
+            <Dialog
+                open={activeLightboxVisit !== null}
+                onOpenChange={(open) => {
+                    if (!open) setLightboxIndex(null);
+                }}
+            >
+                <DialogContent
+                    className="max-h-[92vh] overflow-y-auto p-0 sm:max-w-3xl"
+                    data-test="visitor-photo-lightbox"
+                >
+                    {activeLightboxVisit && (
+                        <>
+                            <div className="relative bg-slate-950">
+                                <img
+                                    src={activeLightboxVisit.photo_url}
+                                    alt={`Foto ${visitor.full_name} — ${activeLightboxVisit.visit_code}`}
+                                    className="mx-auto max-h-[55vh] w-full object-contain"
+                                />
+
+                                {photoVisits.length > 1 && (
+                                    <>
+                                        <Button
+                                            type="button"
+                                            size="icon"
+                                            variant="secondary"
+                                            onClick={showPrevPhoto}
+                                            className="absolute top-1/2 left-3 size-9 -translate-y-1/2 rounded-full bg-black/60 text-white hover:bg-black/80"
+                                            aria-label="Foto sebelumnya"
+                                        >
+                                            <ChevronLeft className="size-5" />
+                                        </Button>
+                                        <Button
+                                            type="button"
+                                            size="icon"
+                                            variant="secondary"
+                                            onClick={showNextPhoto}
+                                            className="absolute top-1/2 right-3 size-9 -translate-y-1/2 rounded-full bg-black/60 text-white hover:bg-black/80"
+                                            aria-label="Foto berikutnya"
+                                        >
+                                            <ChevronRight className="size-5" />
+                                        </Button>
+                                        <div className="absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full bg-black/70 px-3 py-1 text-xs font-medium text-white backdrop-blur-xs">
+                                            Foto {(lightboxIndex ?? 0) + 1} dari{' '}
+                                            {photoVisits.length}
+                                        </div>
+                                    </>
+                                )}
+                            </div>
+
+                            <div className="space-y-4 p-5">
+                                <div className="flex flex-wrap items-start justify-between gap-3">
+                                    <div>
+                                        <div className="flex flex-wrap items-center gap-2">
+                                            <span className="font-mono text-sm font-bold text-mayura-navy dark:text-white">
+                                                {activeLightboxVisit.visit_code}
+                                            </span>
+                                            {activeLightboxVisit.queue_number && (
+                                                <Badge
+                                                    variant="outline"
+                                                    className="font-mono text-xs"
+                                                >
+                                                    Antrian:{' '}
+                                                    {
+                                                        activeLightboxVisit.queue_number
+                                                    }
+                                                </Badge>
+                                            )}
+                                            <Badge
+                                                variant="outline"
+                                                className={visitStatusBadgeClass(
+                                                    activeLightboxVisit.status,
+                                                )}
+                                            >
+                                                {activeLightboxVisit.status}
+                                            </Badge>
+                                        </div>
+                                        <p className="mt-1 text-sm font-medium text-foreground">
+                                            {visitor.full_name}
+                                            {visitor.institution_name
+                                                ? ` · ${visitor.institution_name}`
+                                                : ''}
+                                        </p>
+                                    </div>
+
+                                    <div className="flex flex-wrap items-center gap-2">
+                                        <Button
+                                            variant="outline"
+                                            size="sm"
+                                            asChild
+                                        >
+                                            <a
+                                                href={
+                                                    activeLightboxVisit.photo_url
+                                                }
+                                                target="_blank"
+                                                rel="noopener noreferrer"
+                                            >
+                                                <ExternalLink className="mr-1.5 size-3.5" />
+                                                Ukuran Penuh
+                                            </a>
+                                        </Button>
+                                        <Button
+                                            variant="secondary"
+                                            size="sm"
+                                            asChild
+                                        >
+                                            <a
+                                                href={
+                                                    activeLightboxVisit.photo_url
+                                                }
+                                                download={`foto-${activeLightboxVisit.visit_code}.jpg`}
+                                            >
+                                                <Download className="mr-1.5 size-3.5" />
+                                                Unduh
+                                            </a>
+                                        </Button>
+                                    </div>
+                                </div>
+
+                                <dl className="grid gap-3 rounded-xl border bg-muted/25 p-3.5 text-xs sm:grid-cols-2 lg:grid-cols-3">
+                                    <div>
+                                        <dt className="text-muted-foreground">
+                                            Kategori &amp; Layanan
+                                        </dt>
+                                        <dd className="mt-0.5 font-semibold text-foreground">
+                                            {formatVisitCategoryLabel(
+                                                activeLightboxVisit.visit_category,
+                                            )}
+                                            {activeLightboxVisit.service_type
+                                                ? ` · ${activeLightboxVisit.service_type.name}`
+                                                : ''}
+                                        </dd>
+                                    </div>
+                                    <div>
+                                        <dt className="text-muted-foreground">
+                                            Waktu Check-in
+                                        </dt>
+                                        <dd className="mt-0.5 font-semibold text-foreground">
+                                            {formatDateTime(
+                                                activeLightboxVisit.checkin_at,
+                                            )}
+                                        </dd>
+                                    </div>
+                                    <div>
+                                        <dt className="text-muted-foreground">
+                                            Petugas / Operator
+                                        </dt>
+                                        <dd className="mt-0.5 font-semibold text-foreground">
+                                            {activeLightboxVisit.handler
+                                                ?.full_name ?? '—'}
+                                        </dd>
+                                    </div>
+                                    {activeLightboxVisit.purpose_detail && (
+                                        <div className="sm:col-span-2 lg:col-span-3">
+                                            <dt className="text-muted-foreground">
+                                                Keperluan
+                                            </dt>
+                                            <dd className="mt-0.5 text-foreground">
+                                                {
+                                                    activeLightboxVisit.purpose_detail
+                                                }
+                                            </dd>
+                                        </div>
+                                    )}
+                                    {activeLightboxVisit.follow_up_note && (
+                                        <div className="sm:col-span-2 lg:col-span-3">
+                                            <dt className="text-muted-foreground">
+                                                Catatan Tindak Lanjut
+                                            </dt>
+                                            <dd className="mt-0.5 text-foreground">
+                                                {
+                                                    activeLightboxVisit.follow_up_note
+                                                }
+                                            </dd>
+                                        </div>
+                                    )}
+                                </dl>
+                            </div>
+                        </>
+                    )}
+                </DialogContent>
+            </Dialog>
         </>
     );
 }

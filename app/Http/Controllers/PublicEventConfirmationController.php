@@ -7,7 +7,6 @@ use App\Enums\EventStatusEnum;
 use App\Http\Requests\Event\PublicConfirmInvitationRequest;
 use App\Models\Event;
 use App\Models\EventInstitutionQuota;
-use App\Models\Invitation;
 use App\Models\Scopes\SatkerScope;
 use App\Services\InvitationService;
 use Illuminate\Http\RedirectResponse;
@@ -78,6 +77,7 @@ class PublicEventConfirmationController extends Controller
                     ->all(),
             ],
             'confirmedTicket' => $request->session()->get('confirmedTicket'),
+            'confirmedTickets' => $request->session()->get('confirmedTickets', []),
         ]);
     }
 
@@ -91,22 +91,19 @@ class PublicEventConfirmationController extends Controller
             ->where('event_code', $eventCode)
             ->firstOrFail();
 
-        /** @var Invitation $invitation */
-        $invitation = $invitationService->addParticipant(
+        $invitations = $invitationService->confirmPublicParticipants(
             $event,
             $request->validated(),
-            null,
             $request,
-            true,
         );
 
-        // Automatically dispatch WA (+ Email if provided) with QR Code PNG attachment
-        $invitationService->queueWhatsApp($invitation, null, $request);
-        $invitation->refresh();
+        $tickets = [];
+        foreach ($invitations as $invitation) {
+            // Automatically dispatch WA (+ Email if provided) with individual QR Code PNG attachment
+            $invitationService->queueWhatsApp($invitation, null, $request);
+            $invitation->refresh();
 
-        return to_route('public.event-confirmation.show', ['eventCode' => $event->event_code])
-            ->with('success', 'Konfirmasi kehadiran berhasil! Simpan QR Code atau Kode Undangan Anda untuk check-in.')
-            ->with('confirmedTicket', [
+            $tickets[] = [
                 'invite_code' => $invitation->invite_code,
                 'invitee_name' => $invitation->invitee_name,
                 'invitee_gender' => $invitation->invitee_gender,
@@ -116,6 +113,17 @@ class PublicEventConfirmationController extends Controller
                 'invitee_email' => $invitation->invitee_email,
                 'qr_png_url' => route('public.invitations.qr-png', ['token' => $invitation->qr_token]),
                 'email_sent' => $invitation->email_sent_at !== null,
-            ]);
+            ];
+        }
+
+        $count = count($tickets);
+        $successMessage = $count > 1
+            ? "Konfirmasi kehadiran {$count} peserta berhasil! Masing-masing peserta mendapatkan Kode & QR Code undangan tersendiri."
+            : 'Konfirmasi kehadiran berhasil! Simpan QR Code atau Kode Undangan Anda untuk check-in.';
+
+        return to_route('public.event-confirmation.show', ['eventCode' => $event->event_code])
+            ->with('success', $successMessage)
+            ->with('confirmedTicket', $tickets[0] ?? null)
+            ->with('confirmedTickets', $tickets);
     }
 }

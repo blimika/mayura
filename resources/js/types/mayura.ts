@@ -425,6 +425,7 @@ export type EventItem = {
     invitation_mode?: EventInvitationMode;
     invitation_mode_label?: string;
     lock_institutions?: boolean;
+    requires_signature?: boolean;
     attendance_pdf_columns?: string[];
     confirmation_url?: string;
     institution_quotas?: EventInstitutionQuotaItem[];
@@ -500,6 +501,7 @@ export type VerificationResult = {
             title: string;
             event_date: string;
             location: string;
+            requires_signature?: boolean;
         };
     };
     previous_checkin?: {
@@ -925,6 +927,7 @@ export type OfficeStatus = {
     is_working_day?: boolean;
     is_weekend: boolean;
     is_holiday: boolean;
+    is_before_open?: boolean;
     is_outside_service_hours?: boolean;
     holiday_name: string | null;
     service_start_time?: string;
@@ -936,6 +939,8 @@ export type OfficeStatus = {
     today_label: string;
     next_working_day: string;
     next_working_day_label: string;
+    reopen_date?: string;
+    reopen_label?: string;
 };
 
 export type HolidayItem = {

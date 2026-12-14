@@ -148,7 +148,11 @@ export default function Welcome({
         ? [
               {
                   key: 'guestbook',
-                  tag: isOfficeOpen ? 'Hari Kerja' : 'Kantor Tutup',
+                  tag: isOfficeOpen
+                ? 'Hari Kerja'
+                : officeStatus?.is_outside_service_hours
+                  ? 'Di Luar Jam Layanan'
+                  : 'Kantor Tutup',
                   tagClass: isOfficeOpen
                       ? 'bg-teal-100 text-teal-800 dark:bg-teal-950/70 dark:text-teal-300'
                       : 'bg-amber-100 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300',
@@ -397,8 +401,14 @@ export default function Welcome({
                                             {officeStatus.is_open ? (
                                                 <>
                                                     <span className="mr-1.5 inline-flex size-2 rounded-full bg-emerald-400 animate-pulse" />
-                                                    Kunjungan Langsung Buka ·
-                                                    Hari Kerja
+                                                    Kunjungan Langsung Buka ·{' '}
+                                                    {officeStatus.service_hours_label ??
+                                                        'Hari Kerja'}
+                                                </>
+                                            ) : officeStatus.is_outside_service_hours ? (
+                                                <>
+                                                    <CalendarOff className="mr-1.5 size-3.5 text-amber-200" />
+                                                    {officeStatus.reason}
                                                 </>
                                             ) : (
                                                 <>
@@ -429,20 +439,24 @@ export default function Welcome({
                                     </p>
                                 </div>
 
-                                {/* Notice banner if today is weekend or public holiday */}
+                                {/* Notice banner if today is weekend, holiday, or outside service hours */}
                                 {officeStatus && !officeStatus.is_open && (
                                     <div className="rounded-2xl border border-amber-300/35 bg-amber-400/15 px-4 py-3 text-xs leading-relaxed text-amber-50 backdrop-blur-xs">
                                         <span className="font-semibold text-amber-200">
-                                            Info Hari Libur (
-                                            {officeStatus.today_label}):
+                                            {officeStatus.is_outside_service_hours
+                                                ? `Info Jam Layanan (${officeStatus.today_label}):`
+                                                : `Info Hari Libur (${officeStatus.today_label}):`}
                                         </span>{' '}
                                         Kunjungan langsung dibuka kembali pada{' '}
                                         <strong className="text-white">
-                                            {officeStatus.next_working_day_label}
+                                            {officeStatus.reopen_label ??
+                                                officeStatus.next_working_day_label}
                                         </strong>
                                         . Pengajuan layanan online tetap dibuka
-                                        24 jam dan akan diproses pada hari kerja
-                                        berikutnya.
+                                        24 jam dan akan{' '}
+                                        {officeStatus.is_before_open
+                                            ? `mulai diproses hari ini pukul ${officeStatus.service_start_time ?? '08:00'} WITA.`
+                                            : 'diproses pada hari kerja berikutnya.'}
                                     </div>
                                 )}
 
@@ -828,14 +842,18 @@ export default function Welcome({
                                             }
                                         >
                                             {isOfficeOpen
-                                                ? 'Buka Hari Ini'
-                                                : 'Tutup Hari Ini'}
+                                                ? 'Buka Sekarang'
+                                                : officeStatus?.is_outside_service_hours
+                                                  ? 'Di Luar Jam Layanan'
+                                                  : 'Tutup Hari Ini'}
                                         </Badge>
                                     </div>
                                     <p className="mt-1 leading-relaxed text-muted-foreground">
                                         Dilayani khusus{' '}
                                         <strong className="text-foreground">
-                                            Hari Kerja (Senin–Jumat)
+                                            Hari Kerja (Senin–Jumat) pukul{' '}
+                                            {officeStatus?.service_hours_label ??
+                                                '08:00 – 16:00 WITA'}
                                         </strong>
                                         . Pada hari{' '}
                                         <strong className="text-foreground">
@@ -905,7 +923,8 @@ export default function Welcome({
                                 </CardTitle>
                             </CardHeader>
                             <CardContent className="flex-1 space-y-3 pt-4 text-xs">
-                                {!isOfficeOpen ? (
+                                {!isOfficeOpen &&
+                                officeStatus?.is_working_day === false ? (
                                     <div className="flex h-full flex-col items-center justify-center rounded-xl border border-dashed bg-muted/20 p-5 text-center">
                                         <CalendarOff className="size-8 text-amber-500/80" />
                                         <p className="mt-2 font-semibold text-foreground">
@@ -916,9 +935,8 @@ export default function Welcome({
                                             ). Petugas PST dan Resepsionis
                                             kembali bertugas pada{' '}
                                             <strong className="text-foreground">
-                                                {
-                                                    officeStatus?.next_working_day_label
-                                                }
+                                                {officeStatus?.reopen_label ??
+                                                    officeStatus?.next_working_day_label}
                                             </strong>
                                             .
                                         </p>

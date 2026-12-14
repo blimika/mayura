@@ -113,6 +113,7 @@ type EventFormState = {
     max_participants: string;
     invitation_mode: EventInvitationMode;
     lock_institutions: boolean;
+    requires_signature: boolean;
     institution_quotas: InstitutionQuotaDraft[];
     status: EventStatus;
     requirements: RequirementDraft[];
@@ -261,6 +262,7 @@ export default function EventsIndex({
         max_participants: '',
         invitation_mode: 'DIRECT',
         lock_institutions: true,
+        requires_signature: true,
         institution_quotas: [],
         status: 'ACTIVE',
         requirements: buildDefaultRequirements(),
@@ -341,6 +343,7 @@ export default function EventsIndex({
                     : '',
             invitation_mode: item.invitation_mode ?? 'DIRECT',
             lock_institutions: item.lock_institutions ?? true,
+        requires_signature: item.requires_signature ?? true,
             institution_quotas: (item.institution_quotas ?? []).map((q) => ({
                 key: `iq-${q.id}`,
                 id: q.id,
@@ -459,6 +462,10 @@ export default function EventsIndex({
         }
         fd.append('invitation_mode', formData.invitation_mode);
         fd.append('lock_institutions', formData.lock_institutions ? '1' : '0');
+        fd.append(
+            'requires_signature',
+            formData.requires_signature ? '1' : '0',
+        );
         fd.append('status', formData.status);
 
         formData.institution_quotas.forEach((q, idx) => {
@@ -1216,6 +1223,34 @@ export default function EventsIndex({
                                             message={formErrors.invitation_mode}
                                         />
                                     </div>
+                                </div>
+
+                                <div className="border-t pt-3">
+                                    <label className="flex items-start gap-2.5 text-xs">
+                                        <Checkbox
+                                            checked={
+                                                formData.requires_signature
+                                            }
+                                            onCheckedChange={(checked) =>
+                                                setFormData((prev) => ({
+                                                    ...prev,
+                                                    requires_signature:
+                                                        checked === true,
+                                                }))
+                                            }
+                                            data-test="event-requires-signature-checkbox"
+                                        />
+                                        <span>
+                                            <strong>
+                                                Perlu Tanda Tangan (TTD) saat
+                                                Kehadiran
+                                            </strong>{' '}
+                                            — jika dicentang, peserta diminta
+                                            membubuhkan TTD saat scan/check-in.
+                                            Hilangkan centang jika kehadiran
+                                            cukup dengan scan tanpa TTD.
+                                        </span>
+                                    </label>
                                 </div>
 
                                 {formData.invitation_mode ===

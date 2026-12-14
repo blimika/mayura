@@ -509,7 +509,7 @@ export default function DisplayAntrian({
                 </div>
             </header>
 
-            {/* Banner Kantor Tutup (Akhir Pekan / Hari Besar) */}
+            {/* Banner Kantor Tutup / Di Luar Jam Layanan */}
             {queueData.office_status && !queueData.office_status.is_open && (
                 <div
                     className="border-b border-amber-400/60 bg-amber-100 px-6 py-3 text-amber-950"
@@ -517,13 +517,14 @@ export default function DisplayAntrian({
                 >
                     <div className="mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-3 text-sm font-semibold">
                         <span>
-                            Kantor Tutup ({queueData.office_status.reason}) —
-                            Kunjungan langsung hanya dilayani pada hari kerja
-                            (Senin–Jumat, di luar hari libur).
+                            {queueData.office_status.is_outside_service_hours
+                                ? `${queueData.office_status.reason} — ${queueData.office_status.message}`
+                                : `Kantor Tutup (${queueData.office_status.reason}) — Kunjungan langsung hanya dilayani pada hari kerja (Senin–Jumat, di luar hari libur) pukul ${queueData.office_status.service_hours_label ?? '08:00 – 16:00 WITA'}.`}
                         </span>
                         <span className="font-mono text-xs sm:text-sm">
                             Buka kembali:{' '}
-                            {queueData.office_status.next_working_day_label}
+                            {queueData.office_status.reopen_label ??
+                                queueData.office_status.next_working_day_label}
                         </span>
                     </div>
                 </div>

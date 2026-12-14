@@ -54,6 +54,9 @@ class EventRequest extends FormRequest
             'lock_institutions' => $this->has('lock_institutions')
                 ? filter_var($this->input('lock_institutions'), FILTER_VALIDATE_BOOLEAN)
                 : ($event?->lock_institutions ?? true),
+            'requires_signature' => $this->has('requires_signature')
+                ? filter_var($this->input('requires_signature'), FILTER_VALIDATE_BOOLEAN)
+                : ($event instanceof Event ? $event->requires_signature : true),
             'status' => $this->input('status') ?: EventStatusEnum::ACTIVE->value,
         ];
 
@@ -136,6 +139,7 @@ class EventRequest extends FormRequest
             'max_participants' => ['nullable', 'integer', 'min:1', 'max:100000'],
             'invitation_mode' => ['required', Rule::enum(EventInvitationModeEnum::class)],
             'lock_institutions' => ['boolean'],
+            'requires_signature' => ['boolean'],
             'attendance_pdf_columns' => ['nullable', 'array'],
             'attendance_pdf_columns.*' => ['string', Rule::in(array_keys(Event::ATTENDANCE_PDF_COLUMN_LABELS))],
             'institution_quotas' => ['nullable', 'array', 'max:100'],

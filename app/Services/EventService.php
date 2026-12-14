@@ -56,6 +56,7 @@ class EventService
                     'max_participants' => $data['max_participants'] ?? null,
                     'invitation_mode' => $data['invitation_mode'] ?? EventInvitationModeEnum::DIRECT->value,
                     'lock_institutions' => (bool) ($data['lock_institutions'] ?? true),
+                    'requires_signature' => (bool) ($data['requires_signature'] ?? true),
                     'attendance_pdf_columns' => $data['attendance_pdf_columns'] ?? null,
                     'status' => $data['status'] ?? EventStatusEnum::ACTIVE->value,
                     'created_by' => $actor->id,
@@ -108,6 +109,7 @@ class EventService
             'max_participants',
             'invitation_mode',
             'lock_institutions',
+            'requires_signature',
             'status',
         ]);
 

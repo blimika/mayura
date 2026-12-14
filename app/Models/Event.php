@@ -27,6 +27,7 @@ use Illuminate\Support\Carbon;
  * @property int|null $max_participants
  * @property EventInvitationModeEnum $invitation_mode
  * @property bool $lock_institutions
+ * @property bool $requires_signature
  * @property list<string>|null $attendance_pdf_columns
  * @property EventStatusEnum $status
  * @property int $created_by
@@ -46,6 +47,7 @@ use Illuminate\Support\Carbon;
     'max_participants',
     'invitation_mode',
     'lock_institutions',
+    'requires_signature',
     'attendance_pdf_columns',
     'status',
     'created_by',
@@ -97,6 +99,7 @@ class Event extends Model
             'max_participants' => 'integer',
             'invitation_mode' => EventInvitationModeEnum::class,
             'lock_institutions' => 'boolean',
+            'requires_signature' => 'boolean',
             'attendance_pdf_columns' => 'array',
             'status' => EventStatusEnum::class,
         ];
@@ -154,6 +157,13 @@ class Event extends Model
     {
         $configured = $this->attendance_pdf_columns;
         if (! is_array($configured)) {
+            if (! $this->requires_signature) {
+                return array_values(array_filter(
+                    self::DEFAULT_ATTENDANCE_PDF_COLUMNS,
+                    fn (string $col): bool => $col !== 'signature',
+                ));
+            }
+
             return self::DEFAULT_ATTENDANCE_PDF_COLUMNS;
         }
 

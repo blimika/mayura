@@ -777,7 +777,9 @@ export default function VisitsIndex({
                     >
                         <CalendarOff className="size-4 text-amber-600 dark:text-amber-400" />
                         <AlertTitle>
-                            Kantor Tutup — {officeStatus.reason}
+                            {officeStatus.is_outside_service_hours
+                                ? `Di Luar Jam Layanan — ${officeStatus.service_hours_label ?? officeStatus.reason}`
+                                : `Kantor Tutup — ${officeStatus.reason}`}
                         </AlertTitle>
                         <AlertDescription className="text-xs leading-relaxed">
                             {officeStatus.message}

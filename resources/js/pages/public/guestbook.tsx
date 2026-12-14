@@ -661,7 +661,10 @@ export default function PublicGuestbook({
                         </div>
                         <div className="flex justify-center">
                             <Badge className="border-amber-300 bg-amber-100 text-amber-900 hover:bg-amber-100 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-200">
-                                Kantor Tutup · {officeStatus.today_label}
+                                {officeStatus.is_outside_service_hours
+                                    ? 'Di Luar Jam Layanan'
+                                    : 'Kantor Tutup'}{' '}
+                                · {officeStatus.today_label}
                             </Badge>
                         </div>
                         <CardTitle className="text-2xl text-mayura-navy dark:text-white">
@@ -686,7 +689,8 @@ export default function PublicGuestbook({
                                     Kunjungan Langsung Buka Kembali
                                 </div>
                                 <div className="mt-0.5 font-semibold text-mayura-teal">
-                                    {officeStatus.next_working_day_label}
+                                    {officeStatus.reopen_label ??
+                                        officeStatus.next_working_day_label}
                                 </div>
                             </div>
                         </div>
@@ -699,10 +703,12 @@ export default function PublicGuestbook({
                             <AlertDescription className="text-xs leading-relaxed">
                                 Anda tetap dapat mengajukan{' '}
                                 <strong>Permintaan Layanan Online</strong>{' '}
-                                kapan saja. Pengajuan akan mulai diproses pada
-                                hari kerja berikutnya dengan perhitungan target
-                                SLA berdasarkan hari kerja (di luar Sabtu,
-                                Minggu, dan hari besar).
+                                kapan saja.{' '}
+                                {officeStatus.is_before_open
+                                    ? `Pengajuan akan mulai diproses hari ini mulai pukul ${officeStatus.service_start_time ?? '08:00'} WITA`
+                                    : 'Pengajuan akan mulai diproses pada hari kerja berikutnya'}{' '}
+                                dengan perhitungan target SLA berdasarkan hari
+                                kerja (di luar Sabtu, Minggu, dan hari besar).
                             </AlertDescription>
                         </Alert>
 

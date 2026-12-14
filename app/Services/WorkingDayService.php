@@ -192,6 +192,7 @@ class WorkingDayService
      *     is_working_day: bool,
      *     is_weekend: bool,
      *     is_holiday: bool,
+     *     is_before_open: bool,
      *     is_outside_service_hours: bool,
      *     holiday_name: string|null,
      *     service_start_time: string,
@@ -202,7 +203,9 @@ class WorkingDayService
      *     today_date: string,
      *     today_label: string,
      *     next_working_day: string,
-     *     next_working_day_label: string
+     *     next_working_day_label: string,
+     *     reopen_date: string,
+     *     reopen_label: string
      * }
      */
     public function getOfficeStatus(Satker|int $satker, CarbonInterface|string|null $date = null): array
@@ -226,6 +229,13 @@ class WorkingDayService
         $dayName = $this->formatIndonesianDayName($targetDate);
         $nextWorkingDay = $this->nextWorkingDay($satker, $targetDate);
         $nextWorkingDayLabel = $this->formatIndonesianDate($nextWorkingDay);
+
+        $reopenDate = $isBeforeOpen
+            ? $targetDate->toDateString()
+            : $nextWorkingDay->toDateString();
+        $reopenLabel = $isBeforeOpen
+            ? "{$todayLabel} pukul {$hours['start']} WITA"
+            : "{$nextWorkingDayLabel} pukul {$hours['start']} WITA";
 
         $reason = null;
         if ($isHoliday && $isWeekend) {
@@ -253,6 +263,7 @@ class WorkingDayService
             'is_working_day' => $isWorkingDay,
             'is_weekend' => $isWeekend,
             'is_holiday' => $isHoliday,
+            'is_before_open' => $isBeforeOpen,
             'is_outside_service_hours' => $isOutsideServiceHours,
             'holiday_name' => $holidayName,
             'service_start_time' => $hours['start'],
@@ -264,6 +275,8 @@ class WorkingDayService
             'today_label' => $todayLabel,
             'next_working_day' => $nextWorkingDay->toDateString(),
             'next_working_day_label' => $nextWorkingDayLabel,
+            'reopen_date' => $reopenDate,
+            'reopen_label' => $reopenLabel,
         ];
     }
 

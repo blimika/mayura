@@ -412,11 +412,14 @@ export default function PublicRequest({
                                 Pengajuan Online Tetap Buka ({officeStatus.reason})
                             </AlertTitle>
                             <AlertDescription className="text-xs leading-relaxed">
-                                Hari ini ({officeStatus.today_label}) kantor
-                                sedang tutup. Permohonan online Anda tetap
-                                diterima sistem dan akan mulai diproses pada{' '}
+                                {officeStatus.is_before_open
+                                    ? `Saat ini (${officeStatus.today_label}) belum memasuki jam layanan (${officeStatus.service_hours_label ?? '08:00 – 16:00 WITA'}).`
+                                    : `Hari ini (${officeStatus.today_label}) layanan tatap muka sedang tutup.`}{' '}
+                                Permohonan online Anda tetap diterima sistem dan
+                                akan mulai diproses pada{' '}
                                 <strong>
-                                    {officeStatus.next_working_day_label}
+                                    {officeStatus.reopen_label ??
+                                        officeStatus.next_working_day_label}
                                 </strong>{' '}
                                 dengan perhitungan SLA hanya pada hari kerja.
                             </AlertDescription>

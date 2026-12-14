@@ -117,15 +117,18 @@ class ServiceHoursAndNotificationWindowTest extends TestCase
             'purpose_detail' => 'Konsultasi data',
         ];
 
-        // Monday 07:45 (before 08:30) -> blocked
+        // Monday 07:45 (before 08:30) -> blocked, reopen_date is TODAY (2026-07-06)
         $this->travelTo(Carbon::create(2026, 7, 6, 7, 45, 0));
         $this->get(route('public.guestbook.create', $satker))
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
                 ->where('officeStatus.is_open', false)
+                ->where('officeStatus.is_before_open', true)
                 ->where('officeStatus.is_outside_service_hours', true)
                 ->where('officeStatus.service_start_time', '08:30')
-                ->where('officeStatus.service_end_time', '15:00'),
+                ->where('officeStatus.service_end_time', '15:00')
+                ->where('officeStatus.reopen_date', '2026-07-06')
+                ->where('officeStatus.reopen_label', fn (string $label): bool => str_contains($label, '06 Juli 2026') && str_contains($label, '08:30')),
             );
         $this->post(route('public.guestbook.store', $satker), $payload)
             ->assertSessionHasErrors('office_closed');
@@ -133,8 +136,17 @@ class ServiceHoursAndNotificationWindowTest extends TestCase
             ->post(route('visits.store'), $payload)
             ->assertSessionHasErrors('office_closed');
 
-        // Monday 15:15 (after 15:00) -> blocked
+        // Monday 15:15 (after 15:00) -> blocked, reopen_date is NEXT working day (Tuesday 2026-07-07)
         $this->travelTo(Carbon::create(2026, 7, 6, 15, 15, 0));
+        $this->get(route('public.guestbook.create', $satker))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('officeStatus.is_open', false)
+                ->where('officeStatus.is_before_open', false)
+                ->where('officeStatus.is_outside_service_hours', true)
+                ->where('officeStatus.reopen_date', '2026-07-07')
+                ->where('officeStatus.reopen_label', fn (string $label): bool => str_contains($label, '07 Juli 2026') && str_contains($label, '08:30')),
+            );
         $this->post(route('public.guestbook.store', $satker), $payload)
             ->assertSessionHasErrors('office_closed');
 
