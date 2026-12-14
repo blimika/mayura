@@ -13,6 +13,7 @@ import {
     Search,
     Sparkles,
     Trash2,
+    UserCheck,
 } from 'lucide-react';
 import { useState } from 'react';
 import { ConfirmDeleteDialog } from '@/components/confirm-delete-dialog';
@@ -44,6 +45,7 @@ import {
     attendancePdf,
     destroy,
     index,
+    invitationVisits,
     show,
     store,
     update,
@@ -558,16 +560,24 @@ export default function EventsIndex({
                             QR/WA, serta scan kehadiran per event.
                         </p>
                     </div>
-                    {canCreate && (
-                        <Button
-                            onClick={openCreate}
-                            className="bg-mayura-navy text-white hover:bg-mayura-navy/90 dark:bg-mayura-teal dark:hover:bg-teal-600"
-                            data-test="add-event-btn"
-                        >
-                            <Plus className="mr-1.5 size-4" />
-                            Buat Event Baru
+                    <div className="flex flex-wrap items-center gap-2">
+                        <Button variant="outline" asChild>
+                            <Link href={invitationVisits()}>
+                                <UserCheck className="mr-1.5 size-4 text-mayura-gold" />
+                                Kunjungan Undangan
+                            </Link>
                         </Button>
-                    )}
+                        {canCreate && (
+                            <Button
+                                onClick={openCreate}
+                                className="bg-mayura-navy text-white hover:bg-mayura-navy/90 dark:bg-mayura-teal dark:hover:bg-teal-600"
+                                data-test="add-event-btn"
+                            >
+                                <Plus className="mr-1.5 size-4" />
+                                Buat Event Baru
+                            </Button>
+                        )}
+                    </div>
                 </div>
 
                 {/* Ringkasan KPI */}

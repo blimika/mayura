@@ -74,7 +74,8 @@ class UserController extends Controller
                         ->orWhere('username', 'like', "%{$search}%")
                         ->orWhere('email', 'like', "%{$search}%")
                         ->orWhere('nip', 'like', "%{$search}%")
-                        ->orWhere('phone_wa', 'like', "%{$search}%");
+                        ->orWhere('phone_wa', 'like', "%{$search}%")
+                        ->orWhere('last_login_ip', 'like', "%{$search}%");
                 });
             })
             ->when(
@@ -86,28 +87,38 @@ class UserController extends Controller
             ->withQueryString();
 
         $users->setCollection(
-            $users->getCollection()->map(fn (User $managedUser): array => [
-                'id' => $managedUser->id,
-                'satker_id' => $managedUser->satker_id,
-                'unit_id' => $managedUser->unit_id,
-                'nip' => $managedUser->nip,
-                'username' => $managedUser->username,
-                'full_name' => $managedUser->full_name,
-                'email' => $managedUser->email,
-                'phone_wa' => $managedUser->phone_wa,
-                'is_active' => $managedUser->is_active,
-                'role' => $managedUser->getRoleNames()->first(),
-                'satker' => $managedUser->satker ? [
-                    'id' => $managedUser->satker->id,
-                    'code' => $managedUser->satker->code,
-                    'name' => $managedUser->satker->name,
-                ] : null,
-                'unit' => $managedUser->unit ? [
-                    'id' => $managedUser->unit->id,
-                    'code' => $managedUser->unit->code,
-                    'name' => $managedUser->unit->name,
-                ] : null,
-            ]),
+            $users->getCollection()->map(function (User $managedUser): array {
+                $roleValue = $managedUser->getRoleNames()->first();
+                $roleLabel = is_string($roleValue)
+                    ? RoleEnum::tryFrom($roleValue)?->label()
+                    : null;
+
+                return [
+                    'id' => $managedUser->id,
+                    'satker_id' => $managedUser->satker_id,
+                    'unit_id' => $managedUser->unit_id,
+                    'nip' => $managedUser->nip,
+                    'username' => $managedUser->username,
+                    'full_name' => $managedUser->full_name,
+                    'email' => $managedUser->email,
+                    'phone_wa' => $managedUser->phone_wa,
+                    'is_active' => $managedUser->is_active,
+                    'role' => $roleValue,
+                    'role_label' => $roleLabel,
+                    'last_login_at' => $managedUser->last_login_at?->toIso8601String(),
+                    'last_login_ip' => $managedUser->last_login_ip,
+                    'satker' => $managedUser->satker ? [
+                        'id' => $managedUser->satker->id,
+                        'code' => $managedUser->satker->code,
+                        'name' => $managedUser->satker->name,
+                    ] : null,
+                    'unit' => $managedUser->unit ? [
+                        'id' => $managedUser->unit->id,
+                        'code' => $managedUser->unit->code,
+                        'name' => $managedUser->unit->name,
+                    ] : null,
+                ];
+            }),
         );
 
         $availableRoles = array_values(array_filter(

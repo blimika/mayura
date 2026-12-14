@@ -22,6 +22,7 @@ import {
     Settings,
     ShieldCheck,
     Ticket,
+    UserCheck,
     Users,
 } from 'lucide-react';
 import { useEffect } from 'react';
@@ -50,7 +51,10 @@ import { useCurrentUrl } from '@/hooks/use-current-url';
 import { dashboard } from '@/routes';
 import { index as auditLogsIndex } from '@/routes/audit-logs';
 import { index as dutySchedulesIndex } from '@/routes/duty-schedules';
-import { index as eventsIndex } from '@/routes/events';
+import {
+    index as eventsIndex,
+    invitationVisits as eventsInvitationVisits,
+} from '@/routes/events';
 import { index as guideIndex } from '@/routes/guide';
 import { index as holidaysIndex } from '@/routes/holidays';
 import { verify as invitationsVerify } from '@/routes/invitations';
@@ -182,6 +186,11 @@ export function AuthenticatedLayout({
             title: 'Agenda & Undangan',
             href: eventsIndex(),
             icon: CalendarDays,
+        });
+        eventNavItems.push({
+            title: 'Kunjungan Undangan',
+            href: eventsInvitationVisits(),
+            icon: UserCheck,
         });
     }
 

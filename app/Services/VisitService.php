@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Enums\EventStatusEnum;
 use App\Enums\RequestChannelEnum;
 use App\Enums\RequestStatusEnum;
 use App\Enums\RoleEnum;
@@ -10,6 +11,7 @@ use App\Enums\VisitPartyTypeEnum;
 use App\Enums\VisitStatusEnum;
 use App\Enums\WaTemplateTypeEnum;
 use App\Mail\VisitConfirmationMail;
+use App\Models\Event;
 use App\Models\RequestTrackingLog;
 use App\Models\Satker;
 use App\Models\Scopes\SatkerScope;
@@ -498,12 +500,75 @@ class VisitService
             ->whereBetween('checkin_at', [$startOfDay, $endOfDay])
             ->count();
 
+        $walkInCategories = [
+            VisitCategoryEnum::PST->value,
+            VisitCategoryEnum::URUSAN_KANTOR->value,
+        ];
+
+        $totalToday = Visit::withoutGlobalScope(SatkerScope::class)
+            ->where('satker_id', $satker->id)
+            ->whereIn('visit_category', $walkInCategories)
+            ->whereBetween('checkin_at', [$startOfDay, $endOfDay])
+            ->count();
+
+        $completedTodayVisits = Visit::withoutGlobalScope(SatkerScope::class)
+            ->where('satker_id', $satker->id)
+            ->whereIn('visit_category', $walkInCategories)
+            ->where('status', VisitStatusEnum::SELESAI->value)
+            ->whereBetween('checkin_at', [$startOfDay, $endOfDay])
+            ->get(['visit_category', 'served_at', 'called_at', 'checkout_at']);
+
+        $completedToday = $completedTodayVisits->count();
+
+        $serviceDurations = $completedTodayVisits
+            ->filter(fn (Visit $v): bool => $v->visit_category === VisitCategoryEnum::PST && $v->checkout_at !== null && ($v->served_at ?? $v->called_at) !== null)
+            ->map(function (Visit $v): ?float {
+                $start = $v->served_at ?? $v->called_at;
+                if ($start === null || $v->checkout_at === null) {
+                    return null;
+                }
+
+                $mins = $start->diffInSeconds($v->checkout_at, false) / 60;
+
+                return $mins >= 0 && $mins <= 240 ? $mins : null;
+            })
+            ->filter(fn (?float $mins): bool => $mins !== null)
+            ->values();
+
+        $avgServiceMinutes = $serviceDurations->isNotEmpty()
+            ? max(1, (int) round((float) $serviceDurations->avg()))
+            : null;
+
+        $todayEvents = Event::withoutGlobalScope(SatkerScope::class)
+            ->where('satker_id', $satker->id)
+            ->where('status', EventStatusEnum::ACTIVE->value)
+            ->whereDate('event_date', now()->toDateString())
+            ->orderBy('start_time')
+            ->limit(3)
+            ->get(['id', 'event_code', 'title', 'start_time', 'end_time', 'location'])
+            ->map(fn (Event $event): array => [
+                'id' => $event->id,
+                'event_code' => $event->event_code,
+                'title' => $event->title,
+                'start_time' => substr($event->start_time, 0, 5),
+                'end_time' => $event->end_time ? substr($event->end_time, 0, 5) : null,
+                'location' => $event->location,
+            ])
+            ->values()
+            ->all();
+
         return [
             'serving_pst' => $servingPst,
             'waiting_pst' => $waitingPst,
             'total_waiting_pst' => $totalWaitingPst,
             'serving_kantor' => $servingKantor,
             'total_waiting_kantor' => $totalWaitingKantor,
+            'summary' => [
+                'total_today' => $totalToday,
+                'completed_today' => $completedToday,
+                'avg_service_minutes' => $avgServiceMinutes,
+            ],
+            'today_events' => $todayEvents,
             'duty_roster' => $this->dutyScheduleService->getPublicDailyRoster($satker),
             'office_status' => $this->workingDayService->getOfficeStatus($satker),
             'server_time' => now()->toIso8601String(),

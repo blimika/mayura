@@ -37,6 +37,7 @@ import {
     SelectTrigger,
     SelectValue,
 } from '@/components/ui/select';
+import { formatRequestDateTime } from '@/lib/service-request-badges';
 import { dashboard } from '@/routes';
 import {
     destroy,
@@ -273,7 +274,7 @@ export default function UsersIndex({
                                 <Input
                                     value={search}
                                     onChange={(e) => setSearch(e.target.value)}
-                                    placeholder="Cari nama, username, NIP, email, atau WA..."
+                                    placeholder="Cari nama, username, NIP, email, WA, atau IP..."
                                     className="pl-9"
                                 />
                             </div>
@@ -304,6 +305,19 @@ export default function UsersIndex({
                             <Button type="submit" variant="secondary">
                                 Cari
                             </Button>
+                            {(filters.search !== '' || filters.role !== '') && (
+                                <Button
+                                    type="button"
+                                    variant="ghost"
+                                    onClick={() => {
+                                        setSearch('');
+                                        setRoleFilter('all');
+                                        applyFilters('', 'all');
+                                    }}
+                                >
+                                    Reset
+                                </Button>
+                            )}
                         </form>
                     </CardContent>
                 </Card>
@@ -325,6 +339,9 @@ export default function UsersIndex({
                                     <th className="px-4 py-3">Unit Kerja</th>
                                     <th className="px-4 py-3">Peran</th>
                                     <th className="px-4 py-3">Status</th>
+                                    <th className="px-4 py-3">
+                                        Login Terakhir
+                                    </th>
                                     <th className="px-4 py-3 text-right">
                                         Aksi
                                     </th>
@@ -334,7 +351,7 @@ export default function UsersIndex({
                                 {users.data.length === 0 ? (
                                     <tr>
                                         <td
-                                            colSpan={showSatkerSelector ? 7 : 6}
+                                            colSpan={showSatkerSelector ? 8 : 7}
                                             className="px-4 py-8 text-center text-muted-foreground"
                                         >
                                             Belum ada akun pegawai yang sesuai.
@@ -373,12 +390,14 @@ export default function UsersIndex({
                                                     ? `${item.unit.code} — ${item.unit.name}`
                                                     : '—'}
                                             </td>
-                                            <td className="px-4 py-3">
+                                            <td className="px-4 py-3 whitespace-nowrap">
                                                 <Badge variant="outline">
-                                                    {item.role ?? '—'}
+                                                    {item.role_label ??
+                                                        item.role ??
+                                                        '—'}
                                                 </Badge>
                                             </td>
-                                            <td className="px-4 py-3">
+                                            <td className="px-4 py-3 whitespace-nowrap">
                                                 <Badge
                                                     variant={
                                                         item.is_active
@@ -390,6 +409,26 @@ export default function UsersIndex({
                                                         ? 'Aktif'
                                                         : 'Nonaktif'}
                                                 </Badge>
+                                            </td>
+                                            <td className="px-4 py-3 text-xs whitespace-nowrap">
+                                                {item.last_login_at ? (
+                                                    <>
+                                                        <div>
+                                                            {formatRequestDateTime(
+                                                                item.last_login_at,
+                                                            )}
+                                                        </div>
+                                                        <div className="font-mono text-muted-foreground">
+                                                            IP:{' '}
+                                                            {item.last_login_ip ??
+                                                                '—'}
+                                                        </div>
+                                                    </>
+                                                ) : (
+                                                    <span className="text-muted-foreground">
+                                                        Belum pernah login
+                                                    </span>
+                                                )}
                                             </td>
                                             <td className="px-4 py-3 text-right">
                                                 <div className="flex justify-end gap-1">
@@ -647,7 +686,7 @@ export default function UsersIndex({
                                         form.setData('phone_wa', e.target.value)
                                     }
                                     placeholder="081234567890 atau +6591234567"
-                                    maxLength={20}
+                                    maxLength={25}
                                     required
                                 />
                                 <InputError message={form.errors.phone_wa} />

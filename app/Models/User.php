@@ -33,6 +33,8 @@ use Spatie\Permission\Traits\HasRoles;
  * @property int|null $unit_id
  * @property bool $is_active
  * @property bool $must_change_password
+ * @property Carbon|null $last_login_at
+ * @property string|null $last_login_ip
  * @property string|null $two_factor_secret
  * @property string|null $two_factor_recovery_codes
  * @property Carbon|null $two_factor_confirmed_at
@@ -75,6 +77,7 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
             'two_factor_confirmed_at' => 'datetime',
             'is_active' => 'boolean',
             'must_change_password' => 'boolean',
+            'last_login_at' => 'datetime',
         ];
     }
 

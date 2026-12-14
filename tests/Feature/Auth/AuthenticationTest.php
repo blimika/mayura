@@ -36,6 +36,39 @@ class AuthenticationTest extends TestCase
         $response->assertRedirect(route('dashboard', absolute: false));
     }
 
+    public function test_successful_login_records_last_login_timestamp_and_ip_address(): void
+    {
+        $user = User::factory()->create([
+            'username' => 'pegawai.ip',
+        ]);
+
+        $this->assertNull($user->last_login_at);
+        $this->assertNull($user->last_login_ip);
+
+        // Failed login must not record last login metadata
+        $this->withServerVariables(['REMOTE_ADDR' => '10.20.30.40'])
+            ->post(route('login.store'), [
+                'username' => 'pegawai.ip',
+                'password' => 'wrong-password',
+            ]);
+
+        $user->refresh();
+        $this->assertNull($user->last_login_at);
+        $this->assertNull($user->last_login_ip);
+
+        // Successful login records timestamp and IP
+        $this->withServerVariables(['REMOTE_ADDR' => '192.168.52.71'])
+            ->post(route('login.store'), [
+                'username' => 'pegawai.ip',
+                'password' => 'password',
+            ])
+            ->assertRedirect(route('dashboard', absolute: false));
+
+        $user->refresh();
+        $this->assertNotNull($user->last_login_at);
+        $this->assertSame('192.168.52.71', $user->last_login_ip);
+    }
+
     public function test_users_authenticate_case_insensitively_with_username_and_cannot_use_email_or_nip(): void
     {
         $user = User::factory()->create([

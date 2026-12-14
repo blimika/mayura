@@ -180,7 +180,26 @@
 .animate-mayura-marquee {
     display: inline-block;
     white-space: nowrap;
-    animation: mayura-marquee 30s linear infinite;
+    animation: mayura-marquee 38s linear infinite;
+}
+
+@keyframes mayura-call-glow {
+    0%,
+    100% {
+        box-shadow:
+            0 0 0 0 rgba(217, 119, 6, 0.45),
+            0 20px 50px -12px rgba(15, 41, 74, 0.35);
+    }
+
+    50% {
+        box-shadow:
+            0 0 0 12px rgba(217, 119, 6, 0),
+            0 24px 60px -10px rgba(217, 119, 6, 0.4);
+    }
+}
+
+.animate-mayura-call-glow {
+    animation: mayura-call-glow 1.6s ease-in-out infinite;
 }
 
 .sidebar-scroll {

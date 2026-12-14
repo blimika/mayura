@@ -15,6 +15,8 @@ use App\Enums\WaLogStatusEnum;
 use App\Enums\WaTemplateTypeEnum;
 use App\Mail\ServiceRequestCreatedMail;
 use App\Mail\VisitConfirmationMail;
+use App\Models\Event;
+use App\Models\Invitation;
 use App\Models\RequestTrackingLog;
 use App\Models\Satker;
 use App\Models\ServiceRequest;
@@ -22,6 +24,7 @@ use App\Models\ServiceType;
 use App\Models\Unit;
 use App\Models\User;
 use App\Models\Visit;
+use App\Models\Visitor;
 use App\Models\WaNotificationLog;
 use App\Services\WorkingDayService;
 use Database\Seeders\RolePermissionSeeder;
@@ -435,5 +438,96 @@ class WalkInGuestbookAndVisitsTest extends TestCase
             'service_type_id' => $pstServiceB->id,
             'purpose_detail' => 'Butuh data Lobar.',
         ])->assertSessionHas('guestbookReceipt.queue_number', 'PST-001');
+    }
+
+    public function test_visits_index_only_shows_pst_and_urusan_kantor_while_undangan_has_separate_events_list(): void
+    {
+        $satker = Satker::factory()->create(['code' => '5271', 'slug' => 'mataram']);
+        $admin = User::factory()->withRole(RoleEnum::ADMIN)->create(['satker_id' => $satker->id]);
+        $visitor = Visitor::factory()->create(['satker_id' => $satker->id, 'full_name' => 'Peserta Rapat']);
+
+        $event = Event::factory()->create([
+            'satker_id' => $satker->id,
+            'event_code' => 'EVT-5271-2026-001',
+            'title' => 'Rapat Koordinasi Statistik',
+        ]);
+        $invitation = Invitation::factory()->create([
+            'satker_id' => $satker->id,
+            'event_id' => $event->id,
+            'visitor_id' => $visitor->id,
+            'invitee_name' => 'Peserta Rapat',
+            'invite_code' => 'INV-TEST-001',
+        ]);
+
+        $pstVisit = Visit::factory()->create([
+            'satker_id' => $satker->id,
+            'visitor_id' => $visitor->id,
+            'visit_category' => VisitCategoryEnum::PST,
+            'status' => VisitStatusEnum::MENUNGGU,
+            'checkin_at' => now(),
+        ]);
+
+        $officeVisit = Visit::factory()->create([
+            'satker_id' => $satker->id,
+            'visitor_id' => $visitor->id,
+            'visit_category' => VisitCategoryEnum::URUSAN_KANTOR,
+            'status' => VisitStatusEnum::SELESAI,
+            'checkin_at' => now(),
+        ]);
+
+        $invitationVisit = Visit::factory()->create([
+            'satker_id' => $satker->id,
+            'visitor_id' => $visitor->id,
+            'invitation_id' => $invitation->id,
+            'visit_category' => VisitCategoryEnum::UNDANGAN,
+            'status' => VisitStatusEnum::SELESAI,
+            'purpose_detail' => 'Kehadiran Undangan: Rapat Koordinasi Statistik',
+            'checkin_at' => now(),
+        ]);
+
+        // 1. visits.index excludes UNDANGAN from list, stats, and category filter options
+        $this->actingAs($admin)
+            ->get(route('visits.index'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('visits/index')
+                ->has('visits.data', 2)
+                ->has('categories', 2)
+                ->where('stats.todayTotal', 2)
+                ->where('stats.completedToday', 1)
+                ->where('visits.data', fn ($rows) => collect($rows)->pluck('id')->sort()->values()->all() === collect([$pstVisit->id, $officeVisit->id])->sort()->values()->all()),
+            );
+
+        // Even requesting ?category=UNDANGAN on visits.index still excludes UNDANGAN
+        $this->actingAs($admin)
+            ->get(route('visits.index', ['category' => VisitCategoryEnum::UNDANGAN->value]))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('visits/index')
+                ->has('visits.data', 2)
+                ->where('filters.category', ''),
+            );
+
+        // 2. events.invitation-visits shows ONLY UNDANGAN visits and supports filtering by event_id
+        $this->actingAs($admin)
+            ->get(route('events.invitation-visits', ['event_id' => $event->id]))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('events/invitation-visits')
+                ->has('visits.data', 1)
+                ->where('visits.data.0.id', $invitationVisit->id)
+                ->where('visits.data.0.invitation.invite_code', 'INV-TEST-001')
+                ->where('visits.data.0.event.event_code', 'EVT-5271-2026-001')
+                ->where('stats.total', 1)
+                ->where('stats.todayTotal', 1)
+                ->where('stats.eventsCount', 1),
+            );
+
+        // 3. Deleting an UNDANGAN visit redirects to events.invitation-visits
+        $this->actingAs($admin)
+            ->delete(route('visits.destroy', $invitationVisit))
+            ->assertRedirect(route('events.invitation-visits'));
+
+        $this->assertDatabaseMissing('visits', ['id' => $invitationVisit->id]);
     }
 }

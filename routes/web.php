@@ -12,6 +12,7 @@ use App\Http\Controllers\HolidayController;
 use App\Http\Controllers\HomeController;
 use App\Http\Controllers\InvitationController;
 use App\Http\Controllers\InvitationVerificationController;
+use App\Http\Controllers\InvitationVisitController;
 use App\Http\Controllers\MasterSettingsController;
 use App\Http\Controllers\MessageTemplateController;
 use App\Http\Controllers\NotificationLogController;
@@ -159,6 +160,8 @@ Route::middleware(['auth', 'verified', 'password.changed', 'satker.context'])->g
 
         Route::get('events', [EventController::class, 'index'])
             ->name('events.index');
+        Route::get('events/invitation-visits', InvitationVisitController::class)
+            ->name('events.invitation-visits');
         Route::post('events', [EventController::class, 'store'])
             ->name('events.store');
         Route::get('events/{event}', [EventController::class, 'show'])

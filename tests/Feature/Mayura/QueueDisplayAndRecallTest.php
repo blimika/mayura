@@ -7,6 +7,7 @@ use App\Enums\ServiceCategoryEnum;
 use App\Enums\VisitCategoryEnum;
 use App\Enums\VisitStatusEnum;
 use App\Models\AuditLog;
+use App\Models\Event;
 use App\Models\Satker;
 use App\Models\ServiceType;
 use App\Models\Unit;
@@ -83,6 +84,19 @@ class QueueDisplayAndRecallTest extends TestCase
             'service_type_id' => $pstServiceA->id,
             'status' => VisitStatusEnum::SELESAI,
             'checkin_at' => now()->subHours(2),
+            'served_at' => now()->subHours(2)->addMinutes(2),
+            'checkout_at' => now()->subHours(2)->addMinutes(10),
+        ]);
+
+        // Active event scheduled today for Satker A
+        Event::factory()->create([
+            'satker_id' => $satkerA->id,
+            'event_code' => 'EVT-5271-TODAY-001',
+            'title' => 'Rilis Berita Resmi Statistik',
+            'event_date' => now()->toDateString(),
+            'start_time' => '10:00:00',
+            'end_time' => '12:00:00',
+            'location' => 'Aula BPS Kota Mataram',
         ]);
 
         Visit::factory()->create([
@@ -180,6 +194,11 @@ class QueueDisplayAndRecallTest extends TestCase
             ->assertJsonCount(1, 'serving_kantor')
             ->assertJsonPath('serving_kantor.0.queue_number', 'KTR-001')
             ->assertJsonPath('total_waiting_kantor', 1)
+            ->assertJsonPath('summary.total_today', 15)
+            ->assertJsonPath('summary.completed_today', 1)
+            ->assertJsonPath('summary.avg_service_minutes', 8)
+            ->assertJsonCount(1, 'today_events')
+            ->assertJsonPath('today_events.0.event_code', 'EVT-5271-TODAY-001')
             ->assertJsonStructure(['server_time']);
     }
 

@@ -114,17 +114,37 @@ class MasterDataCrudTest extends TestCase
         $adminA = User::factory()->withRole(RoleEnum::ADMIN)->create(['satker_id' => $satkerA->id]);
         $userB = User::factory()->withRole(RoleEnum::OPERATOR)->create(['satker_id' => $satkerB->id]);
         $operatorA = User::factory()->withRole(RoleEnum::OPERATOR)->create(['satker_id' => $satkerA->id]);
+        $operatorA->forceFill([
+            'last_login_at' => now()->subMinutes(15),
+            'last_login_ip' => '203.0.113.52',
+        ])->saveQuietly();
 
         // Operator cannot access users management
         $this->actingAs($operatorA)->get(route('users.index'))->assertForbidden();
 
-        // Admin A can view users index scoped to Satker A
+        // Admin A can view users index scoped to Satker A including last login metadata
         $this->actingAs($adminA)
             ->get(route('users.index'))
             ->assertOk()
             ->assertInertia(fn ($page) => $page
                 ->component('users/index')
-                ->has('users.data', 2),
+                ->has('users.data', 2)
+                ->where('users.data', fn ($rows) => collect($rows)->contains(
+                    fn (array $row): bool => $row['id'] === $operatorA->id
+                        && $row['last_login_ip'] === '203.0.113.52'
+                        && is_string($row['last_login_at'])
+                        && $row['role_label'] === RoleEnum::OPERATOR->label(),
+                )),
+            );
+
+        // Admin A can search by last login IP
+        $this->actingAs($adminA)
+            ->get(route('users.index', ['search' => '203.0.113.52']))
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->component('users/index')
+                ->has('users.data', 1)
+                ->where('users.data.0.id', $operatorA->id),
             );
 
         // Super Admin can view users index and service-types index

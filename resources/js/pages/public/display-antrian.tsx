@@ -1,14 +1,23 @@
 import { Head, usePage } from '@inertiajs/react';
 import {
+    Activity,
+    ArrowRight,
+    Building2,
+    CalendarDays,
+    CheckCircle2,
     Clock,
+    MapPin,
     Maximize2,
     Minimize2,
     QrCode,
+    Radio,
     Sparkles,
+    Timer,
     UserCheck,
     Users,
     Volume2,
     VolumeX,
+    WifiOff,
 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { MayuraLogo } from '@/components/MayuraLogo';
@@ -104,6 +113,42 @@ function playTwoToneChime(audioCtx: AudioContext | null): void {
     }
 }
 
+function formatClockHHMM(iso: string | null | undefined): string | null {
+    if (!iso) {
+        return null;
+    }
+
+    const parsed = new Date(iso);
+    if (Number.isNaN(parsed.getTime())) {
+        return null;
+    }
+
+    return parsed.toLocaleTimeString('id-ID', {
+        hour: '2-digit',
+        minute: '2-digit',
+    });
+}
+
+function formatWaitingDuration(
+    checkinIso: string,
+    nowDate: Date,
+): string | null {
+    const start = new Date(checkinIso).getTime();
+    if (Number.isNaN(start)) {
+        return null;
+    }
+    const mins = Math.max(0, Math.floor((nowDate.getTime() - start) / 60000));
+    if (mins < 1) {
+        return 'Baru masuk';
+    }
+    if (mins < 60) {
+        return `${mins} mnt`;
+    }
+    const hrs = Math.floor(mins / 60);
+    const rem = mins % 60;
+    return rem > 0 ? `${hrs}j ${rem}m` : `${hrs} jam`;
+}
+
 export default function DisplayAntrian({
     satker,
     initialQueueStatus,
@@ -124,6 +169,7 @@ export default function DisplayAntrian({
     const [isFullscreen, setIsFullscreen] = useState(false);
     const [isMuted, setIsMuted] = useState(false);
     const [audioUnlocked, setAudioUnlocked] = useState(false);
+    const [isConnected, setIsConnected] = useState(true);
     const [highlightedIds, setHighlightedIds] = useState<number[]>([]);
 
     const audioCtxRef = useRef<AudioContext | null>(null);
@@ -293,14 +339,16 @@ export default function DisplayAntrian({
                     cache: 'no-store',
                 });
                 if (!res.ok || !isMounted) {
+                    if (isMounted) setIsConnected(false);
                     return;
                 }
                 const json = (await res.json()) as QueueStatusPayload;
                 if (isMounted) {
+                    setIsConnected(true);
                     applyUpdatedStatus(json);
                 }
             } catch {
-                // Network hiccup — next poll cycle retries silently
+                if (isMounted) setIsConnected(false);
             } finally {
                 inFlight = false;
             }
@@ -391,7 +439,8 @@ export default function DisplayAntrian({
     });
 
     const primaryServing = queueData.serving_pst[0] ?? null;
-    const secondaryServing = queueData.serving_pst.slice(1);
+    const secondaryServing = queueData.serving_pst.slice(1, 3);
+    const extraServingCount = Math.max(0, queueData.serving_pst.length - 3);
     const dutyRoster = queueData.duty_roster;
     const pstOfficer1 =
         dutyRoster?.pst_officers.find((o) => o.slot_number === 1) ??
@@ -402,65 +451,120 @@ export default function DisplayAntrian({
         dutyRoster?.pst_officers[1] ??
         null;
 
+    const officeOpen = queueData.office_status?.is_open ?? true;
+    const serviceHoursLabel =
+        queueData.office_status?.service_hours_label ?? '08:00 – 16:00 WITA';
+    const summary = queueData.summary;
+    const todayEvents = queueData.today_events ?? [];
+    const hasKantorSection =
+        queueData.serving_kantor.length > 0 ||
+        queueData.total_waiting_kantor > 0;
+    const maxVisibleWaiting = hasKantorSection ? 4 : 6;
+    const visibleWaitingPst = queueData.waiting_pst.slice(0, maxVisibleWaiting);
+    const remainingWaitingCount = Math.max(
+        0,
+        queueData.total_waiting_pst - visibleWaitingPst.length,
+    );
+    const visibleServingKantor = queueData.serving_kantor.slice(0, 2);
+    const isPrimaryHighlighted =
+        primaryServing !== null && highlightedIds.includes(primaryServing.id);
+
     return (
-        <div className="flex min-h-screen flex-col bg-mayura-canvas text-foreground select-none">
+        <div className="flex min-h-screen flex-col bg-gradient-to-br from-slate-100 via-slate-50 to-teal-50/40 text-foreground select-none lg:h-screen lg:overflow-hidden">
             <Head title={`Display Antrian PST — ${satker.name}`} />
 
             {/* Top Heritage Gradient Strip */}
-            <div className="h-2 w-full bg-gradient-to-r from-mayura-navy via-mayura-teal to-mayura-gold" />
+            <div className="h-1 w-full shrink-0 bg-gradient-to-r from-mayura-navy via-mayura-teal to-mayura-gold" />
 
-            {/* Header Layar TV */}
-            <header className="bg-mayura-navy px-6 py-4 text-white shadow-md">
-                <div className="mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-4">
-                    <div className="flex items-center gap-4">
-                        <div className="flex size-16 shrink-0 items-center justify-center rounded-2xl border border-white/20 bg-white/10 p-2 shadow-sm">
+            {/* Header Layar TV (Compact Single-Screen) */}
+            <header className="relative shrink-0 overflow-hidden bg-gradient-to-r from-[#0a1d37] via-mayura-navy to-[#123760] px-5 py-2.5 text-white shadow-md">
+                <div className="pointer-events-none absolute -top-16 -left-12 size-48 rounded-full bg-mayura-teal/20 blur-3xl" />
+                <div className="pointer-events-none absolute -right-10 -bottom-20 size-48 rounded-full bg-mayura-gold/15 blur-3xl" />
+
+                <div className="relative mx-auto flex max-w-[1680px] flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-3">
+                        <div className="flex size-12 shrink-0 items-center justify-center rounded-xl border border-white/20 bg-white/10 p-1.5 shadow-inner backdrop-blur-sm">
                             <MayuraLogo
                                 variant="inverted"
-                                size="md"
+                                size="sm"
                                 showWordmark={false}
                                 alt={`Logo ${appName}`}
                             />
                         </div>
-                        <div>
-                            <div className="flex flex-wrap items-center gap-2.5">
-                                <h1 className="text-xl font-extrabold tracking-wide uppercase sm:text-2xl">
+                        <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-2">
+                                <h1 className="text-base font-extrabold tracking-wide uppercase sm:text-xl">
                                     PELAYANAN STATISTIK TERPADU (PST)
                                 </h1>
-                                <Badge className="border-mayura-gold/40 bg-mayura-gold/20 font-mono text-xs font-semibold text-amber-200">
+                                <Badge className="border-mayura-gold/40 bg-mayura-gold/20 px-2 py-0 font-mono text-[11px] font-semibold text-amber-200">
                                     BPS {satker.code}
                                 </Badge>
+                                <span
+                                    className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[10px] font-bold tracking-wider uppercase ${
+                                        isConnected
+                                            ? 'border-emerald-400/40 bg-emerald-500/15 text-emerald-200'
+                                            : 'border-amber-400/40 bg-amber-500/20 text-amber-200'
+                                    }`}
+                                >
+                                    {isConnected ? (
+                                        <>
+                                            <span className="size-1.5 animate-pulse rounded-full bg-emerald-400" />
+                                            <span>Live</span>
+                                        </>
+                                    ) : (
+                                        <>
+                                            <WifiOff className="size-3" />
+                                            <span>Menyambungkan</span>
+                                        </>
+                                    )}
+                                </span>
                             </div>
-                            <p className="mt-0.5 text-sm font-medium text-teal-200 sm:text-base">
-                                {satker.name} · Sistem Informasi Antrian Ruang
-                                Tunggu
-                            </p>
                             <p
-                                className="mt-0.5 font-sans text-xs font-medium text-slate-200/95"
+                                className="mt-0.5 truncate text-xs font-medium text-teal-200/95 sm:text-sm"
                                 data-test="tv-mayura-identity"
                             >
-                                <span className="font-bold tracking-wide text-amber-200">
+                                {satker.name} ·{' '}
+                                <span className="font-bold text-amber-200">
                                     {appName}
                                 </span>{' '}
-                                — {appAcronym}
+                                <span className="hidden text-slate-300 xl:inline">
+                                    — {appAcronym}
+                                </span>
                             </p>
                         </div>
                     </div>
 
-                    <div className="flex items-center gap-4">
-                        <div className="text-right">
+                    <div className="flex items-center gap-3">
+                        {!audioUnlocked && (
+                            <Button
+                                type="button"
+                                size="sm"
+                                onClick={unlockAudio}
+                                className="h-9 rounded-xl bg-mayura-gold px-3 text-xs font-bold text-slate-950 shadow-sm hover:bg-amber-500"
+                                data-test="unlock-audio-banner-btn"
+                            >
+                                <Volume2 className="mr-1.5 size-4" />
+                                Aktifkan Suara
+                            </Button>
+                        )}
+
+                        <div className="rounded-xl border border-white/15 bg-white/[0.07] px-3.5 py-1.5 text-right backdrop-blur-xs">
                             <div
-                                className="flex items-center justify-end gap-2 font-mono text-2xl font-bold tracking-wider text-white sm:text-3xl"
+                                className="flex items-center justify-end gap-1.5 font-mono text-xl font-extrabold tracking-wider text-white sm:text-2xl"
                                 data-test="tv-digital-clock"
                             >
-                                <Clock className="size-6 text-mayura-gold" />
+                                <Clock className="size-4 text-mayura-gold sm:size-5" />
                                 <span>{formattedTime}</span>
+                                <span className="rounded bg-white/10 px-1 py-0.5 text-[9px] font-semibold tracking-widest text-teal-200">
+                                    WITA
+                                </span>
                             </div>
-                            <div className="text-xs font-medium text-slate-300 sm:text-sm">
+                            <div className="text-[11px] font-medium text-slate-300">
                                 {formattedDate}
                             </div>
                         </div>
 
-                        <div className="flex items-center gap-2 border-l border-white/20 pl-4">
+                        <div className="flex items-center gap-1.5 border-l border-white/15 pl-3">
                             <Button
                                 type="button"
                                 variant="outline"
@@ -471,17 +575,17 @@ export default function DisplayAntrian({
                                         ? 'Aktifkan Suara Panggilan'
                                         : 'Bisukan Suara Panggilan'
                                 }
-                                className={`size-11 border-white/25 text-white hover:text-white ${
+                                className={`size-9 rounded-xl border-white/25 text-white hover:text-white ${
                                     audioUnlocked && !isMuted
-                                        ? 'bg-mayura-teal hover:bg-teal-600'
+                                        ? 'bg-mayura-teal shadow-sm hover:bg-teal-600'
                                         : 'bg-white/10 hover:bg-white/20'
                                 }`}
                                 data-test="tv-sound-toggle"
                             >
                                 {audioUnlocked && !isMuted ? (
-                                    <Volume2 className="size-5" />
+                                    <Volume2 className="size-4" />
                                 ) : (
-                                    <VolumeX className="size-5" />
+                                    <VolumeX className="size-4" />
                                 )}
                             </Button>
 
@@ -495,13 +599,13 @@ export default function DisplayAntrian({
                                         ? 'Keluar Layar Penuh'
                                         : 'Layar Penuh (Fullscreen)'
                                 }
-                                className="size-11 border-white/25 bg-white/10 text-white hover:bg-white/20 hover:text-white"
+                                className="size-9 rounded-xl border-white/25 bg-white/10 text-white hover:bg-white/20 hover:text-white"
                                 data-test="tv-fullscreen-toggle"
                             >
                                 {isFullscreen ? (
-                                    <Minimize2 className="size-5" />
+                                    <Minimize2 className="size-4" />
                                 ) : (
-                                    <Maximize2 className="size-5" />
+                                    <Maximize2 className="size-4" />
                                 )}
                             </Button>
                         </div>
@@ -509,19 +613,19 @@ export default function DisplayAntrian({
                 </div>
             </header>
 
-            {/* Banner Kantor Tutup / Di Luar Jam Layanan */}
+            {/* Banner Kantor Tutup / Di Luar Jam Layanan (Slim) */}
             {queueData.office_status && !queueData.office_status.is_open && (
                 <div
-                    className="border-b border-amber-400/60 bg-amber-100 px-6 py-3 text-amber-950"
+                    className="shrink-0 border-b border-amber-400/60 bg-gradient-to-r from-amber-100 via-amber-50 to-amber-100 px-5 py-1.5 text-amber-950"
                     data-test="tv-office-closed-banner"
                 >
-                    <div className="mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-3 text-sm font-semibold">
-                        <span>
+                    <div className="mx-auto flex max-w-[1680px] flex-wrap items-center justify-between gap-2 text-xs font-semibold">
+                        <span className="truncate">
                             {queueData.office_status.is_outside_service_hours
                                 ? `${queueData.office_status.reason} — ${queueData.office_status.message}`
-                                : `Kantor Tutup (${queueData.office_status.reason}) — Kunjungan langsung hanya dilayani pada hari kerja (Senin–Jumat, di luar hari libur) pukul ${queueData.office_status.service_hours_label ?? '08:00 – 16:00 WITA'}.`}
+                                : `Kantor Tutup (${queueData.office_status.reason}) — Kunjungan langsung dilayani hari kerja pukul ${serviceHoursLabel}.`}
                         </span>
-                        <span className="font-mono text-xs sm:text-sm">
+                        <span className="shrink-0 rounded bg-amber-200/70 px-2 py-0.5 font-mono text-[11px] font-bold">
                             Buka kembali:{' '}
                             {queueData.office_status.reopen_label ??
                                 queueData.office_status.next_working_day_label}
@@ -530,45 +634,20 @@ export default function DisplayAntrian({
                 </div>
             )}
 
-            {/* Banner Izin Audio Autoplay */}
-            {!audioUnlocked && (
-                <div className="border-b border-amber-300 bg-amber-50 px-6 py-2.5 text-amber-950">
-                    <div className="mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-3 text-sm">
-                        <div className="flex items-center gap-2 font-medium">
-                            <Volume2 className="size-4 text-mayura-gold" />
-                            <span>
-                                Klik tombol di samping sekali agar browser
-                                mengizinkan pemutaran suara panggilan antrian
-                                otomatis.
-                            </span>
-                        </div>
-                        <Button
-                            type="button"
-                            size="sm"
-                            onClick={unlockAudio}
-                            className="bg-mayura-gold text-white hover:bg-amber-600"
-                            data-test="unlock-audio-banner-btn"
-                        >
-                            Aktifkan Suara Panggilan
-                        </Button>
-                    </div>
-                </div>
-            )}
-
-            {/* Strip Petugas Jaga Hari Ini (1 Resepsionis + 2 Petugas PST) */}
+            {/* Strip Petugas Jaga + Ringkasan Layanan Hari Ini (Compact) */}
             <section
-                className="border-b border-mayura-navy/10 bg-white/95 px-6 py-3 shadow-xs"
+                className="shrink-0 border-b border-slate-200/90 bg-white/90 px-5 py-2 shadow-2xs backdrop-blur-xs"
                 data-test="tv-duty-roster-bar"
             >
-                <div className="mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-3">
-                    <div className="flex items-center gap-2 text-xs font-extrabold tracking-wider text-mayura-navy uppercase sm:text-sm">
-                        <UserCheck className="size-4 text-mayura-teal" />
-                        <span>Petugas Jaga Hari Ini</span>
-                    </div>
+                <div className="mx-auto flex max-w-[1680px] flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                        <div className="flex items-center gap-1.5 pr-1 text-[11px] font-extrabold tracking-wider text-mayura-navy uppercase">
+                            <UserCheck className="size-3.5 text-mayura-teal" />
+                            <span>Petugas Jaga</span>
+                        </div>
 
-                    <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
-                        <div className="flex items-center gap-2 rounded-xl border border-amber-300/80 bg-amber-50/70 px-3 py-1.5 text-xs sm:text-sm">
-                            <Badge className="bg-mayura-gold text-[10px] font-bold text-slate-950 uppercase">
+                        <div className="flex items-center gap-1.5 rounded-lg border border-amber-300/80 bg-amber-50/70 px-2.5 py-1 text-xs">
+                            <Badge className="h-4 bg-mayura-gold px-1.5 text-[9px] font-bold text-slate-950 uppercase">
                                 Resepsionis
                             </Badge>
                             <span
@@ -580,9 +659,9 @@ export default function DisplayAntrian({
                             </span>
                         </div>
 
-                        <div className="flex items-center gap-2 rounded-xl border border-mayura-teal/40 bg-teal-50/70 px-3 py-1.5 text-xs sm:text-sm">
-                            <Badge className="bg-mayura-teal text-[10px] font-bold text-white uppercase">
-                                Petugas PST 1
+                        <div className="flex items-center gap-1.5 rounded-lg border border-mayura-teal/40 bg-teal-50/70 px-2.5 py-1 text-xs">
+                            <Badge className="h-4 bg-mayura-teal px-1.5 text-[9px] font-bold text-white uppercase">
+                                PST 1
                             </Badge>
                             <span
                                 className="font-bold text-mayura-navy"
@@ -592,9 +671,9 @@ export default function DisplayAntrian({
                             </span>
                         </div>
 
-                        <div className="flex items-center gap-2 rounded-xl border border-mayura-navy/25 bg-slate-50 px-3 py-1.5 text-xs sm:text-sm">
-                            <Badge className="bg-mayura-navy text-[10px] font-bold text-white uppercase">
-                                Petugas PST 2
+                        <div className="flex items-center gap-1.5 rounded-lg border border-mayura-navy/20 bg-slate-50 px-2.5 py-1 text-xs">
+                            <Badge className="h-4 bg-mayura-navy px-1.5 text-[9px] font-bold text-white uppercase">
+                                PST 2
                             </Badge>
                             <span
                                 className="font-bold text-mayura-navy"
@@ -604,91 +683,175 @@ export default function DisplayAntrian({
                             </span>
                         </div>
                     </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                        <div
+                            className={`flex items-center gap-1.5 rounded-lg border px-2 py-1 font-semibold ${
+                                officeOpen
+                                    ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                                    : 'border-amber-200 bg-amber-50 text-amber-900'
+                            }`}
+                        >
+                            <span
+                                className={`size-1.5 rounded-full ${
+                                    officeOpen
+                                        ? 'bg-emerald-500'
+                                        : 'bg-amber-500'
+                                }`}
+                            />
+                            <span>
+                                {officeOpen ? 'Buka' : 'Tutup'} ·{' '}
+                                {serviceHoursLabel}
+                            </span>
+                        </div>
+
+                        {summary && (
+                            <>
+                                <div className="flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 font-medium text-slate-700">
+                                    <Activity className="size-3 text-mayura-navy" />
+                                    <span>Hari Ini:</span>
+                                    <strong className="font-mono text-mayura-navy">
+                                        {summary.total_today}
+                                    </strong>
+                                </div>
+                                <div className="flex items-center gap-1 rounded-lg border border-emerald-200/80 bg-emerald-50/70 px-2 py-1 font-medium text-emerald-800">
+                                    <CheckCircle2 className="size-3 text-emerald-600" />
+                                    <span>Selesai:</span>
+                                    <strong className="font-mono">
+                                        {summary.completed_today}
+                                    </strong>
+                                </div>
+                                {summary.avg_service_minutes !== null && (
+                                    <div className="flex items-center gap-1 rounded-lg border border-teal-200/80 bg-teal-50/70 px-2 py-1 font-medium text-teal-900">
+                                        <Timer className="size-3 text-mayura-teal" />
+                                        <span>Rata-rata:</span>
+                                        <strong className="font-mono">
+                                            ~{summary.avg_service_minutes} mnt
+                                        </strong>
+                                    </div>
+                                )}
+                            </>
+                        )}
+                    </div>
                 </div>
             </section>
 
-            {/* Main Widescreen Grid (60% Kiri / 40% Kanan via 5 kolom) */}
-            <main className="mx-auto grid w-full max-w-[1600px] flex-1 gap-6 p-6 lg:grid-cols-5">
-                {/* KOLOM KIRI (60% -> 3/5): SEDANG DILAYANI */}
+            {/* Main Single-Screen Grid (No Vertical Scroll on Desktop/TV) */}
+            <main className="mx-auto grid min-h-0 w-full max-w-[1680px] flex-1 gap-4 px-5 py-3.5 lg:grid-cols-12 lg:overflow-hidden">
+                {/* KOLOM KIRI (7/12): SEDANG DILAYANI + AGENDA HARI INI */}
                 <section
-                    className="flex flex-col gap-5 lg:col-span-3"
+                    className="flex min-h-0 flex-col gap-3 lg:col-span-7"
                     data-test="serving-pst-section"
                 >
-                    <div className="flex items-center justify-between">
-                        <h2 className="flex items-center gap-2.5 text-lg font-bold tracking-tight text-mayura-navy uppercase sm:text-xl">
-                            <span className="inline-block size-3 rounded-full bg-mayura-teal" />
+                    <div className="flex shrink-0 items-center justify-between">
+                        <h2 className="flex items-center gap-2 text-sm font-extrabold tracking-tight text-mayura-navy uppercase sm:text-base">
+                            <span className="relative flex size-2.5">
+                                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-mayura-teal opacity-75" />
+                                <span className="relative inline-flex size-2.5 rounded-full bg-mayura-teal" />
+                            </span>
                             <span>Sedang Dilayani</span>
                         </h2>
                         <Badge
                             variant="outline"
-                            className="border-mayura-teal/40 bg-teal-50 font-mono text-xs font-semibold text-mayura-teal"
+                            className="border-mayura-teal/40 bg-teal-50 font-mono text-[11px] font-bold text-mayura-teal"
                         >
                             {queueData.serving_pst.length} Antrian Aktif
                         </Badge>
                     </div>
 
                     {primaryServing ? (
-                        <div className="flex flex-1 flex-col gap-5">
+                        <div className="flex min-h-0 flex-1 flex-col gap-3">
                             {/* Hero Card Nomor Antrian Dipanggil */}
                             <Card
-                                className={`relative flex flex-1 flex-col justify-center overflow-hidden bg-white shadow-lg transition-all duration-300 ${
-                                    highlightedIds.includes(primaryServing.id)
-                                        ? 'animate-pulse border-4 border-mayura-gold ring-4 ring-mayura-gold/35'
-                                        : 'border-2 border-mayura-navy/15'
+                                className={`relative flex min-h-0 flex-1 flex-col justify-between overflow-hidden border-0 bg-gradient-to-br from-[#0a1d37] via-mayura-navy to-[#0e4259] text-white shadow-xl transition-all duration-300 ${
+                                    isPrimaryHighlighted
+                                        ? 'animate-mayura-call-glow ring-4 ring-mayura-gold'
+                                        : 'ring-1 ring-white/10'
                                 }`}
                                 data-test="primary-serving-card"
                             >
-                                <div className="h-2.5 w-full bg-gradient-to-r from-mayura-teal via-mayura-navy to-mayura-gold" />
+                                <div className="h-1.5 w-full shrink-0 bg-gradient-to-r from-mayura-teal via-emerald-400 to-mayura-gold" />
 
-                                <CardContent className="flex flex-col items-center justify-center p-8 text-center sm:p-10">
+                                <div className="pointer-events-none absolute -top-20 right-0 size-64 rounded-full bg-mayura-teal/20 blur-3xl" />
+                                <div className="pointer-events-none absolute bottom-0 -left-14 size-56 rounded-full bg-mayura-gold/15 blur-3xl" />
+
+                                <CardContent className="relative flex min-h-0 flex-1 flex-col items-center justify-center p-5 text-center xl:p-7">
                                     <div className="flex flex-wrap items-center justify-center gap-2">
-                                        <Badge className="bg-mayura-navy px-4 py-1.5 text-xs font-bold tracking-widest text-white uppercase sm:text-sm">
-                                            NOMOR ANTRIAN DIPANGGIL
-                                        </Badge>
+                                        <span className="inline-flex items-center gap-1.5 rounded-full border border-teal-300/35 bg-teal-400/15 px-3.5 py-1 text-xs font-bold tracking-widest text-teal-100 uppercase">
+                                            <Radio className="size-3.5 animate-pulse text-emerald-300" />
+                                            <span>Nomor Antrian Dipanggil</span>
+                                        </span>
                                         {primaryServing.call_count > 1 && (
-                                            <Badge className="bg-mayura-gold px-3 py-1.5 font-mono text-xs font-bold text-white">
-                                                Dipanggil{' '}
-                                                {primaryServing.call_count}x
+                                            <Badge className="bg-mayura-gold px-3 py-1 font-mono text-xs font-extrabold text-slate-950 shadow-sm">
+                                                Panggilan ke-
+                                                {primaryServing.call_count}
                                             </Badge>
+                                        )}
+                                        {formatClockHHMM(
+                                            primaryServing.called_at,
+                                        ) && (
+                                            <span className="rounded-full border border-white/15 bg-white/10 px-2.5 py-0.5 font-mono text-xs font-medium text-slate-200">
+                                                Pukul{' '}
+                                                {formatClockHHMM(
+                                                    primaryServing.called_at,
+                                                )}
+                                            </span>
                                         )}
                                     </div>
 
                                     <div
-                                        className="my-6 font-mono text-7xl font-extrabold tracking-widest text-mayura-navy sm:text-8xl xl:text-9xl"
+                                        className="my-4 font-mono text-6xl leading-none font-black tracking-widest text-white drop-shadow-[0_6px_24px_rgba(20,184,166,0.35)] sm:text-7xl xl:my-6 xl:text-[7.5rem] 2xl:text-[8.5rem]"
                                         data-test="hero-queue-number"
                                     >
                                         {primaryServing.queue_number}
                                     </div>
 
-                                    <div className="w-full max-w-2xl space-y-3 rounded-2xl border border-mayura-teal/25 bg-teal-50/60 p-5">
-                                        <div className="text-lg font-bold text-mayura-teal sm:text-2xl">
+                                    <div className="w-full max-w-2xl space-y-2.5 rounded-2xl border border-white/15 bg-white/10 p-3.5 backdrop-blur-md xl:p-4">
+                                        <div className="truncate text-base font-extrabold tracking-tight text-amber-200 sm:text-xl">
                                             {primaryServing.service_type
                                                 ?.name ??
                                                 'Pelayanan Statistik Terpadu'}
                                         </div>
 
-                                        <div className="flex flex-wrap items-center justify-center gap-x-6 gap-y-2 text-sm font-medium text-slate-700 sm:text-base">
-                                            <span className="flex items-center gap-1.5">
-                                                <Users className="size-4 text-mayura-navy" />
-                                                <span>
-                                                    Tamu:{' '}
-                                                    <strong>
+                                        <div className="grid gap-2.5 text-left sm:grid-cols-2">
+                                            <div className="flex items-center gap-2.5 rounded-xl border border-white/10 bg-black/20 px-3 py-2">
+                                                <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-white/10 text-teal-200">
+                                                    <Users className="size-4" />
+                                                </div>
+                                                <div className="min-w-0">
+                                                    <div className="text-[10px] font-medium tracking-wider text-slate-300 uppercase">
+                                                        Pengunjung
+                                                    </div>
+                                                    <div className="truncate text-sm font-bold text-white">
                                                         {primaryServing.visitor
                                                             ?.full_name ?? '-'}
-                                                    </strong>
-                                                </span>
-                                            </span>
-                                            <span className="flex items-center gap-1.5">
-                                                <UserCheck className="size-4 text-mayura-teal" />
-                                                <span>
-                                                    Dilayani oleh:{' '}
-                                                    <strong>
+                                                    </div>
+                                                </div>
+                                            </div>
+
+                                            <div className="flex items-center gap-2.5 rounded-xl border border-white/10 bg-black/20 px-3 py-2">
+                                                <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-mayura-teal/30 text-teal-200">
+                                                    <UserCheck className="size-4" />
+                                                </div>
+                                                <div className="min-w-0">
+                                                    <div className="text-[10px] font-medium tracking-wider text-slate-300 uppercase">
+                                                        Petugas Melayani
+                                                    </div>
+                                                    <div className="truncate text-sm font-bold text-white">
                                                         {primaryServing.handler
                                                             ?.full_name ??
                                                             'Petugas Meja PST'}
-                                                    </strong>
-                                                </span>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        <div className="flex items-center justify-center gap-1.5 text-xs font-semibold text-teal-100">
+                                            <span>
+                                                Silakan menuju Meja Pelayanan
+                                                Statistik Terpadu
                                             </span>
+                                            <ArrowRight className="size-3.5 text-mayura-gold" />
                                         </div>
                                     </div>
                                 </CardContent>
@@ -696,212 +859,385 @@ export default function DisplayAntrian({
 
                             {/* Grid Antrian Aktif Lainnya (bila > 1 DILAYANI bersamaan) */}
                             {secondaryServing.length > 0 && (
-                                <div className="grid gap-4 sm:grid-cols-2">
+                                <div className="grid shrink-0 gap-2.5 sm:grid-cols-2">
                                     {secondaryServing.map((item) => (
                                         <Card
                                             key={item.id}
-                                            className={`bg-white shadow-sm transition-all ${
+                                            className={`overflow-hidden bg-white shadow-sm transition-all ${
                                                 highlightedIds.includes(item.id)
-                                                    ? 'animate-pulse border-2 border-mayura-gold ring-2 ring-mayura-gold/30'
-                                                    : 'border'
+                                                    ? 'animate-mayura-call-glow border-2 border-mayura-gold'
+                                                    : 'border border-slate-200/90'
                                             }`}
                                         >
-                                            <CardContent className="flex items-center justify-between gap-3 p-4">
-                                                <div>
-                                                    <div className="font-mono text-3xl font-bold text-mayura-navy">
-                                                        {item.queue_number}
+                                            <div className="flex h-full">
+                                                <div className="w-1.5 shrink-0 bg-gradient-to-b from-mayura-teal to-mayura-navy" />
+                                                <CardContent className="flex flex-1 items-center justify-between gap-2 px-3 py-2.5">
+                                                    <div className="min-w-0">
+                                                        <div className="flex items-baseline gap-2">
+                                                            <span className="font-mono text-2xl font-extrabold text-mayura-navy">
+                                                                {
+                                                                    item.queue_number
+                                                                }
+                                                            </span>
+                                                            <span className="truncate text-xs font-bold text-mayura-teal">
+                                                                {item
+                                                                    .service_type
+                                                                    ?.name ??
+                                                                    'PST'}
+                                                            </span>
+                                                        </div>
+                                                        <div className="truncate text-[11px] text-muted-foreground">
+                                                            {item.visitor
+                                                                ?.full_name ??
+                                                                '-'}{' '}
+                                                            ·{' '}
+                                                            {item.handler
+                                                                ?.full_name ??
+                                                                'Petugas PST'}
+                                                        </div>
                                                     </div>
-                                                    <div className="text-sm font-semibold text-mayura-teal">
-                                                        {item.service_type
-                                                            ?.name ?? 'PST'}
-                                                    </div>
-                                                    <div className="text-xs text-muted-foreground">
-                                                        {item.visitor
-                                                            ?.full_name ??
-                                                            '-'}{' '}
-                                                        · Petugas:{' '}
-                                                        {item.handler
-                                                            ?.full_name ??
-                                                            'PST'}
-                                                    </div>
-                                                </div>
-                                                {item.call_count > 1 && (
-                                                    <Badge
-                                                        variant="outline"
-                                                        className="border-mayura-gold font-mono text-xs text-mayura-gold"
-                                                    >
-                                                        {item.call_count}x
-                                                    </Badge>
-                                                )}
-                                            </CardContent>
+                                                    {item.call_count > 1 && (
+                                                        <Badge className="shrink-0 bg-mayura-gold px-1.5 py-0 font-mono text-[10px] font-bold text-slate-950">
+                                                            {item.call_count}x
+                                                        </Badge>
+                                                    )}
+                                                </CardContent>
+                                            </div>
                                         </Card>
                                     ))}
+                                    {extraServingCount > 0 && (
+                                        <div className="col-span-full text-center font-mono text-[11px] font-semibold text-muted-foreground">
+                                            +{extraServingCount} antrian aktif
+                                            lainnya sedang dilayani
+                                        </div>
+                                    )}
                                 </div>
                             )}
                         </div>
                     ) : (
-                        /* State Siaga Ramah */
+                        /* State Siaga Ramah & Compact */
                         <Card
-                            className="flex flex-1 flex-col justify-center border-2 border-dashed border-mayura-navy/20 bg-white shadow-sm"
+                            className="relative flex min-h-0 flex-1 flex-col justify-between overflow-hidden border border-mayura-navy/15 bg-gradient-to-br from-white via-white to-teal-50/70 shadow-md"
                             data-test="standby-serving-card"
                         >
-                            <CardContent className="flex flex-col items-center justify-center p-10 text-center">
-                                <div className="mb-5 flex size-20 items-center justify-center rounded-3xl bg-teal-50 text-mayura-teal">
-                                    <Sparkles className="size-10" />
+                            <div className="h-1.5 w-full shrink-0 bg-gradient-to-r from-mayura-navy via-mayura-teal to-mayura-gold" />
+                            <div className="pointer-events-none absolute -right-16 -bottom-16 size-64 rounded-full bg-mayura-teal/10 blur-3xl" />
+
+                            <CardContent className="relative flex min-h-0 flex-1 flex-col items-center justify-center p-6 text-center xl:p-8">
+                                <div className="mb-3 flex size-14 items-center justify-center rounded-2xl bg-gradient-to-br from-mayura-navy to-mayura-teal text-white shadow-lg xl:size-16">
+                                    <Sparkles className="size-7 xl:size-8" />
                                 </div>
-                                <h3 className="text-2xl font-bold text-mayura-navy sm:text-3xl">
-                                    Selamat Datang di Ruang Tunggu PST
+                                <Badge className="mb-2 border-teal-200 bg-teal-50 px-3 py-0.5 text-[11px] font-bold tracking-wider text-mayura-teal uppercase">
+                                    Ruang Tunggu Pelayanan Statistik Terpadu
+                                </Badge>
+                                <h3 className="text-xl font-extrabold tracking-tight text-mayura-navy sm:text-2xl xl:text-3xl">
+                                    Selamat Datang di {satker.name}
                                 </h3>
-                                <p className="mt-3 max-w-xl text-base text-muted-foreground sm:text-lg">
-                                    Silakan Mengambil Nomor Antrian di Meja Buku
-                                    Tamu atau Pindai Kode QR di Samping.
+                                <p className="mt-1.5 max-w-xl text-xs text-muted-foreground sm:text-sm">
+                                    Silakan mengambil nomor antrian di meja buku
+                                    tamu atau pindai kode QR di sebelah kanan
+                                    untuk registrasi mandiri melalui ponsel
+                                    Anda.
                                 </p>
+
+                                {/* Alur Layanan Singkat 3 Langkah */}
+                                <div className="mt-5 grid w-full max-w-2xl gap-2.5 text-left sm:grid-cols-3">
+                                    <div className="rounded-xl border border-slate-200/80 bg-white/90 p-3 shadow-2xs">
+                                        <div className="mb-1 flex items-center gap-2">
+                                            <span className="flex size-5 items-center justify-center rounded-full bg-mayura-navy font-mono text-[11px] font-bold text-white">
+                                                1
+                                            </span>
+                                            <span className="text-[11px] font-bold text-mayura-navy uppercase">
+                                                Isi Buku Tamu
+                                            </span>
+                                        </div>
+                                        <p className="text-[11px] leading-snug text-muted-foreground">
+                                            Pindai QR atau daftar di meja
+                                            resepsionis.
+                                        </p>
+                                    </div>
+                                    <div className="rounded-xl border border-slate-200/80 bg-white/90 p-3 shadow-2xs">
+                                        <div className="mb-1 flex items-center gap-2">
+                                            <span className="flex size-5 items-center justify-center rounded-full bg-mayura-teal font-mono text-[11px] font-bold text-white">
+                                                2
+                                            </span>
+                                            <span className="text-[11px] font-bold text-mayura-navy uppercase">
+                                                Nomor Antrian
+                                            </span>
+                                        </div>
+                                        <p className="text-[11px] leading-snug text-muted-foreground">
+                                            Terima kode antrian &amp; pantau
+                                            layar TV ini.
+                                        </p>
+                                    </div>
+                                    <div className="rounded-xl border border-slate-200/80 bg-white/90 p-3 shadow-2xs">
+                                        <div className="mb-1 flex items-center gap-2">
+                                            <span className="flex size-5 items-center justify-center rounded-full bg-mayura-gold font-mono text-[11px] font-bold text-white">
+                                                3
+                                            </span>
+                                            <span className="text-[11px] font-bold text-mayura-navy uppercase">
+                                                Menuju Meja PST
+                                            </span>
+                                        </div>
+                                        <p className="text-[11px] leading-snug text-muted-foreground">
+                                            Petugas melayani kebutuhan data
+                                            Anda.
+                                        </p>
+                                    </div>
+                                </div>
+                            </CardContent>
+                        </Card>
+                    )}
+
+                    {/* Agenda Kegiatan Hari Ini (Compact Strip) */}
+                    {todayEvents.length > 0 && (
+                        <Card
+                            className="shrink-0 border-amber-200/90 bg-gradient-to-r from-amber-50/80 via-white to-white shadow-xs"
+                            data-test="tv-today-events-card"
+                        >
+                            <CardContent className="px-3.5 py-2.5">
+                                <div className="mb-1.5 flex items-center justify-between">
+                                    <div className="flex items-center gap-1.5 text-[11px] font-extrabold tracking-wider text-mayura-navy uppercase">
+                                        <CalendarDays className="size-3.5 text-mayura-gold" />
+                                        <span>Agenda Kegiatan Hari Ini</span>
+                                    </div>
+                                    <Badge
+                                        variant="outline"
+                                        className="border-amber-300 bg-amber-50 px-1.5 py-0 font-mono text-[10px] font-bold text-amber-800"
+                                    >
+                                        {todayEvents.length} Kegiatan
+                                    </Badge>
+                                </div>
+                                <div className="grid gap-2 sm:grid-cols-3">
+                                    {todayEvents.map((ev) => (
+                                        <div
+                                            key={ev.id}
+                                            className="rounded-lg border border-amber-200/70 bg-white px-2.5 py-1.5 shadow-2xs"
+                                        >
+                                            <div className="flex items-center justify-between gap-1">
+                                                <span className="font-mono text-[10px] font-bold text-mayura-gold">
+                                                    {ev.start_time}
+                                                    {ev.end_time
+                                                        ? `–${ev.end_time}`
+                                                        : ''}
+                                                </span>
+                                                <span className="flex min-w-0 items-center gap-0.5 truncate text-[10px] text-muted-foreground">
+                                                    <MapPin className="size-2.5 shrink-0 text-mayura-teal" />
+                                                    <span className="truncate">
+                                                        {ev.location}
+                                                    </span>
+                                                </span>
+                                            </div>
+                                            <div className="mt-0.5 truncate text-xs font-bold text-mayura-navy">
+                                                {ev.title}
+                                            </div>
+                                        </div>
+                                    ))}
+                                </div>
                             </CardContent>
                         </Card>
                     )}
                 </section>
 
-                {/* KOLOM KANAN (40% -> 2/5): DAFTAR TUNGGU + URUSAN KANTOR + QR MANDIRI */}
-                <aside className="flex flex-col gap-5 lg:col-span-2">
+                {/* KOLOM KANAN (5/12): DAFTAR TUNGGU + URUSAN KANTOR + QR MANDIRI */}
+                <aside className="flex min-h-0 flex-col gap-3 lg:col-span-5">
                     {/* Daftar Tunggu PST */}
                     <Card
-                        className="flex-1 border bg-white shadow-sm"
+                        className="flex min-h-0 flex-1 flex-col overflow-hidden border border-slate-200/90 bg-white shadow-md"
                         data-test="waiting-pst-card"
                     >
-                        <CardHeader className="flex flex-row items-center justify-between border-b pb-3">
-                            <CardTitle className="text-base font-bold text-mayura-navy uppercase">
-                                Antrean Berikutnya (PST)
+                        <CardHeader className="flex shrink-0 flex-row items-center justify-between border-b bg-slate-50/80 px-4 py-2.5">
+                            <CardTitle className="flex items-center gap-2 text-xs font-extrabold tracking-wide text-mayura-navy uppercase sm:text-sm">
+                                <Users className="size-4 text-mayura-teal" />
+                                <span>Antrean Berikutnya (PST)</span>
                             </CardTitle>
                             <Badge
-                                className="bg-mayura-teal font-mono text-xs font-bold text-white"
+                                className="bg-mayura-teal px-2 py-0.5 font-mono text-[11px] font-bold text-white"
                                 data-test="waiting-pst-count"
                             >
                                 {queueData.total_waiting_pst} Menunggu
                             </Badge>
                         </CardHeader>
-                        <CardContent className="p-4">
-                            {queueData.waiting_pst.length === 0 ? (
-                                <div className="py-8 text-center text-sm text-muted-foreground">
-                                    Tidak ada antrean PST yang menunggu saat
-                                    ini.
+                        <CardContent className="flex min-h-0 flex-1 flex-col justify-between overflow-hidden p-3">
+                            {visibleWaitingPst.length === 0 ? (
+                                <div className="flex flex-1 flex-col items-center justify-center py-4 text-center">
+                                    <div className="mb-1.5 flex size-10 items-center justify-center rounded-xl bg-slate-100 text-slate-400">
+                                        <CheckCircle2 className="size-5" />
+                                    </div>
+                                    <p className="text-xs font-semibold text-slate-600 sm:text-sm">
+                                        Tidak ada antrean PST yang menunggu
+                                    </p>
+                                    <p className="mt-0.5 text-[11px] text-muted-foreground">
+                                        Meja pelayanan siap menerima pengunjung
+                                        berikutnya.
+                                    </p>
                                 </div>
                             ) : (
-                                <div className="space-y-2.5">
-                                    {queueData.waiting_pst.map((item, idx) => (
-                                        <div
-                                            key={item.id}
-                                            className={`flex items-center justify-between gap-3 rounded-xl border px-4 py-3 ${
-                                                idx === 0
-                                                    ? 'border-mayura-teal/50 bg-teal-50/70'
-                                                    : 'bg-slate-50/60'
-                                            }`}
-                                        >
-                                            <div className="flex items-center gap-3">
-                                                <span className="font-mono text-xl font-extrabold text-mayura-navy">
-                                                    {item.queue_number}
-                                                </span>
-                                                <span className="text-sm font-medium text-slate-700">
-                                                    {item.service_type?.name ??
-                                                        'Layanan PST'}
-                                                </span>
-                                            </div>
-                                            {idx === 0 ? (
-                                                <Badge className="bg-mayura-gold text-[11px] font-semibold text-white">
-                                                    Berikutnya
-                                                </Badge>
-                                            ) : (
-                                                <span className="font-mono text-xs text-muted-foreground">
-                                                    {new Date(
-                                                        item.checkin_at,
-                                                    ).toLocaleTimeString(
-                                                        'id-ID',
-                                                        {
-                                                            hour: '2-digit',
-                                                            minute: '2-digit',
-                                                        },
-                                                    )}
-                                                </span>
-                                            )}
+                                <div className="flex min-h-0 flex-1 flex-col justify-between gap-2">
+                                    <div className="space-y-1.5 overflow-hidden">
+                                        {visibleWaitingPst.map((item, idx) => {
+                                            const waitLabel =
+                                                formatWaitingDuration(
+                                                    item.checkin_at,
+                                                    clockNow,
+                                                );
+                                            const isNext = idx === 0;
+
+                                            return (
+                                                <div
+                                                    key={item.id}
+                                                    className={`flex items-center justify-between gap-2.5 rounded-xl border px-3 py-2 transition-colors ${
+                                                        isNext
+                                                            ? 'border-mayura-teal/50 bg-gradient-to-r from-teal-50 via-teal-50/60 to-amber-50/40 shadow-2xs'
+                                                            : 'border-slate-200/80 bg-slate-50/50'
+                                                    }`}
+                                                >
+                                                    <div className="flex min-w-0 items-center gap-2.5">
+                                                        <span
+                                                            className={`flex size-6 shrink-0 items-center justify-center rounded-md font-mono text-[11px] font-bold ${
+                                                                isNext
+                                                                    ? 'bg-mayura-teal text-white'
+                                                                    : 'bg-slate-200/80 text-slate-600'
+                                                            }`}
+                                                        >
+                                                            {idx + 1}
+                                                        </span>
+                                                        <span
+                                                            className={`shrink-0 font-mono font-extrabold tracking-wide text-mayura-navy ${
+                                                                isNext
+                                                                    ? 'text-xl'
+                                                                    : 'text-lg'
+                                                            }`}
+                                                        >
+                                                            {item.queue_number}
+                                                        </span>
+                                                        <span className="truncate text-xs font-semibold text-slate-700 sm:text-sm">
+                                                            {item.service_type
+                                                                ?.name ??
+                                                                'Layanan PST'}
+                                                        </span>
+                                                    </div>
+                                                    <div className="shrink-0 text-right">
+                                                        {isNext ? (
+                                                            <div className="flex items-center gap-1.5">
+                                                                {waitLabel && (
+                                                                    <span className="font-mono text-[10px] text-teal-800">
+                                                                        {
+                                                                            waitLabel
+                                                                        }
+                                                                    </span>
+                                                                )}
+                                                                <Badge className="bg-mayura-gold px-2 py-0 text-[10px] font-bold text-slate-950">
+                                                                    Berikutnya
+                                                                </Badge>
+                                                            </div>
+                                                        ) : (
+                                                            <span className="font-mono text-[11px] font-semibold text-slate-500">
+                                                                {formatClockHHMM(
+                                                                    item.checkin_at,
+                                                                )}
+                                                                {waitLabel
+                                                                    ? ` · ${waitLabel}`
+                                                                    : ''}
+                                                            </span>
+                                                        )}
+                                                    </div>
+                                                </div>
+                                            );
+                                        })}
+                                    </div>
+
+                                    {remainingWaitingCount > 0 && (
+                                        <div className="shrink-0 rounded-lg bg-slate-100 py-1 text-center font-mono text-[11px] font-semibold text-slate-600">
+                                            +{remainingWaitingCount} antrean PST
+                                            lainnya sedang menunggu
                                         </div>
-                                    ))}
+                                    )}
                                 </div>
                             )}
                         </CardContent>
                     </Card>
 
-                    {/* Ringkasan Antrian Urusan Kantor */}
-                    {(queueData.serving_kantor.length > 0 ||
-                        queueData.total_waiting_kantor > 0) && (
+                    {/* Ringkasan Antrian Urusan Kantor (Compact) */}
+                    {hasKantorSection && (
                         <Card
-                            className="border-mayura-orange/35 bg-orange-50/45 shadow-sm"
+                            className="shrink-0 overflow-hidden border-mayura-orange/35 bg-gradient-to-br from-orange-50/80 via-amber-50/40 to-white shadow-xs"
                             data-test="kantor-queue-card"
                         >
-                            <CardHeader className="flex flex-row items-center justify-between pb-2">
-                                <CardTitle className="text-sm font-bold text-mayura-orange uppercase">
-                                    Antrean Urusan Kantor
+                            <CardHeader className="flex flex-row items-center justify-between border-b border-mayura-orange/20 px-4 py-2">
+                                <CardTitle className="flex items-center gap-1.5 text-xs font-extrabold text-mayura-orange uppercase">
+                                    <Building2 className="size-3.5" />
+                                    <span>Antrean Urusan Kantor</span>
                                 </CardTitle>
                                 <Badge
                                     variant="outline"
-                                    className="border-mayura-orange font-mono text-xs text-mayura-orange"
+                                    className="border-mayura-orange bg-white px-2 py-0 font-mono text-[11px] font-bold text-mayura-orange"
                                 >
                                     {queueData.total_waiting_kantor} Menunggu
                                 </Badge>
                             </CardHeader>
-                            <CardContent className="space-y-2 text-xs">
-                                {queueData.serving_kantor.map((item) => (
-                                    <div
-                                        key={item.id}
-                                        className="flex items-center justify-between rounded-lg border border-mayura-orange/25 bg-white px-3 py-2"
-                                    >
-                                        <div>
-                                            <span className="font-mono text-sm font-bold text-mayura-orange">
-                                                {item.queue_number}
-                                            </span>
-                                            <span className="ml-2 font-medium text-slate-800">
-                                                {item.visitor?.full_name ?? '-'}
+                            <CardContent className="space-y-1.5 p-2.5 text-xs">
+                                {visibleServingKantor.length === 0 ? (
+                                    <div className="py-0.5 text-center text-[11px] text-muted-foreground">
+                                        {queueData.total_waiting_kantor} tamu
+                                        urusan kantor sedang menunggu di
+                                        resepsionis.
+                                    </div>
+                                ) : (
+                                    visibleServingKantor.map((item) => (
+                                        <div
+                                            key={item.id}
+                                            className="flex items-center justify-between gap-2 rounded-lg border border-mayura-orange/25 bg-white px-3 py-1.5"
+                                        >
+                                            <div className="min-w-0 truncate">
+                                                <span className="font-mono text-xs font-extrabold text-mayura-orange">
+                                                    {item.queue_number}
+                                                </span>
+                                                <span className="ml-2 font-semibold text-slate-800">
+                                                    {item.visitor?.full_name ??
+                                                        '-'}
+                                                </span>
+                                            </div>
+                                            <span className="shrink-0 truncate text-[11px] text-muted-foreground">
+                                                {item.target_employee
+                                                    ?.full_name ??
+                                                    item.target_unit?.name ??
+                                                    item.service_type?.name ??
+                                                    'Kantor'}
                                             </span>
                                         </div>
-                                        <span className="text-muted-foreground">
-                                            {item.target_employee?.full_name ??
-                                                item.target_unit?.name ??
-                                                item.service_type?.name ??
-                                                'Kantor'}
-                                        </span>
-                                    </div>
-                                ))}
+                                    ))
+                                )}
                             </CardContent>
                         </Card>
                     )}
 
-                    {/* Kartu Registrasi Mandiri QR Code */}
+                    {/* Kartu Registrasi Mandiri QR Code (Compact) */}
                     <Card
-                        className="border-mayura-navy/20 bg-white shadow-sm"
+                        className="relative shrink-0 overflow-hidden border-0 bg-gradient-to-br from-mayura-navy via-[#13365e] to-[#0e5a63] text-white shadow-md"
                         data-test="self-register-qr-card"
                     >
-                        <CardContent className="flex items-center gap-4 p-4">
-                            <div className="shrink-0 rounded-xl border bg-white p-1.5 shadow-xs">
+                        <div className="pointer-events-none absolute -top-10 -right-10 size-32 rounded-full bg-mayura-gold/20 blur-2xl" />
+                        <CardContent className="relative flex items-center gap-3.5 p-3 sm:p-3.5">
+                            <div className="shrink-0 rounded-xl border-2 border-white/80 bg-white p-1.5 shadow-sm">
                                 <img
                                     src={guestbookQrDataUri}
                                     alt={`QR Registrasi Mandiri Buku Tamu ${satker.name}`}
-                                    className="size-24 object-contain sm:size-28"
+                                    className="size-20 object-contain"
                                 />
                             </div>
-                            <div className="space-y-1">
-                                <div className="flex items-center gap-1.5 text-xs font-bold text-mayura-teal uppercase">
-                                    <QrCode className="size-4" />
+                            <div className="min-w-0 space-y-0.5">
+                                <div className="inline-flex items-center gap-1 rounded-full bg-white/15 px-2 py-0.5 text-[10px] font-bold tracking-wider text-amber-200 uppercase">
+                                    <QrCode className="size-3" />
                                     <span>Registrasi Mandiri</span>
                                 </div>
-                                <h3 className="text-sm font-bold text-mayura-navy sm:text-base">
+                                <h3 className="truncate text-sm font-extrabold text-white">
                                     Isi Buku Tamu dari Ponsel Anda
                                 </h3>
-                                <p className="font-sans text-[11px] font-semibold text-mayura-teal">
+                                <p className="truncate font-sans text-[11px] font-semibold text-teal-200">
                                     {appName} — &ldquo;{appSlogan}&rdquo;
                                 </p>
-                                <p className="text-xs text-muted-foreground">
-                                    Pindai QR untuk mengambil nomor antrian atau
-                                    membuka:
-                                </p>
-                                <p className="font-mono text-[11px] font-semibold break-all text-mayura-navy">
+                                <p className="truncate rounded bg-black/25 px-2 py-0.5 font-mono text-[10px] font-semibold text-teal-100">
                                     {guestbookUrl}
                                 </p>
                             </div>
@@ -910,20 +1246,26 @@ export default function DisplayAntrian({
                 </aside>
             </main>
 
-            {/* Footer Running Text */}
-            <footer className="overflow-hidden border-t border-white/15 bg-mayura-navy py-3 text-white">
-                <div
-                    className="animate-mayura-marquee font-sans text-sm font-medium tracking-wide"
-                    data-test="tv-running-ticker"
-                >
-                    {appName} — {appSlogan} · Selamat datang di Pelayanan
-                    Statistik Terpadu (PST) {satker.name} · Jam Operasional
-                    Pelayanan: Senin–Kamis pukul 08.00–15.30 &amp; Jumat pukul
-                    08.00–16.00 · {satker.name} berkomitmen membangun Zona
-                    Integritas menuju Wilayah Bebas dari Korupsi (WBK) dan
-                    Wilayah Birokrasi Bersih Melayani (WBBM) · Seluruh layanan
-                    data dasar tersedia secara gratis, cepat, akurat, dan bebas
-                    gratifikasi.
+            {/* Footer Running Text (Compact) */}
+            <footer className="flex shrink-0 items-center overflow-hidden border-t border-white/15 bg-gradient-to-r from-[#0a1d37] via-mayura-navy to-[#0a1d37] text-white">
+                <div className="z-10 flex shrink-0 items-center gap-1.5 bg-mayura-gold px-3.5 py-2 text-[11px] font-extrabold tracking-widest text-slate-950 uppercase shadow-md">
+                    <Sparkles className="size-3" />
+                    <span>Info PST</span>
+                </div>
+                <div className="flex-1 overflow-hidden py-2">
+                    <div
+                        className="animate-mayura-marquee font-sans text-xs font-medium tracking-wide sm:text-sm"
+                        data-test="tv-running-ticker"
+                    >
+                        {appName} — {appSlogan} · Selamat datang di Pelayanan
+                        Statistik Terpadu (PST) {satker.name} · Jam Operasional
+                        Pelayanan: Hari Kerja pukul {serviceHoursLabel} ·{' '}
+                        {satker.name} berkomitmen membangun Zona Integritas
+                        menuju Wilayah Bebas dari Korupsi (WBK) dan Wilayah
+                        Birokrasi Bersih Melayani (WBBM) · Seluruh layanan data
+                        dasar tersedia secara gratis, cepat, akurat, dan bebas
+                        gratifikasi.
+                    </div>
                 </div>
             </footer>
         </div>

@@ -134,6 +134,9 @@ export type ManagedUserItem = {
     phone_wa: string;
     is_active: boolean;
     role: string | null;
+    role_label?: string | null;
+    last_login_at: string | null;
+    last_login_ip: string | null;
     satker: SatkerSummary | null;
     unit: UnitSummary | null;
 };
@@ -361,6 +364,50 @@ export type VisitStats = {
     waiting: number;
     serving: number;
     completedToday: number;
+};
+
+export type InvitationVisitItem = {
+    id: number;
+    satker_id: number;
+    visit_code: string;
+    purpose_detail: string | null;
+    status: 'MENUNGGU' | 'DILAYANI' | 'SELESAI' | 'BATAL';
+    checkin_at: string;
+    satker: Pick<SatkerSummary, 'id' | 'code' | 'name'> | null;
+    visitor: {
+        id: number;
+        full_name: string;
+        phone_wa: string;
+        email: string | null;
+        institution_type: InstitutionType;
+        institution_name: string | null;
+    } | null;
+    invitation: {
+        id: number;
+        event_id: number;
+        invite_code: string;
+        invitee_name: string;
+        invitee_institution: string | null;
+        invitee_position: string | null;
+        invitee_phone_wa: string;
+        has_signature: boolean;
+    } | null;
+    event: {
+        id: number;
+        event_code: string;
+        title: string;
+        event_date: string;
+        location: string;
+    } | null;
+    target_unit: { id: number; code: string; name: string } | null;
+    handler: { id: number; full_name: string } | null;
+};
+
+export type InvitationVisitStats = {
+    total: number;
+    todayTotal: number;
+    thisMonth: number;
+    eventsCount: number;
 };
 
 export type EventStatus = 'DRAFT' | 'ACTIVE' | 'COMPLETED' | 'CANCELLED';
@@ -955,12 +1002,29 @@ export type HolidayItem = {
     description: string | null;
 };
 
+export type QueueTodayEventItem = {
+    id: number;
+    event_code: string;
+    title: string;
+    start_time: string;
+    end_time: string | null;
+    location: string;
+};
+
+export type QueueDailySummary = {
+    total_today: number;
+    completed_today: number;
+    avg_service_minutes: number | null;
+};
+
 export type QueueStatusPayload = {
     serving_pst: QueueServingPstItem[];
     waiting_pst: QueueWaitingPstItem[];
     total_waiting_pst: number;
     serving_kantor: QueueServingKantorItem[];
     total_waiting_kantor: number;
+    summary?: QueueDailySummary;
+    today_events?: QueueTodayEventItem[];
     duty_roster?: PublicDutyRoster;
     office_status?: OfficeStatus;
     server_time: string;

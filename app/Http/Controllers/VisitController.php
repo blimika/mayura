@@ -53,7 +53,13 @@ class VisitController extends Controller
         $dateFrom = $request->string('date_from')->toString();
         $dateTo = $request->string('date_to')->toString();
 
+        $walkInCategories = [
+            VisitCategoryEnum::PST->value,
+            VisitCategoryEnum::URUSAN_KANTOR->value,
+        ];
+
         $visits = Visit::query()
+            ->whereIn('visit_category', $walkInCategories)
             ->with([
                 'satker:id,code,slug,name',
                 'visitor:id,full_name,phone_wa,email,gender,birth_year,occupation,education,institution_type,institution_name,address',
@@ -78,7 +84,7 @@ class VisitController extends Controller
                 });
             })
             ->when(
-                in_array($category, VisitCategoryEnum::values(), true),
+                in_array($category, $walkInCategories, true),
                 fn (Builder $query) => $query->where('visit_category', $category),
             )
             ->when(
@@ -92,10 +98,20 @@ class VisitController extends Controller
             ->withQueryString();
 
         $stats = [
-            'todayTotal' => Visit::query()->whereDate('checkin_at', today())->count(),
-            'waiting' => Visit::query()->where('status', VisitStatusEnum::MENUNGGU)->count(),
-            'serving' => Visit::query()->where('status', VisitStatusEnum::DILAYANI)->count(),
+            'todayTotal' => Visit::query()
+                ->whereIn('visit_category', $walkInCategories)
+                ->whereDate('checkin_at', today())
+                ->count(),
+            'waiting' => Visit::query()
+                ->whereIn('visit_category', $walkInCategories)
+                ->where('status', VisitStatusEnum::MENUNGGU)
+                ->count(),
+            'serving' => Visit::query()
+                ->whereIn('visit_category', $walkInCategories)
+                ->where('status', VisitStatusEnum::DILAYANI)
+                ->count(),
             'completedToday' => Visit::query()
+                ->whereIn('visit_category', $walkInCategories)
                 ->where('status', VisitStatusEnum::SELESAI)
                 ->whereDate('checkin_at', today())
                 ->count(),
@@ -143,7 +159,7 @@ class VisitController extends Controller
             'stats' => $stats,
             'filters' => [
                 'search' => $search,
-                'category' => $category,
+                'category' => in_array($category, $walkInCategories, true) ? $category : '',
                 'status' => $status,
                 'date_from' => $dateFrom,
                 'date_to' => $dateTo,
@@ -153,7 +169,7 @@ class VisitController extends Controller
                     'value' => $item->value,
                     'label' => $item->label(),
                 ],
-                VisitCategoryEnum::cases(),
+                [VisitCategoryEnum::PST, VisitCategoryEnum::URUSAN_KANTOR],
             ),
             'statuses' => array_map(
                 fn (VisitStatusEnum $item): array => [
@@ -418,6 +434,7 @@ class VisitController extends Controller
         $deletedId = $visit->id;
         $satkerId = $visit->satker_id;
         $visitCode = $visit->visit_code;
+        $visitCategory = $visit->visit_category;
         $photoUrl = $visit->photo_url;
         $attachmentUrl = $visit->attachment_url;
 
@@ -442,6 +459,10 @@ class VisitController extends Controller
             ['visit_code' => $visitCode],
         );
 
-        return to_route('visits.index')->with('success', "Data kunjungan {$visitCode} berhasil dihapus.");
+        $redirectRoute = $visitCategory === VisitCategoryEnum::UNDANGAN
+            ? 'events.invitation-visits'
+            : 'visits.index';
+
+        return to_route($redirectRoute)->with('success', "Data kunjungan {$visitCode} berhasil dihapus.");
     }
 }
