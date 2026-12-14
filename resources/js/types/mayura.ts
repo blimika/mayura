@@ -659,6 +659,7 @@ export type ServiceRequestListItem = {
     current_status_label: string;
     due_date: string | null;
     completed_at: string | null;
+    feedback_reminded_at?: string | null;
     is_skd_respondent?: boolean;
     skd_sent_at?: string | null;
     skd_sent_count?: number;
@@ -667,8 +668,10 @@ export type ServiceRequestListItem = {
     sla: SlaIndicator;
     allowed_next_statuses: SelectOption[];
     can_assign: boolean;
+    can_claim: boolean;
     can_update_status: boolean;
     can_send_skd?: boolean;
+    can_remind_feedback?: boolean;
     satker?: {
         id: number;
         code: string;
@@ -697,6 +700,7 @@ export type ServiceRequestListItem = {
         full_name: string;
         unit_id: number | null;
     } | null;
+    feedback?: VisitFeedbackSummary | null;
 };
 
 export type ServiceRequestDetail = {
@@ -715,6 +719,7 @@ export type ServiceRequestDetail = {
     current_status_label: string;
     due_date: string | null;
     completed_at: string | null;
+    feedback_reminded_at?: string | null;
     is_skd_respondent?: boolean;
     skd_sent_at?: string | null;
     skd_sent_count?: number;
@@ -751,6 +756,7 @@ export type ServiceRequestDetail = {
         full_name: string;
         unit_id: number | null;
     } | null;
+    feedback?: VisitFeedbackSummary | null;
     logs: RequestTrackingLogItem[];
 };
 

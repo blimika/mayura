@@ -18,6 +18,7 @@ use App\Models\ServiceType;
 use App\Models\Unit;
 use App\Models\User;
 use App\Models\Visitor;
+use App\Models\WaNotificationLog;
 use App\Support\AuditLogger;
 use App\Support\PhoneNormalizer;
 use App\Support\SatkerContext;
@@ -155,12 +156,13 @@ class ServiceRequestService
                 $publicNote,
                 $request,
             ): ServiceRequest {
-                $unit = $assignedUnitId !== null
-                    ? Unit::withoutGlobalScope(SatkerScope::class)->where('satker_id', $satker->id)->find($assignedUnitId)
-                    : null;
-
                 $assignee = $assignedToId !== null
                     ? User::query()->where('satker_id', $satker->id)->find($assignedToId)
+                    : null;
+
+                $effectiveUnitId = $assignedUnitId ?? ($assignee?->unit_id);
+                $unit = $effectiveUnitId !== null
+                    ? Unit::withoutGlobalScope(SatkerScope::class)->where('satker_id', $satker->id)->find($effectiveUnitId)
                     : null;
 
                 $before = $serviceRequest->only(['assigned_unit_id', 'assigned_to']);
@@ -207,6 +209,134 @@ class ServiceRequestService
                 return $serviceRequest->refresh()->load(['assignedUnit', 'assignee']);
             });
         });
+    }
+
+    /**
+     * Claim an unassigned service request ticket for the acting operator or admin.
+     */
+    public function claimTicket(
+        ServiceRequest $serviceRequest,
+        User $actor,
+        ?Request $request = null,
+    ): ServiceRequest {
+        $serviceRequest->loadMissing('satker');
+        /** @var Satker $satker */
+        $satker = $serviceRequest->satker;
+
+        return SatkerContext::forSatker($satker->id, function () use (
+            $serviceRequest,
+            $satker,
+            $actor,
+            $request,
+        ): ServiceRequest {
+            return DB::transaction(function () use (
+                $serviceRequest,
+                $satker,
+                $actor,
+                $request,
+            ): ServiceRequest {
+                /** @var ServiceRequest $locked */
+                $locked = ServiceRequest::withoutGlobalScope(SatkerScope::class)
+                    ->whereKey($serviceRequest->id)
+                    ->lockForUpdate()
+                    ->firstOrFail();
+
+                if ($locked->current_status->isTerminal()) {
+                    throw ValidationException::withMessages([
+                        'ticket' => ['Tiket berstatus final tidak dapat diambil.'],
+                    ]);
+                }
+
+                if ($locked->assigned_to !== null) {
+                    $locked->loadMissing('assignee:id,full_name');
+                    $picName = $locked->assignee?->full_name ?? 'petugas lain';
+
+                    throw ValidationException::withMessages([
+                        'ticket' => [
+                            "Tiket {$locked->ticket_number} sudah diambil oleh {$picName}. Hubungi Admin untuk disposisi ulang.",
+                        ],
+                    ]);
+                }
+
+                $before = $locked->only(['assigned_unit_id', 'assigned_to']);
+
+                $assignedUnitId = $locked->assigned_unit_id;
+                if ($assignedUnitId === null && $actor->satker_id === $satker->id && $actor->unit_id !== null) {
+                    $assignedUnitId = $actor->unit_id;
+                }
+
+                $locked->update([
+                    'assigned_unit_id' => $assignedUnitId,
+                    'assigned_to' => $actor->id,
+                ]);
+
+                RequestTrackingLog::query()->create([
+                    'request_id' => $locked->id,
+                    'status_from' => $locked->current_status,
+                    'status_to' => $locked->current_status,
+                    'public_note' => null,
+                    'internal_note' => "Tiket diambil oleh {$actor->full_name}.",
+                    'is_visible_to_visitor' => false,
+                    'updated_by' => $actor->id,
+                    'created_at' => now(),
+                ]);
+
+                AuditLogger::record(
+                    $request,
+                    $actor,
+                    'CLAIM',
+                    'service_requests',
+                    $locked->id,
+                    $satker->id,
+                    [
+                        'ticket_number' => $locked->ticket_number,
+                        'before' => $before,
+                        'after' => $locked->only(['assigned_unit_id', 'assigned_to']),
+                    ],
+                );
+
+                return $locked->refresh()->load(['assignedUnit', 'assignee']);
+            });
+        });
+    }
+
+    /**
+     * Manually dispatch an SKM feedback reminder (WhatsApp and/or Email) for a completed service request.
+     *
+     * @return array{wa_log: WaNotificationLog|null, email_sent: bool, recipient_email: string|null}
+     */
+    public function sendFeedbackReminder(
+        ServiceRequest $serviceRequest,
+        User $actor,
+        ?Request $request = null,
+    ): array {
+        $result = $this->feedbackNotificationService->sendForServiceRequest($serviceRequest, throwOnIneligible: true);
+        $log = $result['wa_log'];
+        $emailSent = $result['email_sent'];
+        $recipientEmail = $result['recipient_email'];
+
+        AuditLogger::record(
+            $request,
+            $actor,
+            'REMIND_FEEDBACK',
+            'service_requests',
+            $serviceRequest->id,
+            $serviceRequest->satker_id,
+            [
+                'ticket_number' => $serviceRequest->ticket_number,
+                'wa_log_id' => $log?->id,
+                'recipient_phone' => $log?->recipient_phone,
+                'wa_status' => $log?->status->value,
+                'recipient_email' => $recipientEmail,
+                'email_sent' => $emailSent,
+            ],
+        );
+
+        return [
+            'wa_log' => $log,
+            'email_sent' => $emailSent,
+            'recipient_email' => $recipientEmail,
+        ];
     }
 
     /**

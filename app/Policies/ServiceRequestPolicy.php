@@ -28,6 +28,19 @@ class ServiceRequestPolicy
             && $this->sameSatkerOrSuperAdmin($user, $serviceRequest->satker_id);
     }
 
+    public function claim(User $user, ServiceRequest $serviceRequest): bool
+    {
+        if (! $user->can('service_requests.update_status') || ! $this->sameSatkerOrSuperAdmin($user, $serviceRequest->satker_id)) {
+            return false;
+        }
+
+        if ($serviceRequest->current_status->isTerminal()) {
+            return false;
+        }
+
+        return $serviceRequest->assigned_to === null;
+    }
+
     public function updateStatus(User $user, ServiceRequest $serviceRequest): bool
     {
         if (! $user->can('service_requests.update_status') || ! $this->sameSatkerOrSuperAdmin($user, $serviceRequest->satker_id)) {
@@ -38,19 +51,9 @@ class ServiceRequestPolicy
             return true;
         }
 
-        // Assigned tickets can only be updated by the PIC or operators in the assigned unit
-        if ($serviceRequest->assigned_to !== null || $serviceRequest->assigned_unit_id !== null) {
-            if ($serviceRequest->assigned_to === $user->id) {
-                return true;
-            }
-
-            return $serviceRequest->assigned_unit_id !== null
-                && $user->unit_id !== null
-                && $serviceRequest->assigned_unit_id === $user->unit_id;
-        }
-
-        // Unassigned incoming tickets can be verified/processed by same-satker operators
-        return true;
+        // Only the operator who claimed the ticket or was delegated as PIC can process it
+        return $serviceRequest->assigned_to !== null
+            && $serviceRequest->assigned_to === $user->id;
     }
 
     public function uploadResult(User $user, ServiceRequest $serviceRequest): bool
@@ -59,6 +62,12 @@ class ServiceRequestPolicy
     }
 
     public function sendSkd(User $user, ServiceRequest $serviceRequest): bool
+    {
+        return ($user->can('service_requests.update_status') || $user->can('visits.update'))
+            && $this->sameSatkerOrSuperAdmin($user, $serviceRequest->satker_id);
+    }
+
+    public function remindFeedback(User $user, ServiceRequest $serviceRequest): bool
     {
         return ($user->can('service_requests.update_status') || $user->can('visits.update'))
             && $this->sameSatkerOrSuperAdmin($user, $serviceRequest->satker_id);

@@ -56,6 +56,7 @@ class ServiceRequestController extends Controller
                 'serviceType:id,name,sla_days,requires_document',
                 'assignedUnit:id,code,name',
                 'assignee:id,full_name,unit_id',
+                'feedbacks:id,request_id,rating,staff_rating,facility_rating,comment,created_at',
             ])
             ->when($search !== '', function (Builder $query) use ($search): void {
                 $query->where(function (Builder $subQuery) use ($search): void {
@@ -107,6 +108,7 @@ class ServiceRequestController extends Controller
                 'current_status_label' => $item->current_status->label(),
                 'due_date' => $item->due_date?->format('Y-m-d'),
                 'completed_at' => $item->completed_at?->toIso8601String(),
+                'feedback_reminded_at' => $item->feedback_reminded_at?->toIso8601String(),
                 'is_skd_respondent' => $item->is_skd_respondent,
                 'skd_sent_at' => $item->skd_sent_at?->toIso8601String(),
                 'skd_sent_count' => $item->skd_sent_count,
@@ -121,8 +123,10 @@ class ServiceRequestController extends Controller
                     $item->current_status->allowedNextStatuses(),
                 ),
                 'can_assign' => $actor->can('assign', $item),
+                'can_claim' => $actor->can('claim', $item),
                 'can_update_status' => $actor->can('updateStatus', $item),
                 'can_send_skd' => $actor->can('sendSkd', $item),
+                'can_remind_feedback' => $actor->can('remindFeedback', $item),
                 'satker' => $item->satker ? [
                     'id' => $item->satker->id,
                     'code' => $item->satker->code,
@@ -150,6 +154,14 @@ class ServiceRequestController extends Controller
                     'id' => $item->assignee->id,
                     'full_name' => $item->assignee->full_name,
                     'unit_id' => $item->assignee->unit_id,
+                ] : null,
+                'feedback' => ($latestFeedback = $item->feedbacks->sortByDesc('id')->first()) ? [
+                    'id' => $latestFeedback->id,
+                    'rating' => (float) $latestFeedback->rating,
+                    'staff_rating' => $latestFeedback->staff_rating,
+                    'facility_rating' => $latestFeedback->facility_rating,
+                    'comment' => $latestFeedback->comment,
+                    'created_at' => $latestFeedback->created_at?->toIso8601String(),
                 ] : null,
             ]);
 
@@ -227,6 +239,7 @@ class ServiceRequestController extends Controller
             'serviceType:id,name,sla_days,requires_document',
             'assignedUnit:id,code,name',
             'assignee:id,full_name,unit_id',
+            'feedbacks:id,request_id,rating,staff_rating,facility_rating,comment,created_at',
             'trackingLogs' => fn ($query) => $query->with('updater:id,full_name')->orderBy('id'),
         ]);
 
@@ -262,6 +275,7 @@ class ServiceRequestController extends Controller
                 'current_status_label' => $serviceRequest->current_status->label(),
                 'due_date' => $serviceRequest->due_date?->format('Y-m-d'),
                 'completed_at' => $serviceRequest->completed_at?->toIso8601String(),
+                'feedback_reminded_at' => $serviceRequest->feedback_reminded_at?->toIso8601String(),
                 'is_skd_respondent' => $serviceRequest->is_skd_respondent,
                 'skd_sent_at' => $serviceRequest->skd_sent_at?->toIso8601String(),
                 'skd_sent_count' => $serviceRequest->skd_sent_count,
@@ -298,6 +312,14 @@ class ServiceRequestController extends Controller
                     'full_name' => $serviceRequest->assignee->full_name,
                     'unit_id' => $serviceRequest->assignee->unit_id,
                 ] : null,
+                'feedback' => ($showFeedback = $serviceRequest->feedbacks->sortByDesc('id')->first()) ? [
+                    'id' => $showFeedback->id,
+                    'rating' => (float) $showFeedback->rating,
+                    'staff_rating' => $showFeedback->staff_rating,
+                    'facility_rating' => $showFeedback->facility_rating,
+                    'comment' => $showFeedback->comment,
+                    'created_at' => $showFeedback->created_at?->toIso8601String(),
+                ] : null,
                 'logs' => $serviceRequest->trackingLogs
                     ->map(fn (RequestTrackingLog $log): array => [
                         'id' => $log->id,
@@ -324,9 +346,11 @@ class ServiceRequestController extends Controller
             'employees' => $employees,
             'can' => [
                 'assign' => $actor->can('assign', $serviceRequest),
+                'claim' => $actor->can('claim', $serviceRequest),
                 'update_status' => $actor->can('updateStatus', $serviceRequest),
                 'upload_result' => $actor->can('uploadResult', $serviceRequest),
                 'send_skd' => $actor->can('sendSkd', $serviceRequest),
+                'remind_feedback' => $actor->can('remindFeedback', $serviceRequest),
             ],
         ]);
     }
@@ -360,6 +384,25 @@ class ServiceRequestController extends Controller
         );
 
         return back()->with('success', "Disposisi tiket {$serviceRequest->ticket_number} berhasil diperbarui.");
+    }
+
+    public function claim(
+        Request $request,
+        ServiceRequest $serviceRequest,
+        ServiceRequestService $serviceRequestService,
+    ): RedirectResponse {
+        $this->authorize('claim', $serviceRequest);
+
+        /** @var User $actor */
+        $actor = $request->user();
+
+        $serviceRequestService->claimTicket(
+            $serviceRequest,
+            $actor,
+            $request,
+        );
+
+        return back()->with('success', "Tiket {$serviceRequest->ticket_number} berhasil Anda ambil. Anda kini dapat memproses tiket ini.");
     }
 
     public function updateStatus(
@@ -428,6 +471,44 @@ class ServiceRequestController extends Controller
         return back()->with(
             'success',
             'Link Survei SKD berhasil dikirim ke '.implode(' dan ', $channels)." dan tiket {$serviceRequest->ticket_number} ditandai sebagai Responden SKD.",
+        );
+    }
+
+    public function remindFeedback(
+        Request $request,
+        ServiceRequest $serviceRequest,
+        ServiceRequestService $serviceRequestService,
+    ): RedirectResponse {
+        $this->authorize('remindFeedback', $serviceRequest);
+
+        /** @var User $actor */
+        $actor = $request->user();
+        $result = $serviceRequestService->sendFeedbackReminder($serviceRequest, $actor, $request);
+        $log = $result['wa_log'];
+        $emailSent = $result['email_sent'];
+        $recipientEmail = $result['recipient_email'];
+        $waSucceeded = $log !== null && $log->status !== WaLogStatusEnum::FAILED;
+
+        if (! $waSucceeded && ! $emailSent) {
+            $phoneInfo = $log !== null ? " ({$log->recipient_phone})" : '';
+
+            return back()->with(
+                'error',
+                "Pengingat survei SKM untuk {$serviceRequest->ticket_number} gagal dikirim ke gateway WhatsApp{$phoneInfo} maupun email.",
+            );
+        }
+
+        $channels = [];
+        if ($waSucceeded) {
+            $channels[] = "WhatsApp {$log->recipient_phone}";
+        }
+        if ($emailSent && $recipientEmail !== null) {
+            $channels[] = "email {$recipientEmail}";
+        }
+
+        return back()->with(
+            'success',
+            'Pengingat survei kepuasan (SKM) berhasil dikirim ke '.implode(' dan ', $channels).".",
         );
     }
 

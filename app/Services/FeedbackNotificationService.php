@@ -172,7 +172,7 @@ class FeedbackNotificationService
 
         $serviceName = $serviceRequest->serviceType->name ?? $serviceRequest->subject;
 
-        return $this->dispatchChannels(
+        $result = $this->dispatchChannels(
             satker: $satker,
             visitor: $visitor,
             target: $serviceRequest,
@@ -180,6 +180,17 @@ class FeedbackNotificationService
             serviceName: $serviceName,
             surveyUrl: $surveyUrl,
         );
+
+        $waDelivered = $result['wa_log'] instanceof WaNotificationLog
+            && $result['wa_log']->status !== WaLogStatusEnum::FAILED;
+
+        if ($waDelivered || $result['email_sent']) {
+            $serviceRequest->update([
+                'feedback_reminded_at' => now(),
+            ]);
+        }
+
+        return $result;
     }
 
     /**

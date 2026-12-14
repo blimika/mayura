@@ -2,15 +2,19 @@ import { Head, Link, router, useForm } from '@inertiajs/react';
 import {
     AlertTriangle,
     ArrowUpRight,
+    BellRing,
     CalendarClock,
     CheckCircle2,
     ClipboardCheck,
     Clock,
+    Hand,
     Lock,
+    MessageSquareHeart,
     PanelRightOpen,
     RefreshCw,
     Search,
     Send,
+    Star,
     Ticket,
     UserCog,
 } from 'lucide-react';
@@ -45,7 +49,15 @@ import {
     slaBadgeClass,
 } from '@/lib/service-request-badges';
 import { dashboard } from '@/routes';
-import { assign, index, sendSkd, show, updateStatus } from '@/routes/requests';
+import {
+    assign,
+    claim,
+    index,
+    remindFeedback,
+    sendSkd,
+    show,
+    updateStatus,
+} from '@/routes/requests';
 import type {
     PaginatedData,
     PublicEmployeeOption,
@@ -85,6 +97,47 @@ export default function ServiceRequestsIndex({
         'overview' | 'assign' | 'status'
     >('overview');
     const [sendingSkdId, setSendingSkdId] = useState<number | null>(null);
+    const [remindingFeedbackId, setRemindingFeedbackId] = useState<
+        number | null
+    >(null);
+    const [claimingId, setClaimingId] = useState<number | null>(null);
+
+    const handleRemindFeedback = (item: ServiceRequestListItem) => {
+        setRemindingFeedbackId(item.id);
+        router.post(
+            remindFeedback.url(item.id),
+            {},
+            {
+                preserveScroll: true,
+                onError: (errors) => {
+                    const first = Object.values(errors)[0];
+                    if (first) toast.error(first);
+                },
+                onFinish: () => setRemindingFeedbackId(null),
+            },
+        );
+    };
+
+    const handleClaim = (item: ServiceRequestListItem) => {
+        setClaimingId(item.id);
+        router.post(
+            claim.url(item.id),
+            {},
+            {
+                preserveScroll: true,
+                onSuccess: () => {
+                    if (drawerItem?.id === item.id) {
+                        setDrawerItem(null);
+                    }
+                },
+                onError: (errors) => {
+                    const first = Object.values(errors)[0];
+                    if (first) toast.error(first);
+                },
+                onFinish: () => setClaimingId(null),
+            },
+        );
+    };
 
     const handleSendSkd = (item: ServiceRequestListItem) => {
         setSendingSkdId(item.id);
@@ -500,6 +553,46 @@ export default function ServiceRequestsIndex({
                                                                 item.current_status_label
                                                             }
                                                         </Badge>
+                                                        {item.current_status ===
+                                                            'SELESAI' &&
+                                                            (item.feedback ? (
+                                                                <Badge
+                                                                    variant="outline"
+                                                                    className="border-emerald-400/60 bg-emerald-50/70 text-[11px] text-emerald-700 dark:bg-emerald-950/30 dark:text-emerald-300"
+                                                                    data-test={`request-feedback-badge-${item.id}`}
+                                                                >
+                                                                    <Star className="mr-1 size-3 fill-amber-400 text-amber-500" />
+                                                                    SKM{' '}
+                                                                    {Number(
+                                                                        item
+                                                                            .feedback
+                                                                            .rating,
+                                                                    ).toFixed(
+                                                                        1,
+                                                                    )}
+                                                                    /5
+                                                                </Badge>
+                                                            ) : (
+                                                                <div className="space-y-0.5">
+                                                                    <Badge
+                                                                        variant="outline"
+                                                                        className="border-amber-400/70 bg-amber-50/70 text-[11px] text-amber-800 dark:border-amber-700 dark:bg-amber-950/30 dark:text-amber-300"
+                                                                        data-test={`request-feedback-pending-${item.id}`}
+                                                                    >
+                                                                        SKM
+                                                                        Belum
+                                                                        Diisi
+                                                                    </Badge>
+                                                                    {item.feedback_reminded_at && (
+                                                                        <div className="text-[11px] text-muted-foreground">
+                                                                            Diingatkan:{' '}
+                                                                            {formatRequestDateTime(
+                                                                                item.feedback_reminded_at,
+                                                                            )}
+                                                                        </div>
+                                                                    )}
+                                                                </div>
+                                                            ))}
                                                         {item.is_skd_respondent && (
                                                             <Badge
                                                                 variant="outline"
@@ -518,6 +611,29 @@ export default function ServiceRequestsIndex({
 
                                                 <td className="px-4 py-3 text-right align-top">
                                                     <div className="flex flex-wrap justify-end gap-1.5">
+                                                        {item.can_claim && (
+                                                            <Button
+                                                                type="button"
+                                                                size="sm"
+                                                                disabled={
+                                                                    claimingId ===
+                                                                    item.id
+                                                                }
+                                                                className="bg-mayura-teal text-white hover:bg-teal-600"
+                                                                onClick={() =>
+                                                                    handleClaim(
+                                                                        item,
+                                                                    )
+                                                                }
+                                                                data-test={`claim-btn-${item.id}`}
+                                                            >
+                                                                <Hand className="mr-1 size-3.5" />
+                                                                {claimingId ===
+                                                                item.id
+                                                                    ? 'Mengambil...'
+                                                                    : 'Ambil'}
+                                                            </Button>
+                                                        )}
                                                         {item.can_assign && (
                                                             <Button
                                                                 type="button"
@@ -553,6 +669,35 @@ export default function ServiceRequestsIndex({
                                                                 >
                                                                     <RefreshCw className="mr-1 size-3.5" />
                                                                     Status
+                                                                </Button>
+                                                            )}
+                                                        {item.can_remind_feedback &&
+                                                            item.current_status ===
+                                                                'SELESAI' &&
+                                                            !item.feedback && (
+                                                                <Button
+                                                                    type="button"
+                                                                    variant="outline"
+                                                                    size="sm"
+                                                                    disabled={
+                                                                        remindingFeedbackId ===
+                                                                        item.id
+                                                                    }
+                                                                    className="border-amber-400/70 bg-amber-50/80 text-amber-900 hover:bg-amber-100 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-200"
+                                                                    onClick={() =>
+                                                                        handleRemindFeedback(
+                                                                            item,
+                                                                        )
+                                                                    }
+                                                                    data-test={`remind-feedback-request-${item.id}`}
+                                                                >
+                                                                    <BellRing className="mr-1 size-3.5 text-amber-600 dark:text-amber-300" />
+                                                                    {remindingFeedbackId ===
+                                                                    item.id
+                                                                        ? 'Mengirim...'
+                                                                        : item.feedback_reminded_at
+                                                                          ? 'Ingatkan Lagi'
+                                                                          : 'Ingatkan SKM'}
                                                                 </Button>
                                                             )}
                                                         {item.can_send_skd &&
@@ -689,6 +834,25 @@ export default function ServiceRequestsIndex({
                                     >
                                         Ringkasan
                                     </Button>
+                                    {drawerItem.can_claim && (
+                                        <Button
+                                            type="button"
+                                            size="sm"
+                                            disabled={
+                                                claimingId === drawerItem.id
+                                            }
+                                            className="bg-mayura-teal text-white hover:bg-teal-600"
+                                            onClick={() =>
+                                                handleClaim(drawerItem)
+                                            }
+                                            data-test={`drawer-claim-btn-${drawerItem.id}`}
+                                        >
+                                            <Hand className="mr-1.5 size-3.5" />
+                                            {claimingId === drawerItem.id
+                                                ? 'Mengambil...'
+                                                : 'Ambil Tiket'}
+                                        </Button>
+                                    )}
                                     {drawerItem.can_assign && (
                                         <Button
                                             type="button"
@@ -786,6 +950,121 @@ export default function ServiceRequestsIndex({
                                                 </span>
                                             </dd>
                                         </div>
+                                        {drawerItem.current_status ===
+                                            'SELESAI' && (
+                                            <div className="border-t pt-3">
+                                                <dt className="text-xs text-muted-foreground">
+                                                    Survei Kepuasan Masyarakat
+                                                    (SKM)
+                                                </dt>
+                                                <dd className="mt-1.5">
+                                                    {drawerItem.feedback ? (
+                                                        <div className="space-y-1.5 rounded-lg border border-emerald-400/50 bg-emerald-50/50 p-3 dark:bg-emerald-950/20">
+                                                            <div className="flex items-center justify-between gap-2">
+                                                                <span className="flex items-center gap-1 text-xs font-semibold text-emerald-700 dark:text-emerald-300">
+                                                                    <MessageSquareHeart className="size-3.5" />
+                                                                    Sudah Diisi
+                                                                </span>
+                                                                <Badge className="bg-emerald-600 text-white">
+                                                                    <Star className="mr-1 size-3 fill-amber-300 text-amber-200" />
+                                                                    {Number(
+                                                                        drawerItem
+                                                                            .feedback
+                                                                            .rating,
+                                                                    ).toFixed(
+                                                                        1,
+                                                                    )}{' '}
+                                                                    / 5
+                                                                </Badge>
+                                                            </div>
+                                                            <div className="grid grid-cols-2 gap-1 text-xs text-muted-foreground">
+                                                                <div>
+                                                                    Petugas:{' '}
+                                                                    <strong className="text-foreground">
+                                                                        {drawerItem
+                                                                            .feedback
+                                                                            .staff_rating ??
+                                                                            drawerItem
+                                                                                .feedback
+                                                                                .rating}{' '}
+                                                                        / 5
+                                                                    </strong>
+                                                                </div>
+                                                                <div>
+                                                                    Sarana:{' '}
+                                                                    <strong className="text-foreground">
+                                                                        {drawerItem
+                                                                            .feedback
+                                                                            .facility_rating ??
+                                                                            drawerItem
+                                                                                .feedback
+                                                                                .rating}{' '}
+                                                                        / 5
+                                                                    </strong>
+                                                                </div>
+                                                            </div>
+                                                            {drawerItem.feedback
+                                                                .comment && (
+                                                                <p className="text-xs text-muted-foreground italic">
+                                                                    &ldquo;
+                                                                    {
+                                                                        drawerItem
+                                                                            .feedback
+                                                                            .comment
+                                                                    }
+                                                                    &rdquo;
+                                                                </p>
+                                                            )}
+                                                        </div>
+                                                    ) : (
+                                                        <div className="flex flex-wrap items-center justify-between gap-2">
+                                                            <div className="space-y-0.5">
+                                                                <Badge
+                                                                    variant="outline"
+                                                                    className="border-amber-400/70 bg-amber-50/70 text-[11px] text-amber-800 dark:border-amber-700 dark:bg-amber-950/30 dark:text-amber-300"
+                                                                >
+                                                                    SKM Belum
+                                                                    Diisi
+                                                                </Badge>
+                                                                {drawerItem.feedback_reminded_at && (
+                                                                    <div className="text-[11px] text-muted-foreground">
+                                                                        Diingatkan:{' '}
+                                                                        {formatRequestDateTime(
+                                                                            drawerItem.feedback_reminded_at,
+                                                                        )}
+                                                                    </div>
+                                                                )}
+                                                            </div>
+                                                            {drawerItem.can_remind_feedback && (
+                                                                <Button
+                                                                    type="button"
+                                                                    size="sm"
+                                                                    variant="outline"
+                                                                    disabled={
+                                                                        remindingFeedbackId ===
+                                                                        drawerItem.id
+                                                                    }
+                                                                    className="border-amber-400/70 bg-amber-50/80 text-amber-900 hover:bg-amber-100 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-200"
+                                                                    onClick={() =>
+                                                                        handleRemindFeedback(
+                                                                            drawerItem,
+                                                                        )
+                                                                    }
+                                                                >
+                                                                    <BellRing className="mr-1.5 size-3.5 text-amber-600 dark:text-amber-300" />
+                                                                    {remindingFeedbackId ===
+                                                                    drawerItem.id
+                                                                        ? 'Mengirim...'
+                                                                        : drawerItem.feedback_reminded_at
+                                                                          ? 'Ingatkan Lagi'
+                                                                          : 'Ingatkan SKM'}
+                                                                </Button>
+                                                            )}
+                                                        </div>
+                                                    )}
+                                                </dd>
+                                            </div>
+                                        )}
                                         {drawerItem.current_status ===
                                             'SELESAI' && (
                                             <div className="border-t pt-3">

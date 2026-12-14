@@ -1,13 +1,17 @@
 import { Head, Link, router, useForm } from '@inertiajs/react';
 import {
     ArrowLeft,
+    BellRing,
     ClipboardCheck,
     Contact,
     Download,
     ExternalLink,
+    Hand,
     Lock,
+    MessageSquareHeart,
     RefreshCw,
     Send,
+    Star,
     UserCog,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
@@ -33,13 +37,18 @@ import {
     SelectTrigger,
     SelectValue,
 } from '@/components/ui/select';
-import { REQUEST_CHANNEL_LABELS } from '@/lib/service-request-badges';
+import {
+    REQUEST_CHANNEL_LABELS,
+    formatRequestDateTime,
+} from '@/lib/service-request-badges';
 import { dashboard } from '@/routes';
 import { index as publicTrackingIndex } from '@/routes/public/tracking';
 import {
     assign,
+    claim,
     file as requestFileRoute,
     index as requestsIndex,
+    remindFeedback,
     sendSkd,
     show,
     updateStatus,
@@ -58,9 +67,11 @@ type Props = {
     employees: PublicEmployeeOption[];
     can: {
         assign: boolean;
+        claim: boolean;
         update_status: boolean;
         upload_result: boolean;
         send_skd?: boolean;
+        remind_feedback?: boolean;
     };
 };
 
@@ -94,6 +105,14 @@ export default function ServiceRequestShow({
         statusForm.setData('status', firstAllowedStatus);
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [serviceRequest.current_status, firstAllowedStatus]);
+
+    useEffect(() => {
+        assignForm.setData(
+            'assigned_to',
+            serviceRequest.assigned_to ? String(serviceRequest.assigned_to) : '',
+        );
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [serviceRequest.assigned_to]);
 
     const handleAssignSubmit = (e: React.FormEvent) => {
         e.preventDefault();
@@ -141,6 +160,40 @@ export default function ServiceRequestShow({
           })
         : null;
     const [sendingSkd, setSendingSkd] = useState(false);
+    const [remindingFeedback, setRemindingFeedback] = useState(false);
+    const [claiming, setClaiming] = useState(false);
+
+    const handleRemindFeedback = () => {
+        setRemindingFeedback(true);
+        router.post(
+            remindFeedback.url(serviceRequest.id),
+            {},
+            {
+                preserveScroll: true,
+                onError: (errors) => {
+                    const first = Object.values(errors)[0];
+                    if (first) toast.error(first);
+                },
+                onFinish: () => setRemindingFeedback(false),
+            },
+        );
+    };
+
+    const handleClaim = () => {
+        setClaiming(true);
+        router.post(
+            claim.url(serviceRequest.id),
+            {},
+            {
+                preserveScroll: true,
+                onError: (errors) => {
+                    const first = Object.values(errors)[0];
+                    if (first) toast.error(first);
+                },
+                onFinish: () => setClaiming(false),
+            },
+        );
+    };
 
     const handleSendSkd = () => {
         setSendingSkd(true);
@@ -180,6 +233,29 @@ export default function ServiceRequestShow({
                         <Badge variant="outline">
                             {REQUEST_CHANNEL_LABELS[serviceRequest.channel]}
                         </Badge>
+                        {serviceRequest.current_status === 'SELESAI' &&
+                            (serviceRequest.feedback ? (
+                                <Badge
+                                    variant="outline"
+                                    className="border-emerald-400/60 bg-emerald-50/70 text-emerald-700 dark:bg-emerald-950/30 dark:text-emerald-300"
+                                    data-test="show-request-feedback-badge"
+                                >
+                                    <Star className="mr-1 size-3.5 fill-amber-400 text-amber-500" />
+                                    SKM{' '}
+                                    {Number(
+                                        serviceRequest.feedback.rating,
+                                    ).toFixed(1)}
+                                    /5
+                                </Badge>
+                            ) : (
+                                <Badge
+                                    variant="outline"
+                                    className="border-amber-400/70 bg-amber-50/70 text-amber-800 dark:border-amber-700 dark:bg-amber-950/30 dark:text-amber-300"
+                                    data-test="show-request-feedback-pending"
+                                >
+                                    SKM Belum Diisi
+                                </Badge>
+                            ))}
                         {serviceRequest.is_skd_respondent && (
                             <Badge
                                 variant="outline"
@@ -196,6 +272,39 @@ export default function ServiceRequestShow({
                     </div>
 
                     <div className="flex flex-wrap gap-2">
+                        {can.claim && (
+                            <Button
+                                type="button"
+                                size="sm"
+                                disabled={claiming}
+                                className="bg-mayura-teal text-white hover:bg-teal-600"
+                                onClick={handleClaim}
+                                data-test="show-claim-btn"
+                            >
+                                <Hand className="mr-1.5 size-4" />
+                                {claiming ? 'Mengambil...' : 'Ambil Tiket'}
+                            </Button>
+                        )}
+                        {can.remind_feedback &&
+                            serviceRequest.current_status === 'SELESAI' &&
+                            !serviceRequest.feedback && (
+                                <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="outline"
+                                    disabled={remindingFeedback}
+                                    className="border-amber-400/70 bg-amber-50/80 text-amber-900 hover:bg-amber-100 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-200"
+                                    onClick={handleRemindFeedback}
+                                    data-test="show-remind-feedback-btn"
+                                >
+                                    <BellRing className="mr-1.5 size-4 text-amber-600 dark:text-amber-300" />
+                                    {remindingFeedback
+                                        ? 'Mengirim SKM...'
+                                        : serviceRequest.feedback_reminded_at
+                                          ? 'Ingatkan SKM Lagi'
+                                          : 'Ingatkan SKM'}
+                                </Button>
+                            )}
                         {can.send_skd &&
                             serviceRequest.current_status === 'SELESAI' && (
                                 <Button
@@ -263,6 +372,110 @@ export default function ServiceRequestShow({
 
                     {/* Sidebar Operasional */}
                     <div className="space-y-6">
+                        {/* Panel SKM jika SELESAI */}
+                        {serviceRequest.current_status === 'SELESAI' && (
+                            <Card>
+                                <CardHeader>
+                                    <CardTitle className="flex items-center gap-2 text-base">
+                                        <MessageSquareHeart className="size-4 text-emerald-600" />
+                                        <span>
+                                            Survei Kepuasan Masyarakat (SKM)
+                                        </span>
+                                    </CardTitle>
+                                </CardHeader>
+                                <CardContent className="space-y-3 text-sm">
+                                    {serviceRequest.feedback ? (
+                                        <>
+                                            <div className="flex items-center justify-between">
+                                                <span className="text-xs text-muted-foreground">
+                                                    Nilai Keseluruhan
+                                                </span>
+                                                <Badge className="bg-emerald-600 text-white">
+                                                    <Star className="mr-1 size-3 fill-amber-300 text-amber-200" />
+                                                    {Number(
+                                                        serviceRequest.feedback
+                                                            .rating,
+                                                    ).toFixed(1)}{' '}
+                                                    / 5
+                                                </Badge>
+                                            </div>
+                                            <div className="grid grid-cols-2 gap-2 text-xs text-muted-foreground">
+                                                <div>
+                                                    Petugas:{' '}
+                                                    <strong className="text-foreground">
+                                                        {serviceRequest.feedback
+                                                            .staff_rating ??
+                                                            serviceRequest
+                                                                .feedback
+                                                                .rating}{' '}
+                                                        / 5
+                                                    </strong>
+                                                </div>
+                                                <div>
+                                                    Sarana:{' '}
+                                                    <strong className="text-foreground">
+                                                        {serviceRequest.feedback
+                                                            .facility_rating ??
+                                                            serviceRequest
+                                                                .feedback
+                                                                .rating}{' '}
+                                                        / 5
+                                                    </strong>
+                                                </div>
+                                            </div>
+                                            {serviceRequest.feedback
+                                                .comment && (
+                                                <p className="rounded-md bg-muted/50 p-2.5 text-xs text-muted-foreground italic">
+                                                    &ldquo;
+                                                    {
+                                                        serviceRequest.feedback
+                                                            .comment
+                                                    }
+                                                    &rdquo;
+                                                </p>
+                                            )}
+                                        </>
+                                    ) : (
+                                        <div className="space-y-2.5">
+                                            <p className="text-xs text-muted-foreground">
+                                                Pemohon belum mengisi survei
+                                                kepuasan (SKM) untuk tiket ini.
+                                            </p>
+                                            {serviceRequest.feedback_reminded_at && (
+                                                <p className="text-xs text-muted-foreground">
+                                                    Terakhir diingatkan:{' '}
+                                                    <span className="font-mono">
+                                                        {formatRequestDateTime(
+                                                            serviceRequest.feedback_reminded_at,
+                                                        )}
+                                                    </span>
+                                                </p>
+                                            )}
+                                            {can.remind_feedback && (
+                                                <Button
+                                                    type="button"
+                                                    size="sm"
+                                                    variant="outline"
+                                                    className="w-full border-amber-400/70 bg-amber-50/80 text-amber-900 hover:bg-amber-100 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-200"
+                                                    disabled={remindingFeedback}
+                                                    onClick={
+                                                        handleRemindFeedback
+                                                    }
+                                                >
+                                                    <BellRing className="mr-1.5 size-4 text-amber-600 dark:text-amber-300" />
+                                                    {remindingFeedback
+                                                        ? 'Mengirim...'
+                                                        : serviceRequest.feedback_reminded_at
+                                                          ? 'Ingatkan SKM Lagi'
+                                                          : 'Ingatkan SKM'}
+                                                </Button>
+                                            )}
+                                        </div>
+                                    )}
+                                </CardContent>
+                            </Card>
+                        )}
+
                         {/* Identitas Pemohon */}
                         <Card>
                             <CardHeader>
@@ -340,8 +553,10 @@ export default function ServiceRequestShow({
                                 </CardTitle>
                                 <CardDescription>
                                     {can.assign
-                                        ? 'Tentukan pegawai penanggung jawab (PIC) pemroses tiket.'
-                                        : 'Penugasan tiket ditetapkan oleh Admin Satker.'}
+                                        ? 'Tentukan pegawai penanggung jawab (PIC) pemroses tiket atau ambil sendiri.'
+                                        : can.claim
+                                          ? 'Ambil tiket ini untuk mulai memproses, atau tunggu disposisi dari Admin.'
+                                          : 'Penugasan atau pemindahan PIC tiket ditetapkan oleh Admin Satker.'}
                                 </CardDescription>
                             </CardHeader>
                             <CardContent>
@@ -439,18 +654,34 @@ export default function ServiceRequestShow({
                                         </Button>
                                     </form>
                                 ) : (
-                                    <dl className="space-y-2 text-sm">
-                                        <div>
-                                            <dt className="text-xs text-muted-foreground">
-                                                PIC Bertugas
-                                            </dt>
-                                            <dd className="font-medium">
-                                                {serviceRequest.assignee
-                                                    ?.full_name ??
-                                                    'Belum ditentukan'}
-                                            </dd>
-                                        </div>
-                                    </dl>
+                                    <div className="space-y-3">
+                                        <dl className="space-y-2 text-sm">
+                                            <div>
+                                                <dt className="text-xs text-muted-foreground">
+                                                    PIC Bertugas
+                                                </dt>
+                                                <dd className="font-medium">
+                                                    {serviceRequest.assignee
+                                                        ?.full_name ??
+                                                        'Belum ditentukan'}
+                                                </dd>
+                                            </div>
+                                        </dl>
+                                        {can.claim && (
+                                            <Button
+                                                type="button"
+                                                className="w-full bg-mayura-teal text-white hover:bg-teal-600"
+                                                disabled={claiming}
+                                                onClick={handleClaim}
+                                                data-test="sidebar-claim-btn"
+                                            >
+                                                <Hand className="mr-1.5 size-4" />
+                                                {claiming
+                                                    ? 'Mengambil...'
+                                                    : 'Ambil Tiket'}
+                                            </Button>
+                                        )}
+                                    </div>
                                 )}
                             </CardContent>
                         </Card>
@@ -664,9 +895,28 @@ export default function ServiceRequestShow({
                                     <CardDescription>
                                         {allowedNextStatuses.length === 0
                                             ? `Tiket berstatus final (${serviceRequest.current_status_label}).`
-                                            : 'Anda hanya memiliki akses lihat (read-only) untuk tiket ini.'}
+                                            : can.claim
+                                              ? 'Ambil tiket ini terlebih dahulu agar Anda dapat memproses dan memperbarui statusnya.'
+                                              : serviceRequest.assignee
+                                                ? `Tiket ini sedang ditangani oleh ${serviceRequest.assignee.full_name}. Hanya PIC yang mengambil/didelegasikan atau Admin yang dapat memproses tiket ini. Hubungi Admin untuk disposisi ulang.`
+                                                : 'Anda hanya memiliki akses lihat (read-only) untuk tiket ini.'}
                                     </CardDescription>
                                 </CardHeader>
+                                {can.claim && allowedNextStatuses.length > 0 && (
+                                    <CardContent>
+                                        <Button
+                                            type="button"
+                                            className="w-full bg-mayura-teal text-white hover:bg-teal-600"
+                                            disabled={claiming}
+                                            onClick={handleClaim}
+                                        >
+                                            <Hand className="mr-1.5 size-4" />
+                                            {claiming
+                                                ? 'Mengambil...'
+                                                : 'Ambil Tiket'}
+                                        </Button>
+                                    </CardContent>
+                                )}
                             </Card>
                         )}
                     </div>

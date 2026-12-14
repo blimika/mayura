@@ -271,12 +271,18 @@ Route::middleware(['auth', 'verified', 'password.changed', 'satker.context'])->g
         Route::patch('requests/{serviceRequest}/assign', [ServiceRequestController::class, 'assign'])
             ->whereNumber('serviceRequest')
             ->name('requests.assign');
+        Route::post('requests/{serviceRequest}/claim', [ServiceRequestController::class, 'claim'])
+            ->whereNumber('serviceRequest')
+            ->name('requests.claim');
         Route::post('requests/{serviceRequest}/status', [ServiceRequestController::class, 'updateStatus'])
             ->whereNumber('serviceRequest')
             ->name('requests.update-status');
         Route::post('requests/{serviceRequest}/send-skd', [ServiceRequestController::class, 'sendSkd'])
             ->whereNumber('serviceRequest')
             ->name('requests.send-skd');
+        Route::post('requests/{serviceRequest}/remind-feedback', [ServiceRequestController::class, 'remindFeedback'])
+            ->whereNumber('serviceRequest')
+            ->name('requests.remind-feedback');
         Route::get('requests/{serviceRequest}/files/{type}', [ServiceRequestController::class, 'downloadFile'])
             ->whereNumber('serviceRequest')
             ->whereIn('type', ['attachment', 'result'])

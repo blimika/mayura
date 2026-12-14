@@ -31,6 +31,7 @@ use Illuminate\Support\Carbon;
  * @property Carbon|null $due_date
  * @property string|null $result_file_url
  * @property Carbon|null $completed_at
+ * @property Carbon|null $feedback_reminded_at
  * @property bool $is_skd_respondent
  * @property Carbon|null $skd_sent_at
  * @property int $skd_sent_count
@@ -54,6 +55,7 @@ use Illuminate\Support\Carbon;
     'due_date',
     'result_file_url',
     'completed_at',
+    'feedback_reminded_at',
     'is_skd_respondent',
     'skd_sent_at',
     'skd_sent_count',
@@ -76,6 +78,7 @@ class ServiceRequest extends Model
             'current_status' => RequestStatusEnum::class,
             'due_date' => 'date',
             'completed_at' => 'datetime',
+            'feedback_reminded_at' => 'datetime',
             'is_skd_respondent' => 'boolean',
             'skd_sent_at' => 'datetime',
             'skd_sent_count' => 'integer',
