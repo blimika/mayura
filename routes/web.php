@@ -29,7 +29,6 @@ use App\Http\Controllers\SatkerController;
 use App\Http\Controllers\ServiceRequestController;
 use App\Http\Controllers\ServiceTypeController;
 use App\Http\Controllers\SkdRespondentController;
-use App\Http\Controllers\UnitController;
 use App\Http\Controllers\UserController;
 use App\Http\Controllers\VisitController;
 use App\Http\Controllers\VisitorController;
@@ -65,7 +64,6 @@ Route::middleware(['auth', 'verified', 'password.changed', 'satker.context'])->g
 
         Route::resource('satkers', SatkerController::class)->except(['create', 'show', 'edit']);
     });
-    Route::resource('units', UnitController::class)->except(['create', 'show', 'edit']);
     Route::resource('service-types', ServiceTypeController::class)->except(['create', 'show', 'edit']);
     Route::get('users/import-template', [UserController::class, 'downloadTemplate'])
         ->name('users.import-template');
@@ -157,6 +155,12 @@ Route::middleware(['auth', 'verified', 'password.changed', 'satker.context'])->g
         Route::post('duty-schedules/{dutyDate}/notify', [DutyScheduleController::class, 'notify'])
             ->where('dutyDate', '\d{4}-\d{2}-\d{2}')
             ->name('duty-schedules.notify');
+        Route::post('duty-schedules/{dutyDate}/holiday', [DutyScheduleController::class, 'markHoliday'])
+            ->where('dutyDate', '\d{4}-\d{2}-\d{2}')
+            ->name('duty-schedules.holiday.store');
+        Route::delete('duty-schedules/{dutyDate}/holiday', [DutyScheduleController::class, 'cancelHoliday'])
+            ->where('dutyDate', '\d{4}-\d{2}-\d{2}')
+            ->name('duty-schedules.holiday.destroy');
 
         Route::get('events', [EventController::class, 'index'])
             ->name('events.index');

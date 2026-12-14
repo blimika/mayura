@@ -307,7 +307,7 @@ class ServiceRequestService
                     'created_at' => now(),
                 ]);
 
-                if ($serviceRequest->visitor !== null && $this->workingDayService->isWithinServiceHours($satker)) {
+                if ($serviceRequest->visitor !== null) {
                     $appName = filled($satker->app_name) ? $satker->app_name : (string) config('app.name', 'MAYURA');
                     $trackingUrl = route('public.tracking.index', ['satker' => $satker->slug]);
 
@@ -356,7 +356,10 @@ class ServiceRequestService
                         }
                     }
 
-                    if ($newStatus === RequestStatusEnum::SELESAI) {
+                    if (
+                        $newStatus === RequestStatusEnum::SELESAI
+                        && $this->workingDayService->isWithinServiceHours($satker)
+                    ) {
                         $this->feedbackNotificationService->sendForServiceRequest($serviceRequest, throwOnIneligible: false);
                     }
                 }

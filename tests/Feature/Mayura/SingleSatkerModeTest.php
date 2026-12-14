@@ -147,7 +147,6 @@ class SingleSatkerModeTest extends TestCase
                 ->where('satkerContext.availableSatkers', [])
                 ->where('stats.satkersCount', null)
                 ->where('stats.activeSatkersCount', null)
-                ->where('stats.unitsCount', 1)
                 ->where('stats.serviceTypesCount', 1)
                 ->where('stats.usersCount', 2)
                 ->where('stats.visitorsCount', 1)
@@ -156,16 +155,12 @@ class SingleSatkerModeTest extends TestCase
                 ->where('slaPerformance.0.satker_code', null),
             );
 
-        // Index pages exclude secondary satker data and do not send satkers dropdown options
+        // Master Unit Kerja route is removed
         $this->actingAs($superAdmin)
-            ->get(route('units.index'))
-            ->assertOk()
-            ->assertInertia(fn (Assert $page) => $page
-                ->has('units.data', 1)
-                ->where('satkers', [])
-                ->where('defaultSatkerId', $mataram->id),
-            );
+            ->get('/units')
+            ->assertNotFound();
 
+        // Index pages exclude secondary satker data and do not send satkers dropdown options
         $this->actingAs($superAdmin)
             ->get(route('service-types.index'))
             ->assertOk()
@@ -226,19 +221,6 @@ class SingleSatkerModeTest extends TestCase
             );
 
         // Super admin mutations force primary satker even without satker_id or with tampered satker_id
-        $this->actingAs($superAdmin)
-            ->post(route('units.store'), [
-                'satker_id' => $lobar->id,
-                'code' => 'IPDS',
-                'name' => 'Fungsi IPDS',
-                'is_pst' => false,
-                'is_active' => true,
-            ])
-            ->assertRedirect(route('units.index'));
-
-        $createdUnit = Unit::withoutGlobalScopes()->where('code', 'IPDS')->firstOrFail();
-        $this->assertSame($mataram->id, $createdUnit->satker_id);
-
         $this->actingAs($superAdmin)
             ->post(route('users.store'), [
                 'role' => RoleEnum::OPERATOR->value,

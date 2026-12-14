@@ -7,8 +7,6 @@ use App\Models\Satker;
 use App\Models\ServiceType;
 use App\Models\Unit;
 use App\Models\User;
-use App\Models\Visit;
-use App\Models\Visitor;
 use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
@@ -58,33 +56,22 @@ class MasterDataCrudTest extends TestCase
         $this->assertDatabaseMissing('satkers', ['id' => $created->id]);
     }
 
-    public function test_admin_can_manage_units_and_service_types_for_own_satker(): void
+    public function test_admin_can_manage_service_types_for_own_satker(): void
     {
         $satker = Satker::factory()->create();
-        $otherSatker = Satker::factory()->create();
         $admin = User::factory()->withRole(RoleEnum::ADMIN)->create(['satker_id' => $satker->id]);
         $operator = User::factory()->withRole(RoleEnum::OPERATOR)->create(['satker_id' => $satker->id]);
 
-        // Operator can view units & service-types but cannot mutate
-        $this->actingAs($operator)->get(route('units.index'))->assertOk();
-        $this->actingAs($operator)->post(route('units.store'), [
-            'code' => 'PST',
-            'name' => 'Pelayanan Statistik Terpadu',
+        // Master Unit Kerja routes are removed
+        $this->actingAs($admin)->get('/units')->assertNotFound();
+
+        // Operator can view service-types but cannot mutate
+        $this->actingAs($operator)->get(route('service-types.index'))->assertOk();
+        $this->actingAs($operator)->post(route('service-types.store'), [
+            'category' => 'PST',
+            'name' => 'Permintaan Data Mikro',
+            'sla_days' => 5,
         ])->assertForbidden();
-
-        // Admin creates unit
-        $this->actingAs($admin)
-            ->post(route('units.store'), [
-                'satker_id' => $otherSatker->id, // should be forced to $satker->id
-                'code' => 'pst',
-                'name' => 'Pelayanan Statistik Terpadu',
-                'is_pst' => true,
-                'is_active' => true,
-            ])
-            ->assertRedirect(route('units.index'));
-
-        $unit = Unit::withoutGlobalScopes()->where('code', 'PST')->firstOrFail();
-        $this->assertSame($satker->id, $unit->satker_id);
 
         // Admin creates service type with SLA days
         $this->actingAs($admin)
@@ -324,74 +311,5 @@ class MasterDataCrudTest extends TestCase
                 'required' => true,
             ],
         ], $created->custom_fields);
-    }
-
-    public function test_admin_can_see_unit_usage_counts_and_delete_unit_with_detach_or_reassignment(): void
-    {
-        $satker = Satker::factory()->create(['code' => '5271', 'slug' => 'mataram']);
-        $admin = User::factory()->withRole(RoleEnum::ADMIN)->create(['satker_id' => $satker->id]);
-
-        $unusedUnit = Unit::factory()->create(['satker_id' => $satker->id, 'code' => 'UNUSED', 'name' => 'Unit Kosong']);
-        $targetUnit = Unit::factory()->create(['satker_id' => $satker->id, 'code' => 'UMUM', 'name' => 'Subbagian Umum']);
-        $unitWithVisit = Unit::factory()->create(['satker_id' => $satker->id, 'code' => 'SOSIAL', 'name' => 'Statistik Sosial']);
-        $unitForReassign = Unit::factory()->create(['satker_id' => $satker->id, 'code' => 'DIST', 'name' => 'Statistik Distribusi']);
-
-        $visitor = Visitor::factory()->create(['satker_id' => $satker->id]);
-        $visit1 = Visit::factory()->create([
-            'satker_id' => $satker->id,
-            'visitor_id' => $visitor->id,
-            'target_unit_id' => $unitWithVisit->id,
-        ]);
-        $visit2 = Visit::factory()->create([
-            'satker_id' => $satker->id,
-            'visitor_id' => $visitor->id,
-            'target_unit_id' => $unitForReassign->id,
-        ]);
-        $staff = User::factory()->withRole(RoleEnum::OPERATOR)->create([
-            'satker_id' => $satker->id,
-            'unit_id' => $unitForReassign->id,
-        ]);
-
-        // 1. Units index includes full relation counts (users, visits, requests, events)
-        $this->actingAs($admin)
-            ->get(route('units.index'))
-            ->assertOk()
-            ->assertInertia(fn ($page) => $page
-                ->component('units/index')
-                ->has('allUnits', 4),
-            );
-
-        // 2. Unused unit deletes cleanly without force
-        $this->actingAs($admin)
-            ->delete(route('units.destroy', $unusedUnit))
-            ->assertRedirect(route('units.index'));
-        $this->assertDatabaseMissing('units', ['id' => $unusedUnit->id]);
-
-        // 3. Unit with visits (even with 0 users) without force returns specific error naming visits count
-        $this->actingAs($admin)
-            ->delete(route('units.destroy', $unitWithVisit))
-            ->assertRedirect()
-            ->assertSessionHas('error', fn (string $msg): bool => str_contains($msg, '1 kunjungan tamu'));
-        $this->assertDatabaseHas('units', ['id' => $unitWithVisit->id]);
-
-        // 4. Force delete without reassignment detaches visit (target_unit_id = null) and deletes unit
-        $this->actingAs($admin)
-            ->delete(route('units.destroy', $unitWithVisit), ['force' => true])
-            ->assertRedirect(route('units.index'))
-            ->assertSessionHas('success');
-        $this->assertDatabaseMissing('units', ['id' => $unitWithVisit->id]);
-        $this->assertNull($visit1->refresh()->target_unit_id);
-
-        // 5. Force delete with reassign_to_unit_id moves linked staff & visits to targetUnit and deletes old unit
-        $this->actingAs($admin)
-            ->delete(route('units.destroy', $unitForReassign), [
-                'force' => true,
-                'reassign_to_unit_id' => $targetUnit->id,
-            ])
-            ->assertRedirect(route('units.index'))
-            ->assertSessionHas('success');
-        $this->assertDatabaseMissing('units', ['id' => $unitForReassign->id]);
-        $this->assertSame($targetUnit->id, $staff->refresh()->unit_id);
-        $this->assertSame($targetUnit->id, $visit2->refresh()->target_unit_id);
     }
 }

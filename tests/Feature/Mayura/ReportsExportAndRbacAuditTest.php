@@ -148,10 +148,6 @@ class ReportsExportAndRbacAuditTest extends TestCase
         $this->actingAs($viewerA)->delete(route('satkers.destroy', $satkerA))->assertForbidden();
         $this->actingAs($viewerA)->post(route('satker-context.update'), ['satker_id' => $satkerA->id])->assertForbidden();
 
-        $this->actingAs($viewerA)->post(route('units.store'), [])->assertForbidden();
-        $this->actingAs($viewerA)->put(route('units.update', $unitA), [])->assertForbidden();
-        $this->actingAs($viewerA)->delete(route('units.destroy', $unitA))->assertForbidden();
-
         $this->actingAs($viewerA)->post(route('service-types.store'), [])->assertForbidden();
         $this->actingAs($viewerA)->put(route('service-types.update', $serviceTypeA), [])->assertForbidden();
         $this->actingAs($viewerA)->delete(route('service-types.destroy', $serviceTypeA))->assertForbidden();

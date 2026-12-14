@@ -47,7 +47,6 @@ import {
 import { show as showVisitor } from '@/routes/visitors';
 import type {
     PublicEmployeeOption,
-    PublicUnitOption,
     RequestStatus,
     SelectOption,
     ServiceRequestDetail,
@@ -56,7 +55,6 @@ import type {
 type Props = {
     serviceRequest: ServiceRequestDetail;
     allowedNextStatuses: SelectOption[];
-    units: PublicUnitOption[];
     employees: PublicEmployeeOption[];
     can: {
         assign: boolean;
@@ -69,16 +67,12 @@ type Props = {
 export default function ServiceRequestShow({
     serviceRequest,
     allowedNextStatuses,
-    units,
     employees,
     can,
 }: Props) {
     const [resultFileKey, setResultFileKey] = useState(0);
 
     const assignForm = useForm({
-        assigned_unit_id: serviceRequest.assigned_unit_id
-            ? String(serviceRequest.assigned_unit_id)
-            : '',
         assigned_to: serviceRequest.assigned_to
             ? String(serviceRequest.assigned_to)
             : '',
@@ -101,20 +95,11 @@ export default function ServiceRequestShow({
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [serviceRequest.current_status, firstAllowedStatus]);
 
-    const filteredEmployees = assignForm.data.assigned_unit_id
-        ? employees.filter(
-              (emp) => emp.unit_id === Number(assignForm.data.assigned_unit_id),
-          )
-        : employees;
-
     const handleAssignSubmit = (e: React.FormEvent) => {
         e.preventDefault();
 
         assignForm.transform((data) => ({
             ...data,
-            assigned_unit_id: data.assigned_unit_id
-                ? Number(data.assigned_unit_id)
-                : null,
             assigned_to: data.assigned_to ? Number(data.assigned_to) : null,
         }));
 
@@ -346,16 +331,16 @@ export default function ServiceRequestShow({
                             </CardContent>
                         </Card>
 
-                        {/* Panel Disposisi Unit & PIC */}
+                        {/* Panel Disposisi PIC */}
                         <Card>
                             <CardHeader>
                                 <CardTitle className="flex items-center gap-2 text-base">
                                     <UserCog className="size-4" />
-                                    <span>Disposisi Unit &amp; PIC</span>
+                                    <span>Disposisi PIC</span>
                                 </CardTitle>
                                 <CardDescription>
                                     {can.assign
-                                        ? 'Tentukan unit pemroses dan pegawai penanggung jawab.'
+                                        ? 'Tentukan pegawai penanggung jawab (PIC) pemroses tiket.'
                                         : 'Penugasan tiket ditetapkan oleh Admin Satker.'}
                                 </CardDescription>
                             </CardHeader>
@@ -366,57 +351,6 @@ export default function ServiceRequestShow({
                                         className="space-y-4"
                                         data-test="assign-form"
                                     >
-                                        <div className="grid gap-2">
-                                            <Label htmlFor="show-assign-unit">
-                                                Unit Kerja
-                                            </Label>
-                                            <Select
-                                                value={
-                                                    assignForm.data
-                                                        .assigned_unit_id ||
-                                                    'none'
-                                                }
-                                                onValueChange={(value) =>
-                                                    assignForm.setData(
-                                                        (prev) => ({
-                                                            ...prev,
-                                                            assigned_unit_id:
-                                                                value === 'none'
-                                                                    ? ''
-                                                                    : value,
-                                                            assigned_to: '',
-                                                        }),
-                                                    )
-                                                }
-                                            >
-                                                <SelectTrigger
-                                                    id="show-assign-unit"
-                                                    data-test="show-assign-unit"
-                                                >
-                                                    <SelectValue placeholder="Pilih unit kerja" />
-                                                </SelectTrigger>
-                                                <SelectContent>
-                                                    <SelectItem value="none">
-                                                        Belum ditentukan
-                                                    </SelectItem>
-                                                    {units.map((u) => (
-                                                        <SelectItem
-                                                            key={u.id}
-                                                            value={String(u.id)}
-                                                        >
-                                                            {u.code} · {u.name}
-                                                        </SelectItem>
-                                                    ))}
-                                                </SelectContent>
-                                            </Select>
-                                            <InputError
-                                                message={
-                                                    assignForm.errors
-                                                        .assigned_unit_id
-                                                }
-                                            />
-                                        </div>
-
                                         <div className="grid gap-2">
                                             <Label htmlFor="show-assign-pic">
                                                 Penanggung Jawab (PIC)
@@ -445,18 +379,16 @@ export default function ServiceRequestShow({
                                                     <SelectItem value="none">
                                                         Belum ditentukan
                                                     </SelectItem>
-                                                    {filteredEmployees.map(
-                                                        (emp) => (
-                                                            <SelectItem
-                                                                key={emp.id}
-                                                                value={String(
-                                                                    emp.id,
-                                                                )}
-                                                            >
-                                                                {emp.full_name}
-                                                            </SelectItem>
-                                                        ),
-                                                    )}
+                                                    {employees.map((emp) => (
+                                                        <SelectItem
+                                                            key={emp.id}
+                                                            value={String(
+                                                                emp.id,
+                                                            )}
+                                                        >
+                                                            {emp.full_name}
+                                                        </SelectItem>
+                                                    ))}
                                                 </SelectContent>
                                             </Select>
                                             <InputError
@@ -508,16 +440,6 @@ export default function ServiceRequestShow({
                                     </form>
                                 ) : (
                                     <dl className="space-y-2 text-sm">
-                                        <div>
-                                            <dt className="text-xs text-muted-foreground">
-                                                Unit Pemroses
-                                            </dt>
-                                            <dd className="font-medium">
-                                                {serviceRequest.assigned_unit
-                                                    ? `${serviceRequest.assigned_unit.code} · ${serviceRequest.assigned_unit.name}`
-                                                    : 'Belum didisposisikan'}
-                                            </dd>
-                                        </div>
                                         <div>
                                             <dt className="text-xs text-muted-foreground">
                                                 PIC Bertugas

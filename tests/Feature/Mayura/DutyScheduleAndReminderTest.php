@@ -7,6 +7,7 @@ use App\Enums\RoleEnum;
 use App\Enums\WaLogStatusEnum;
 use App\Enums\WaTemplateTypeEnum;
 use App\Models\DutySchedule;
+use App\Models\Holiday;
 use App\Models\Satker;
 use App\Models\User;
 use App\Models\WaNotificationLog;
@@ -14,6 +15,7 @@ use App\Services\DutyScheduleService;
 use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
 use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
@@ -49,6 +51,8 @@ class DutyScheduleAndReminderTest extends TestCase
             'phone_wa' => '081234563333',
         ]);
 
+        // Freeze on a Monday so the roster date is always a working day
+        $this->travelTo(Carbon::parse('2026-12-14 09:00:00', DutyScheduleService::DEFAULT_TIMEZONE));
         $today = now(DutyScheduleService::DEFAULT_TIMEZONE)->toDateString();
 
         // Operator and Viewer can view schedule page, but cannot mutate
@@ -145,6 +149,89 @@ class DutyScheduleAndReminderTest extends TestCase
             ->assertRedirect();
 
         $this->assertSame(0, DutySchedule::withoutGlobalScopes()->whereDate('duty_date', $today)->count());
+    }
+
+    public function test_roster_cannot_be_saved_on_weekend_or_holiday_and_weekday_can_be_toggled_as_holiday(): void
+    {
+        $satker = Satker::factory()->create(['code' => '5271', 'slug' => 'mataram']);
+        $admin = User::factory()->withRole(RoleEnum::ADMIN)->create(['satker_id' => $satker->id]);
+        $operator = User::factory()->withRole(RoleEnum::OPERATOR)->create(['satker_id' => $satker->id]);
+        $u1 = User::factory()->withRole(RoleEnum::OPERATOR)->create(['satker_id' => $satker->id]);
+        $u2 = User::factory()->withRole(RoleEnum::OPERATOR)->create(['satker_id' => $satker->id]);
+        $u3 = User::factory()->withRole(RoleEnum::OPERATOR)->create(['satker_id' => $satker->id]);
+
+        $payload = fn (string $date): array => [
+            'duty_date' => $date,
+            'receptionist_user_id' => $u1->id,
+            'pst_officer_1_user_id' => $u2->id,
+            'pst_officer_2_user_id' => $u3->id,
+        ];
+
+        // Saturday & Sunday are rejected
+        $this->actingAs($admin)->post(route('duty-schedules.store'), $payload('2026-12-12'))
+            ->assertSessionHasErrors('duty_date');
+        $this->actingAs($admin)->post(route('duty-schedules.store'), $payload('2026-12-13'))
+            ->assertSessionHasErrors('duty_date');
+
+        // National holiday is rejected
+        Holiday::factory()->create([
+            'satker_id' => $satker->id,
+            'holiday_date' => '2026-12-25',
+            'name' => 'Hari Raya Natal',
+            'is_national' => true,
+        ]);
+        $this->actingAs($admin)->post(route('duty-schedules.store'), $payload('2026-12-25'))
+            ->assertSessionHasErrors('duty_date');
+        $this->assertSame(0, DutySchedule::withoutGlobalScopes()->count());
+
+        // Monthly holidays are exposed to the page
+        $this->actingAs($admin)
+            ->get(route('duty-schedules.index', ['month' => '2026-12']))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->has('monthlyHolidays', 1)
+                ->where('monthlyHolidays.0.date', '2026-12-25')
+                ->where('monthlyHolidays.0.name', 'Hari Raya Natal'),
+            );
+
+        // Weekday roster saved, then the weekday is flagged as holiday -> roster removed
+        $this->actingAs($admin)->post(route('duty-schedules.store'), $payload('2026-12-16'))
+            ->assertSessionHasNoErrors();
+        $this->assertSame(3, DutySchedule::withoutGlobalScopes()->whereDate('duty_date', '2026-12-16')->count());
+
+        $this->actingAs($operator)->post(route('duty-schedules.holiday.store', '2026-12-16'))->assertForbidden();
+
+        $this->actingAs($admin)
+            ->post(route('duty-schedules.holiday.store', '2026-12-16'), ['name' => 'Cuti Bersama'])
+            ->assertSessionHas('success');
+        $this->assertDatabaseHas('holidays', [
+            'satker_id' => $satker->id,
+            'name' => 'Cuti Bersama',
+            'is_national' => false,
+        ]);
+        $this->assertSame(0, DutySchedule::withoutGlobalScopes()->whereDate('duty_date', '2026-12-16')->count());
+
+        $this->actingAs($admin)->post(route('duty-schedules.store'), $payload('2026-12-16'))
+            ->assertSessionHasErrors('duty_date');
+
+        // Weekend cannot be flagged nor un-flagged
+        $this->actingAs($admin)->post(route('duty-schedules.holiday.store', '2026-12-12'))->assertSessionHas('error');
+        $this->actingAs($admin)->delete(route('duty-schedules.holiday.destroy', '2026-12-12'))->assertSessionHas('error');
+
+        // Cancel holiday flags (custom and national) -> become working days again
+        $this->actingAs($admin)
+            ->delete(route('duty-schedules.holiday.destroy', '2026-12-16'))
+            ->assertSessionHas('success');
+        $this->actingAs($admin)
+            ->delete(route('duty-schedules.holiday.destroy', '2026-12-25'))
+            ->assertSessionHas('success');
+        $this->assertSame(0, Holiday::withoutGlobalScopes()->where('satker_id', $satker->id)->count());
+
+        $this->actingAs($admin)->post(route('duty-schedules.store'), $payload('2026-12-16'))
+            ->assertSessionHasNoErrors();
+        $this->actingAs($admin)->post(route('duty-schedules.store'), $payload('2026-12-25'))
+            ->assertSessionHasNoErrors();
+        $this->assertSame(6, DutySchedule::withoutGlobalScopes()->count());
     }
 
     public function test_weekday_0745_scheduler_is_registered_and_notifies_only_on_weekdays(): void

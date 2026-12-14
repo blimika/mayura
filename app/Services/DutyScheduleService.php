@@ -7,6 +7,7 @@ use App\Enums\RoleEnum;
 use App\Enums\WaLogStatusEnum;
 use App\Enums\WaTemplateTypeEnum;
 use App\Models\DutySchedule;
+use App\Models\Holiday;
 use App\Models\Satker;
 use App\Models\Scopes\SatkerScope;
 use App\Models\User;
@@ -185,6 +186,14 @@ class DutyScheduleService
                 continue;
             }
 
+            $nonWorkingReason = $this->nonWorkingDayReason($satker, $dutyDate);
+            if ($nonWorkingReason !== null) {
+                $skipped++;
+                $errors[] = "Baris {$rowNum}: Tanggal {$dutyDate} adalah {$nonWorkingReason}, tidak ada jadwal jaga.";
+
+                continue;
+            }
+
             if ($row['receptionist'] === '' || $row['pst_officer_1'] === '' || $row['pst_officer_2'] === '') {
                 $skipped++;
                 $errors[] = "Baris {$rowNum}: Kolom Resepsionis, Petugas PST 1, dan Petugas PST 2 wajib diisi semua.";
@@ -258,6 +267,144 @@ class DutyScheduleService
             'skipped' => $skipped,
             'errors' => array_slice($errors, 0, 20),
         ];
+    }
+
+    /**
+     * Explain why a date is NOT a duty day (weekend / registered holiday), or null when it is a working day.
+     */
+    public function nonWorkingDayReason(Satker $satker, CarbonInterface|string $date): ?string
+    {
+        $carbon = $date instanceof CarbonInterface
+            ? Carbon::instance($date)
+            : Carbon::parse($date, self::DEFAULT_TIMEZONE);
+
+        if ($this->workingDayService->isWeekend($carbon)) {
+            return $carbon->isSaturday() ? 'hari Sabtu' : 'hari Minggu';
+        }
+
+        $holidayName = $this->workingDayService->holidayName($satker, $carbon);
+        if ($holidayName !== null) {
+            return "hari libur ({$holidayName})";
+        }
+
+        return null;
+    }
+
+    /**
+     * List registered holidays of a satker within a YYYY-MM month.
+     *
+     * @return list<array{id: int, date: string, name: string, is_national: bool, description: string|null}>
+     */
+    public function getMonthlyHolidays(Satker $satker, string $yearMonth): array
+    {
+        $monthStart = Carbon::createFromFormat('Y-m', $yearMonth, self::DEFAULT_TIMEZONE)?->startOfMonth()
+            ?? now(self::DEFAULT_TIMEZONE)->startOfMonth();
+        $monthEnd = $monthStart->copy()->endOfMonth();
+
+        return Holiday::withoutGlobalScope(SatkerScope::class)
+            ->where('satker_id', $satker->id)
+            ->whereBetween('holiday_date', [$monthStart->toDateString(), $monthEnd->toDateString()])
+            ->orderBy('holiday_date')
+            ->get()
+            ->map(fn (Holiday $holiday): array => [
+                'id' => $holiday->id,
+                'date' => $holiday->holiday_date->toDateString(),
+                'name' => $holiday->name,
+                'is_national' => $holiday->is_national,
+                'description' => $holiday->description,
+            ])
+            ->values()
+            ->all();
+    }
+
+    /**
+     * Flag a weekday (Mon–Fri) as a holiday for the satker. Any duty roster on that date is removed.
+     *
+     * @return array{holiday: Holiday, removed_slots: int}
+     */
+    public function markDateAsHoliday(
+        Satker $satker,
+        string $date,
+        ?string $name,
+        User $actor,
+        ?Request $request = null,
+    ): array {
+        $holidayName = $name !== null && trim($name) !== '' ? trim($name) : 'Libur Kantor';
+
+        return SatkerContext::forSatker($satker->id, function () use ($satker, $date, $holidayName, $actor, $request): array {
+            return DB::transaction(function () use ($satker, $date, $holidayName, $actor, $request): array {
+                $removedSlots = DutySchedule::withoutGlobalScope(SatkerScope::class)
+                    ->where('satker_id', $satker->id)
+                    ->whereDate('duty_date', $date)
+                    ->delete();
+
+                $holiday = Holiday::query()->create([
+                    'satker_id' => $satker->id,
+                    'holiday_date' => $date,
+                    'name' => $holidayName,
+                    'is_national' => false,
+                    'description' => 'Ditandai libur dari halaman Jadwal Petugas Jaga.',
+                    'created_by' => $actor->id,
+                ]);
+
+                WorkingDayService::clearCache($satker->id);
+
+                AuditLogger::record(
+                    $request,
+                    $actor,
+                    'MARK_DUTY_DATE_HOLIDAY',
+                    'holidays',
+                    $holiday->id,
+                    $satker->id,
+                    [
+                        'holiday_date' => $date,
+                        'name' => $holidayName,
+                        'removed_duty_slots' => $removedSlots,
+                    ],
+                );
+
+                return ['holiday' => $holiday, 'removed_slots' => $removedSlots];
+            });
+        });
+    }
+
+    /**
+     * Cancel the holiday flag on a weekday so it becomes a regular working (duty) day again.
+     *
+     * @return list<string> Names of the removed holiday entries.
+     */
+    public function cancelHolidayOnDate(
+        Satker $satker,
+        string $date,
+        User $actor,
+        ?Request $request = null,
+    ): array {
+        $holidays = Holiday::withoutGlobalScope(SatkerScope::class)
+            ->where('satker_id', $satker->id)
+            ->whereDate('holiday_date', $date)
+            ->get();
+
+        $names = [];
+        foreach ($holidays as $holiday) {
+            $names[] = $holiday->name;
+            $holiday->delete();
+        }
+
+        WorkingDayService::clearCache($satker->id);
+
+        if ($names !== []) {
+            AuditLogger::record(
+                $request,
+                $actor,
+                'CANCEL_DUTY_DATE_HOLIDAY',
+                'holidays',
+                null,
+                $satker->id,
+                ['holiday_date' => $date, 'names' => $names],
+            );
+        }
+
+        return $names;
     }
 
     /**

@@ -11,6 +11,7 @@ use App\Enums\VisitCategoryEnum;
 use App\Enums\VisitStatusEnum;
 use App\Models\Event;
 use App\Models\Feedback;
+use App\Models\Holiday;
 use App\Models\Invitation;
 use App\Models\Satker;
 use App\Models\ServiceRequest;
@@ -18,8 +19,10 @@ use App\Models\ServiceType;
 use App\Models\User;
 use App\Models\Visit;
 use App\Models\Visitor;
+use App\Services\DutyScheduleService;
 use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
 use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
@@ -321,6 +324,59 @@ class FeedbackAndAnalyticsDashboardTest extends TestCase
             ->assertInertia(fn (Assert $page) => $page
                 ->where('stats.todayVisitsCount', 3)
                 ->where('stats.feedbacksCount', 3),
+            );
+    }
+
+    public function test_dashboard_exposes_office_status_duty_coverage_and_upcoming_holidays(): void
+    {
+        $satker = Satker::factory()->create(['code' => '5271', 'slug' => 'mataram']);
+        $admin = User::factory()->withRole(RoleEnum::ADMIN)->create(['satker_id' => $satker->id]);
+        $u1 = User::factory()->withRole(RoleEnum::OPERATOR)->create(['satker_id' => $satker->id, 'full_name' => 'Ayu Resepsionis']);
+        $u2 = User::factory()->withRole(RoleEnum::OPERATOR)->create(['satker_id' => $satker->id, 'full_name' => 'Budi PST Satu']);
+        $u3 = User::factory()->withRole(RoleEnum::OPERATOR)->create(['satker_id' => $satker->id, 'full_name' => 'Citra PST Dua']);
+
+        Holiday::factory()->create([
+            'satker_id' => $satker->id,
+            'holiday_date' => '2026-12-25',
+            'name' => 'Hari Raya Natal',
+            'is_national' => true,
+        ]);
+
+        /** @var DutyScheduleService $dutyService */
+        $dutyService = app(DutyScheduleService::class);
+        // Monday 2026-12-14
+        $dutyService->saveDayRoster($satker, '2026-12-14', $u1->id, $u2->id, $u3->id, null, $admin);
+
+        // On Saturday 2026-12-12, office is closed and next working day roster (Monday 2026-12-14) is previewed
+        $this->travelTo(Carbon::parse('2026-12-12 10:00:00', DutyScheduleService::DEFAULT_TIMEZONE));
+
+        $this->actingAs($admin)
+            ->get(route('dashboard'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('dashboard')
+                ->where('officeStatus.is_working_day', false)
+                ->where('officeStatus.is_weekend', true)
+                ->where('officeStatus.is_open', false)
+                ->where('dutyScheduleSummary.holidays_in_month', 1)
+                ->where('dutyScheduleSummary.scheduled_workdays', 1)
+                ->where('dutyScheduleSummary.workdays_in_month', 22)
+                ->where('dutyScheduleSummary.upcoming_holidays.0.name', 'Hari Raya Natal')
+                ->where('dutyScheduleSummary.next_working_day_roster.date', '2026-12-14')
+                ->where('dutyScheduleSummary.next_working_day_roster.receptionist.full_name', 'Ayu Resepsionis'),
+            );
+
+        // On Monday 2026-12-14 09:00, office is open and next_working_day_roster is null
+        $this->travelTo(Carbon::parse('2026-12-14 09:00:00', DutyScheduleService::DEFAULT_TIMEZONE));
+
+        $this->actingAs($admin)
+            ->get(route('dashboard'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('dashboard')
+                ->where('officeStatus.is_working_day', true)
+                ->where('officeStatus.is_open', true)
+                ->where('dutyScheduleSummary.next_working_day_roster', null),
             );
     }
 }

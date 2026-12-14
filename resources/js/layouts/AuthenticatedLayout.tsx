@@ -16,7 +16,6 @@ import {
     LayoutGrid,
     MailPlus,
     MessageSquareText,
-    Network,
     Presentation,
     QrCode,
     Settings,
@@ -69,7 +68,6 @@ import { index as requestsIndex } from '@/routes/requests';
 import { index as satkersIndex } from '@/routes/satkers';
 import { index as serviceTypesIndex } from '@/routes/service-types';
 import { index as skdRespondentsIndex } from '@/routes/skd-respondents';
-import { index as unitsIndex } from '@/routes/units';
 import { index as usersIndex } from '@/routes/users';
 import { index as visitorsIndex } from '@/routes/visitors';
 import { index as visitsIndex } from '@/routes/visits';
@@ -237,14 +235,6 @@ export function AuthenticatedLayout({
             title: 'Satker',
             href: satkersIndex(),
             icon: Building2,
-        });
-    }
-
-    if (hasPermission('units.view')) {
-        masterNavItems.push({
-            title: 'Unit Kerja',
-            href: unitsIndex(),
-            icon: Network,
         });
     }
 

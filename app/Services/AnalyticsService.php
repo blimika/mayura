@@ -10,17 +10,20 @@ use App\Enums\RoleEnum;
 use App\Enums\ServiceCategoryEnum;
 use App\Enums\VisitCategoryEnum;
 use App\Enums\VisitStatusEnum;
+use App\Models\DutySchedule;
 use App\Models\Event;
 use App\Models\Feedback;
+use App\Models\Holiday;
 use App\Models\Invitation;
 use App\Models\Satker;
+use App\Models\Scopes\SatkerScope;
 use App\Models\ServiceRequest;
 use App\Models\ServiceType;
-use App\Models\Unit;
 use App\Models\User;
 use App\Models\Visit;
 use App\Models\Visitor;
 use App\Support\SatkerContext;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 
 class AnalyticsService
@@ -123,6 +126,12 @@ class AnalyticsService
         $todayDutyRoster = ($canViewVisits && $activeSatker instanceof Satker)
             ? $this->dutyScheduleService->getDailyRoster($activeSatker)
             : null;
+        $officeStatus = $activeSatker instanceof Satker
+            ? $this->workingDayService->getOfficeStatus($activeSatker, Carbon::now(DutyScheduleService::DEFAULT_TIMEZONE))
+            : null;
+        $dutyScheduleSummary = ($canViewVisits && $activeSatker instanceof Satker)
+            ? $this->buildDutyScheduleSummary($activeSatker)
+            : null;
 
         $serviceTimingAverages = $canViewVisits
             ? $this->buildVisitTimingAverages()
@@ -132,8 +141,6 @@ class AnalyticsService
             'stats' => [
                 'satkersCount' => ($multiSatker && $isSuperAdmin) ? Satker::query()->count() : null,
                 'activeSatkersCount' => ($multiSatker && $isSuperAdmin) ? Satker::query()->where('is_active', true)->count() : null,
-                'unitsCount' => Unit::query()->count(),
-                'pstUnitsCount' => Unit::query()->where('is_pst', true)->count(),
                 'serviceTypesCount' => ServiceType::query()->count(),
                 'usersCount' => $user->can('users.view') ? $userQuery->count() : null,
                 'visitorsCount' => $canViewVisitors ? Visitor::query()->count() : null,
@@ -182,6 +189,8 @@ class AnalyticsService
             'upcomingEvents' => $canViewEvents ? $this->buildUpcomingEvents() : [],
             'slaPerformance' => $canViewRequests ? $this->buildSlaPerformance($multiSatker) : [],
             'todayDutyRoster' => $todayDutyRoster,
+            'officeStatus' => $officeStatus,
+            'dutyScheduleSummary' => $dutyScheduleSummary,
         ];
     }
 
@@ -419,5 +428,104 @@ class AnalyticsService
                 'in_progress' => $inProgress,
             ];
         })->all());
+    }
+
+    /**
+     * Build monthly duty schedule coverage and upcoming holiday overview for the active satker.
+     *
+     * @return array{
+     *     month_label: string,
+     *     workdays_in_month: int,
+     *     scheduled_workdays: int,
+     *     holidays_in_month: int,
+     *     upcoming_holidays: list<array{
+     *         id: int,
+     *         date: string,
+     *         day: string,
+     *         month_short: string,
+     *         date_label: string,
+     *         name: string,
+     *         is_national: bool,
+     *         is_today: bool,
+     *         days_until: int
+     *     }>,
+     *     next_working_day_roster: array<string, mixed>|null
+     * }
+     */
+    private function buildDutyScheduleSummary(Satker $satker): array
+    {
+        $now = Carbon::now(DutyScheduleService::DEFAULT_TIMEZONE);
+        $todayStart = $now->copy()->startOfDay();
+        $monthStart = $now->copy()->startOfMonth();
+        $monthEnd = $now->copy()->endOfMonth();
+        $yearMonth = $now->format('Y-m');
+
+        $monthlyHolidays = $this->dutyScheduleService->getMonthlyHolidays($satker, $yearMonth);
+        $holidayDates = [];
+        foreach ($monthlyHolidays as $holiday) {
+            $holidayDates[$holiday['date']] = true;
+        }
+
+        $workdaysInMonth = 0;
+        $cursor = $monthStart->copy();
+        while ($cursor->lessThanOrEqualTo($monthEnd)) {
+            if (! $cursor->isWeekend() && ! isset($holidayDates[$cursor->toDateString()])) {
+                $workdaysInMonth++;
+            }
+            $cursor->addDay();
+        }
+
+        $scheduledDates = DutySchedule::withoutGlobalScope(SatkerScope::class)
+            ->where('satker_id', $satker->id)
+            ->whereBetween('duty_date', [$monthStart->toDateString(), $monthEnd->toDateString()])
+            ->get(['duty_date'])
+            ->map(fn (DutySchedule $row): string => $row->duty_date->toDateString())
+            ->unique()
+            ->filter(function (string $dateStr) use ($holidayDates): bool {
+                $parsed = Carbon::parse($dateStr, DutyScheduleService::DEFAULT_TIMEZONE);
+
+                return ! $parsed->isWeekend() && ! isset($holidayDates[$dateStr]);
+            })
+            ->count();
+
+        $upcomingHolidays = Holiday::withoutGlobalScope(SatkerScope::class)
+            ->where('satker_id', $satker->id)
+            ->whereDate('holiday_date', '>=', $todayStart->toDateString())
+            ->orderBy('holiday_date')
+            ->limit(3)
+            ->get()
+            ->map(function (Holiday $holiday) use ($todayStart): array {
+                $date = $holiday->holiday_date->copy()->startOfDay();
+                $date->locale('id');
+
+                return [
+                    'id' => $holiday->id,
+                    'date' => $date->toDateString(),
+                    'day' => $date->format('d'),
+                    'month_short' => $date->translatedFormat('M'),
+                    'date_label' => $date->translatedFormat('l, d F Y'),
+                    'name' => $holiday->name,
+                    'is_national' => $holiday->is_national,
+                    'is_today' => $date->isSameDay($todayStart),
+                    'days_until' => (int) $todayStart->diffInDays($date),
+                ];
+            })
+            ->values()
+            ->all();
+
+        $nextWorkingDayRoster = null;
+        if (! $this->workingDayService->isWorkingDay($satker, $now)) {
+            $nextWorkingDay = $this->workingDayService->nextWorkingDay($satker, $now);
+            $nextWorkingDayRoster = $this->dutyScheduleService->getDailyRoster($satker, $nextWorkingDay);
+        }
+
+        return [
+            'month_label' => $now->copy()->locale('id')->translatedFormat('F Y'),
+            'workdays_in_month' => $workdaysInMonth,
+            'scheduled_workdays' => $scheduledDates,
+            'holidays_in_month' => count($monthlyHolidays),
+            'upcoming_holidays' => $upcomingHolidays,
+            'next_working_day_roster' => $nextWorkingDayRoster,
+        ];
     }
 }

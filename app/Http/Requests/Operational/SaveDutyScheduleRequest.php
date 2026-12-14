@@ -5,6 +5,7 @@ namespace App\Http\Requests\Operational;
 use App\Enums\RoleEnum;
 use App\Models\Satker;
 use App\Models\User;
+use App\Services\DutyScheduleService;
 use App\Support\SatkerContext;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
@@ -68,6 +69,17 @@ class SaveDutyScheduleRequest extends FormRequest
 
             $satker = SatkerContext::current() ?? SatkerContext::primarySatker();
             if (! $satker instanceof Satker) {
+                return;
+            }
+
+            $nonWorkingReason = app(DutyScheduleService::class)
+                ->nonWorkingDayReason($satker, (string) $this->input('duty_date'));
+            if ($nonWorkingReason !== null) {
+                $validator->errors()->add(
+                    'duty_date',
+                    "Tanggal yang dipilih adalah {$nonWorkingReason}. Jadwal jaga hanya dapat diatur pada hari kerja.",
+                );
+
                 return;
             }
 

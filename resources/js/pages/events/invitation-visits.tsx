@@ -320,7 +320,6 @@ export default function InvitationVisitsIndex({
                                     {showSatkerColumn && (
                                         <th className="px-4 py-3">Satker</th>
                                     )}
-                                    <th className="px-4 py-3">Unit</th>
                                     <th className="px-4 py-3">
                                         Waktu Check-In
                                     </th>
@@ -334,7 +333,7 @@ export default function InvitationVisitsIndex({
                                 {visits.data.length === 0 ? (
                                     <tr>
                                         <td
-                                            colSpan={showSatkerColumn ? 8 : 7}
+                                            colSpan={showSatkerColumn ? 7 : 6}
                                             className="px-4 py-10 text-center text-muted-foreground"
                                         >
                                             Belum ada data kunjungan tamu
@@ -463,11 +462,6 @@ export default function InvitationVisitsIndex({
                                                             : '—'}
                                                     </td>
                                                 )}
-                                                <td className="px-4 py-3 align-top text-xs">
-                                                    {item.target_unit
-                                                        ? `${item.target_unit.code} — ${item.target_unit.name}`
-                                                        : '—'}
-                                                </td>
                                                 <td className="px-4 py-3 align-top text-xs whitespace-nowrap">
                                                     {formatRequestDateTime(
                                                         item.checkin_at,

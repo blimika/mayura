@@ -1,8 +1,10 @@
 import { Head, router, useForm } from '@inertiajs/react';
 import {
     BellRing,
+    CalendarCheck,
     CalendarClock,
     CalendarDays,
+    CalendarOff,
     CheckCircle2,
     ChevronLeft,
     ChevronRight,
@@ -61,6 +63,10 @@ import {
     notify,
     store,
 } from '@/routes/duty-schedules';
+import {
+    destroy as holidayDestroy,
+    store as holidayStore,
+} from '@/routes/duty-schedules/holiday';
 import { show as queueDisplayShow } from '@/routes/public/queue-display';
 import type { DailyDutyRoster } from '@/types';
 
@@ -69,6 +75,14 @@ type OfficerOption = {
     full_name: string;
     phone_wa: string;
     unit_name: string | null;
+};
+
+type HolidayInfo = {
+    id: number;
+    date: string;
+    name: string;
+    is_national: boolean;
+    description: string | null;
 };
 
 type Props = {
@@ -82,6 +96,8 @@ type Props = {
     todayDate: string;
     todayRoster: DailyDutyRoster;
     monthlyRosters: DailyDutyRoster[];
+    monthlyHolidays?: HolidayInfo[];
+    todayNonWorkingReason?: string | null;
     officers: OfficerOption[];
     canManage: boolean;
     importSummary?: ExcelImportSummary | null;
@@ -180,6 +196,20 @@ const buildMonthCalendarCells = (
     return cells;
 };
 
+const isWeekendYmd = (ymd: string): boolean => {
+    const [yStr, mStr, dStr] = ymd.split('-');
+    const d = new Date(Number(yStr), Number(mStr) - 1, Number(dStr));
+    if (Number.isNaN(d.getTime())) return false;
+    const dow = d.getDay();
+    return dow === 0 || dow === 6;
+};
+
+const weekendLabelYmd = (ymd: string): string => {
+    const [yStr, mStr, dStr] = ymd.split('-');
+    const d = new Date(Number(yStr), Number(mStr) - 1, Number(dStr));
+    return d.getDay() === 6 ? 'hari Sabtu' : 'hari Minggu';
+};
+
 const formatTimeShort = (iso: string | null) => {
     if (!iso) return null;
     return new Date(iso).toLocaleTimeString('id-ID', {
@@ -211,6 +241,8 @@ export default function DutySchedulesIndex({
     todayDate,
     todayRoster,
     monthlyRosters,
+    monthlyHolidays = [],
+    todayNonWorkingReason = null,
     officers,
     canManage,
     importSummary,
@@ -230,6 +262,12 @@ export default function DutySchedulesIndex({
     const [confirmDeleteDate, setConfirmDeleteDate] = useState<string | null>(
         null,
     );
+    const [markHolidayDate, setMarkHolidayDate] = useState<string | null>(null);
+    const [markHolidayName, setMarkHolidayName] = useState('Libur Kantor');
+    const [cancelHolidayDate, setCancelHolidayDate] = useState<string | null>(
+        null,
+    );
+    const [holidayProcessing, setHolidayProcessing] = useState(false);
 
     useEffect(() => {
         setMonth(activeMonth);
@@ -263,6 +301,29 @@ export default function DutySchedulesIndex({
         [activeMonth, todayDate],
     );
 
+    const holidaysByDate = useMemo(() => {
+        const map = new Map<string, HolidayInfo>();
+        monthlyHolidays.forEach((h) => map.set(h.date, h));
+        return map;
+    }, [monthlyHolidays]);
+
+    /**
+     * Alasan tanggal bukan hari jaga (Sabtu/Minggu/hari libur), atau null jika hari kerja.
+     * Data hari libur hanya tersedia untuk bulan aktif (dan hari ini).
+     */
+    const nonWorkingReasonFor = (ymd: string): string | null => {
+        if (!ymd) return null;
+        if (isWeekendYmd(ymd)) return weekendLabelYmd(ymd);
+        const holiday = holidaysByDate.get(ymd);
+        if (holiday) return `hari libur (${holiday.name})`;
+        if (ymd === todayDate && todayNonWorkingReason) {
+            return todayNonWorkingReason;
+        }
+        return null;
+    };
+
+    const todayIsNonWorking = todayNonWorkingReason !== null;
+
     const activeOfficerId =
         officerFilter !== 'all' ? Number(officerFilter) : null;
 
@@ -277,7 +338,8 @@ export default function DutySchedulesIndex({
 
     const monthStats = useMemo(() => {
         const workdaysInMonth = calendarCells.filter(
-            (c) => c.inCurrentMonth && !c.isWeekend,
+            (c) =>
+                c.inCurrentMonth && !c.isWeekend && !holidaysByDate.has(c.date),
         ).length;
         const scheduledDays = monthlyRosters.length;
         const notifiedDays = monthlyRosters.filter(
@@ -293,6 +355,7 @@ export default function DutySchedulesIndex({
         };
     }, [
         calendarCells,
+        holidaysByDate,
         monthlyRosters,
         activeOfficerId,
         filteredMonthlyRosters.length,
@@ -339,6 +402,52 @@ export default function DutySchedulesIndex({
     const openCreateModal = (targetDate = todayDate) => {
         populateFormForDate(targetDate);
         setModalOpen(true);
+    };
+
+    const openMarkHolidayDialog = (targetDate: string) => {
+        setMarkHolidayName('Libur Kantor');
+        setMarkHolidayDate(targetDate);
+    };
+
+    const handleMarkHoliday = (e: React.FormEvent) => {
+        e.preventDefault();
+        if (!markHolidayDate) return;
+
+        setHolidayProcessing(true);
+        router.post(
+            holidayStore.url(markHolidayDate),
+            { name: markHolidayName.trim() || null },
+            {
+                preserveScroll: true,
+                onSuccess: () => setMarkHolidayDate(null),
+                onFinish: () => setHolidayProcessing(false),
+            },
+        );
+    };
+
+    const handleCancelHoliday = () => {
+        if (!cancelHolidayDate) return;
+
+        setHolidayProcessing(true);
+        router.delete(holidayDestroy.url(cancelHolidayDate), {
+            preserveScroll: true,
+            onSuccess: () => setCancelHolidayDate(null),
+            onFinish: () => setHolidayProcessing(false),
+        });
+    };
+
+    const defaultScheduleDate = (): string => {
+        if (!todayIsNonWorking) return todayDate;
+        if (selectedDate && nonWorkingReasonFor(selectedDate) === null) {
+            return selectedDate;
+        }
+        const firstWorkday = calendarCells.find(
+            (c) =>
+                c.inCurrentMonth &&
+                c.date >= todayDate &&
+                nonWorkingReasonFor(c.date) === null,
+        );
+        return firstWorkday?.date ?? '';
     };
 
     const handleSaveRoster = (e: React.FormEvent) => {
@@ -389,6 +498,10 @@ export default function DutySchedulesIndex({
         null;
 
     const selectedRoster = rostersByDate.get(selectedDate) ?? null;
+    const selectedIsWeekend = isWeekendYmd(selectedDate);
+    const selectedHoliday = holidaysByDate.get(selectedDate) ?? null;
+    const selectedNonWorkingReason = nonWorkingReasonFor(selectedDate);
+    const modalNonWorkingReason = nonWorkingReasonFor(form.data.duty_date);
     const selectedPst1 =
         selectedRoster?.pst_officers.find((o) => o.slot_number === 1) ??
         selectedRoster?.pst_officers[0] ??
@@ -442,7 +555,9 @@ export default function DutySchedulesIndex({
                                 <Button
                                     size="sm"
                                     className="bg-mayura-navy text-white hover:bg-mayura-navy/90 dark:bg-mayura-teal dark:hover:bg-teal-600"
-                                    onClick={() => openCreateModal(todayDate)}
+                                    onClick={() =>
+                                        openCreateModal(defaultScheduleDate())
+                                    }
                                     data-test="open-duty-schedule-modal"
                                 >
                                     <Plus className="mr-1.5 size-4" />
@@ -501,7 +616,7 @@ export default function DutySchedulesIndex({
                                 di Display Antrian hari ini.
                             </CardDescription>
                         </div>
-                        {canManage && (
+                        {canManage && !todayIsNonWorking && (
                             <div className="flex flex-wrap gap-2">
                                 <Button
                                     type="button"
@@ -536,6 +651,18 @@ export default function DutySchedulesIndex({
                         )}
                     </CardHeader>
                     <CardContent>
+                        {todayIsNonWorking && (
+                            <div
+                                className="mb-4 flex items-center gap-2 rounded-lg border border-rose-300/60 bg-rose-50/60 px-3 py-2 text-xs text-rose-700 dark:border-rose-900 dark:bg-rose-950/20 dark:text-rose-300"
+                                data-test="today-non-working-notice"
+                            >
+                                <CalendarOff className="size-4 shrink-0" />
+                                <span>
+                                    Hari ini adalah {todayNonWorkingReason}.
+                                    Tidak ada jadwal petugas jaga.
+                                </span>
+                            </div>
+                        )}
                         <div className="grid gap-4 md:grid-cols-3">
                             {/* Slot 1: Resepsionis */}
                             <div className="rounded-xl border border-amber-300/60 bg-amber-50/40 p-4 dark:border-amber-800 dark:bg-amber-950/20">
@@ -778,6 +905,10 @@ export default function DutySchedulesIndex({
                                             <span className="inline-block size-2 rounded-full bg-mayura-navy dark:bg-slate-400" />
                                             PST 2
                                         </span>
+                                        <span className="flex items-center gap-1">
+                                            <span className="inline-block size-2 rounded-full bg-rose-400" />
+                                            Libur / Akhir Pekan
+                                        </span>
                                     </div>
                                 )}
 
@@ -849,6 +980,11 @@ export default function DutySchedulesIndex({
                                                 ) ?? roster?.pst_officers[1];
                                             const isSelected =
                                                 selectedDate === cell.date;
+                                            const cellHoliday =
+                                                holidaysByDate.get(cell.date);
+                                            const isNonWorking =
+                                                cell.isWeekend ||
+                                                cellHoliday !== undefined;
                                             const isDimmedByFilter =
                                                 activeOfficerId !== null &&
                                                 (!roster ||
@@ -891,9 +1027,11 @@ export default function DutySchedulesIndex({
                                                     className={`group flex min-h-28 flex-col justify-between p-2 text-left transition outline-none focus-visible:ring-2 focus-visible:ring-mayura-teal ${
                                                         !cell.inCurrentMonth
                                                             ? 'bg-muted/25 text-muted-foreground/60'
-                                                            : cell.isWeekend
-                                                              ? 'bg-muted/35'
-                                                              : 'bg-card hover:bg-muted/25'
+                                                            : cellHoliday
+                                                              ? 'bg-rose-50/70 dark:bg-rose-950/20'
+                                                              : cell.isWeekend
+                                                                ? 'bg-muted/35'
+                                                                : 'bg-card hover:bg-muted/25'
                                                     } ${
                                                         isSelected
                                                             ? 'ring-2 ring-mayura-teal ring-inset'
@@ -911,7 +1049,7 @@ export default function DutySchedulesIndex({
                                                             className={`inline-flex size-6 items-center justify-center rounded-full font-mono text-xs font-semibold ${
                                                                 cell.isToday
                                                                     ? 'bg-mayura-teal text-white'
-                                                                    : cell.isWeekend &&
+                                                                    : isNonWorking &&
                                                                         cell.inCurrentMonth
                                                                       ? 'text-rose-600/80 dark:text-rose-400/80'
                                                                       : 'text-foreground'
@@ -929,7 +1067,8 @@ export default function DutySchedulesIndex({
                                                                 </span>
                                                             )}
                                                             {canManage &&
-                                                                cell.inCurrentMonth && (
+                                                                cell.inCurrentMonth &&
+                                                                !isNonWorking && (
                                                                     <button
                                                                         type="button"
                                                                         onClick={(
@@ -960,6 +1099,23 @@ export default function DutySchedulesIndex({
                                                                 )}
                                                         </div>
                                                     </div>
+
+                                                    {/* Label Hari Libur */}
+                                                    {cell.inCurrentMonth &&
+                                                        cellHoliday && (
+                                                            <div
+                                                                title={
+                                                                    cellHoliday.name
+                                                                }
+                                                                className="mt-1 line-clamp-2 text-[10px] leading-tight font-medium text-rose-700 dark:text-rose-300"
+                                                                data-test={`calendar-holiday-${cell.date}`}
+                                                            >
+                                                                <CalendarOff className="mr-0.5 inline size-3 align-[-2px]" />
+                                                                {
+                                                                    cellHoliday.name
+                                                                }
+                                                            </div>
+                                                        )}
 
                                                     {/* Daftar 3 Petugas */}
                                                     {roster ? (
@@ -1025,13 +1181,21 @@ export default function DutySchedulesIndex({
                                                         </div>
                                                     ) : (
                                                         cell.inCurrentMonth &&
-                                                        !cell.isWeekend && (
+                                                        (isNonWorking ? (
+                                                            cell.isWeekend &&
+                                                            !cellHoliday && (
+                                                                <div className="mt-2 text-[10px] text-muted-foreground/60">
+                                                                    Tidak ada
+                                                                    jaga
+                                                                </div>
+                                                            )
+                                                        ) : (
                                                             <div className="mt-2 text-[10px] text-muted-foreground/60">
                                                                 {canManage
                                                                     ? 'Klik + untuk atur'
                                                                     : 'Kosong'}
                                                             </div>
-                                                        )
+                                                        ))
                                                     )}
                                                 </div>
                                             );
@@ -1062,6 +1226,26 @@ export default function DutySchedulesIndex({
                                                     Hari Ini
                                                 </Badge>
                                             )}
+                                            {selectedIsWeekend && (
+                                                <Badge
+                                                    variant="outline"
+                                                    className="border-rose-300 text-[11px] text-rose-700 dark:text-rose-300"
+                                                >
+                                                    Akhir Pekan
+                                                </Badge>
+                                            )}
+                                            {selectedHoliday && (
+                                                <Badge
+                                                    className="bg-rose-600 text-[11px] text-white"
+                                                    data-test="calendar-selected-holiday-badge"
+                                                >
+                                                    <CalendarOff className="mr-1 size-3" />
+                                                    {selectedHoliday.is_national
+                                                        ? 'Libur Nasional'
+                                                        : 'Libur'}
+                                                    : {selectedHoliday.name}
+                                                </Badge>
+                                            )}
                                             {selectedRoster?.all_notified && (
                                                 <Badge
                                                     variant="outline"
@@ -1082,61 +1266,104 @@ export default function DutySchedulesIndex({
 
                                     {canManage && (
                                         <div className="flex flex-wrap items-center gap-1.5">
-                                            <Button
-                                                type="button"
-                                                size="sm"
-                                                variant={
-                                                    selectedRoster
-                                                        ? 'outline'
-                                                        : 'default'
-                                                }
-                                                className={
-                                                    !selectedRoster
-                                                        ? 'bg-mayura-navy text-white hover:bg-mayura-navy/90 dark:bg-mayura-teal dark:hover:bg-teal-600'
-                                                        : undefined
-                                                }
-                                                onClick={() =>
-                                                    openCreateModal(
-                                                        selectedDate,
-                                                    )
-                                                }
-                                                data-test="calendar-selected-edit-btn"
-                                            >
-                                                {selectedRoster ? (
-                                                    <>
-                                                        <Pencil className="mr-1.5 size-3.5" />
-                                                        Ubah Jadwal
-                                                    </>
-                                                ) : (
-                                                    <>
-                                                        <Plus className="mr-1.5 size-3.5" />
-                                                        Atur Jadwal Tanggal Ini
-                                                    </>
-                                                )}
-                                            </Button>
-                                            {selectedRoster && (
-                                                <>
+                                            {!selectedIsWeekend &&
+                                                !selectedHoliday && (
                                                     <Button
                                                         type="button"
                                                         size="sm"
-                                                        variant="secondary"
-                                                        disabled={
-                                                            notifyingDate ===
-                                                            selectedDate
-                                                        }
+                                                        variant="outline"
+                                                        className="border-rose-300 text-rose-700 hover:bg-rose-50 hover:text-rose-800 dark:border-rose-900 dark:text-rose-300 dark:hover:bg-rose-950/30"
                                                         onClick={() =>
-                                                            handleNotifyDate(
+                                                            openMarkHolidayDialog(
                                                                 selectedDate,
                                                             )
                                                         }
-                                                        data-test="calendar-selected-notify-btn"
+                                                        data-test="calendar-selected-mark-holiday-btn"
                                                     >
-                                                        <BellRing className="mr-1.5 size-3.5 text-mayura-gold" />
-                                                        {notifyingDate ===
-                                                        selectedDate
-                                                            ? 'Mengirim...'
-                                                            : 'Kirim WA'}
+                                                        <CalendarOff className="mr-1.5 size-3.5" />
+                                                        Jadikan Hari Libur
                                                     </Button>
+                                                )}
+                                            {!selectedIsWeekend &&
+                                                selectedHoliday && (
+                                                    <Button
+                                                        type="button"
+                                                        size="sm"
+                                                        variant="outline"
+                                                        className="border-emerald-300 text-emerald-700 hover:bg-emerald-50 hover:text-emerald-800 dark:border-emerald-900 dark:text-emerald-300 dark:hover:bg-emerald-950/30"
+                                                        onClick={() =>
+                                                            setCancelHolidayDate(
+                                                                selectedDate,
+                                                            )
+                                                        }
+                                                        data-test="calendar-selected-cancel-holiday-btn"
+                                                    >
+                                                        <CalendarCheck className="mr-1.5 size-3.5" />
+                                                        Batalkan Libur
+                                                    </Button>
+                                                )}
+                                            {selectedNonWorkingReason ===
+                                                null && (
+                                                <Button
+                                                    type="button"
+                                                    size="sm"
+                                                    variant={
+                                                        selectedRoster
+                                                            ? 'outline'
+                                                            : 'default'
+                                                    }
+                                                    className={
+                                                        !selectedRoster
+                                                            ? 'bg-mayura-navy text-white hover:bg-mayura-navy/90 dark:bg-mayura-teal dark:hover:bg-teal-600'
+                                                            : undefined
+                                                    }
+                                                    onClick={() =>
+                                                        openCreateModal(
+                                                            selectedDate,
+                                                        )
+                                                    }
+                                                    data-test="calendar-selected-edit-btn"
+                                                >
+                                                    {selectedRoster ? (
+                                                        <>
+                                                            <Pencil className="mr-1.5 size-3.5" />
+                                                            Ubah Jadwal
+                                                        </>
+                                                    ) : (
+                                                        <>
+                                                            <Plus className="mr-1.5 size-3.5" />
+                                                            Atur Jadwal Tanggal
+                                                            Ini
+                                                        </>
+                                                    )}
+                                                </Button>
+                                            )}
+                                            {selectedRoster && (
+                                                <>
+                                                    {selectedNonWorkingReason ===
+                                                        null && (
+                                                        <Button
+                                                            type="button"
+                                                            size="sm"
+                                                            variant="secondary"
+                                                            disabled={
+                                                                notifyingDate ===
+                                                                selectedDate
+                                                            }
+                                                            onClick={() =>
+                                                                handleNotifyDate(
+                                                                    selectedDate,
+                                                                )
+                                                            }
+                                                            data-test="calendar-selected-notify-btn"
+                                                        >
+                                                            <BellRing className="mr-1.5 size-3.5 text-mayura-gold" />
+                                                            {notifyingDate ===
+                                                            selectedDate
+                                                                ? 'Mengirim...'
+                                                                : 'Kirim WA'}
+                                                        </Button>
+                                                    )}
                                                     <Button
                                                         type="button"
                                                         size="sm"
@@ -1235,17 +1462,21 @@ export default function DutySchedulesIndex({
                                     </div>
                                 ) : (
                                     <p className="mt-2 text-xs text-muted-foreground">
-                                        Belum ada petugas jaga yang dijadwalkan
-                                        pada tanggal ini.
+                                        {selectedNonWorkingReason !== null
+                                            ? `Tanggal ini adalah ${selectedNonWorkingReason}. Tidak ada jadwal petugas jaga.${
+                                                  selectedIsWeekend
+                                                      ? ''
+                                                      : canManage
+                                                        ? ' Klik "Batalkan Libur" untuk menjadikannya hari kerja kembali.'
+                                                        : ''
+                                              }`
+                                            : 'Belum ada petugas jaga yang dijadwalkan pada tanggal ini.'}
                                     </p>
                                 )}
                             </div>
                         </CardContent>
                     ) : (
-                        <CardContent
-                            className="p-0"
-                            data-test="duty-list-view"
-                        >
+                        <CardContent className="p-0" data-test="duty-list-view">
                             <div className="overflow-x-auto">
                                 <table className="w-full text-left text-sm">
                                     <thead className="border-y bg-muted/50 text-xs text-muted-foreground uppercase">
@@ -1301,6 +1532,10 @@ export default function DutySchedulesIndex({
                                                     const isToday =
                                                         roster.date ===
                                                         todayDate;
+                                                    const rowNonWorkingReason =
+                                                        nonWorkingReasonFor(
+                                                            roster.date,
+                                                        );
 
                                                     return (
                                                         <tr
@@ -1318,6 +1553,16 @@ export default function DutySchedulesIndex({
                                                                         <Badge className="bg-mayura-teal text-[10px] text-white">
                                                                             Hari
                                                                             Ini
+                                                                        </Badge>
+                                                                    )}
+                                                                    {rowNonWorkingReason && (
+                                                                        <Badge
+                                                                            variant="outline"
+                                                                            className="border-rose-300 text-[10px] text-rose-700 dark:text-rose-300"
+                                                                            title={`Tanggal ini adalah ${rowNonWorkingReason}`}
+                                                                        >
+                                                                            Hari
+                                                                            Libur
                                                                         </Badge>
                                                                     )}
                                                                 </div>
@@ -1402,39 +1647,44 @@ export default function DutySchedulesIndex({
                                                             {canManage && (
                                                                 <td className="px-4 py-3 text-right">
                                                                     <div className="flex flex-wrap justify-end gap-1.5">
-                                                                        <Button
-                                                                            type="button"
-                                                                            size="sm"
-                                                                            variant="outline"
-                                                                            onClick={() =>
-                                                                                openCreateModal(
-                                                                                    roster.date,
-                                                                                )
-                                                                            }
-                                                                            data-test={`edit-roster-${roster.date}`}
-                                                                        >
-                                                                            <Pencil className="mr-1 size-3.5" />
-                                                                            Edit
-                                                                        </Button>
-                                                                        <Button
-                                                                            type="button"
-                                                                            size="sm"
-                                                                            variant="secondary"
-                                                                            disabled={
-                                                                                notifyingDate ===
-                                                                                roster.date
-                                                                            }
-                                                                            onClick={() =>
-                                                                                handleNotifyDate(
-                                                                                    roster.date,
-                                                                                )
-                                                                            }
-                                                                            data-test={`notify-roster-${roster.date}`}
-                                                                        >
-                                                                            <BellRing className="mr-1 size-3.5 text-mayura-gold" />
-                                                                            Kirim
-                                                                            WA
-                                                                        </Button>
+                                                                        {rowNonWorkingReason ===
+                                                                            null && (
+                                                                            <>
+                                                                                <Button
+                                                                                    type="button"
+                                                                                    size="sm"
+                                                                                    variant="outline"
+                                                                                    onClick={() =>
+                                                                                        openCreateModal(
+                                                                                            roster.date,
+                                                                                        )
+                                                                                    }
+                                                                                    data-test={`edit-roster-${roster.date}`}
+                                                                                >
+                                                                                    <Pencil className="mr-1 size-3.5" />
+                                                                                    Edit
+                                                                                </Button>
+                                                                                <Button
+                                                                                    type="button"
+                                                                                    size="sm"
+                                                                                    variant="secondary"
+                                                                                    disabled={
+                                                                                        notifyingDate ===
+                                                                                        roster.date
+                                                                                    }
+                                                                                    onClick={() =>
+                                                                                        handleNotifyDate(
+                                                                                            roster.date,
+                                                                                        )
+                                                                                    }
+                                                                                    data-test={`notify-roster-${roster.date}`}
+                                                                                >
+                                                                                    <BellRing className="mr-1 size-3.5 text-mayura-gold" />
+                                                                                    Kirim
+                                                                                    WA
+                                                                                </Button>
+                                                                            </>
+                                                                        )}
                                                                         <Button
                                                                             type="button"
                                                                             size="sm"
@@ -1501,6 +1751,20 @@ export default function DutySchedulesIndex({
                                 data-test="duty-date-input"
                             />
                             <InputError message={form.errors.duty_date} />
+                            {modalNonWorkingReason && (
+                                <p
+                                    className="flex items-start gap-1.5 text-xs text-rose-600 dark:text-rose-400"
+                                    data-test="duty-date-non-working-warning"
+                                >
+                                    <CalendarOff className="mt-0.5 size-3.5 shrink-0" />
+                                    <span>
+                                        Tanggal ini adalah{' '}
+                                        {modalNonWorkingReason}. Jadwal jaga
+                                        hanya dapat diatur pada hari kerja
+                                        (Senin–Jumat, bukan hari libur).
+                                    </span>
+                                </p>
+                            )}
                         </div>
 
                         <div className="grid gap-2">
@@ -1634,7 +1898,11 @@ export default function DutySchedulesIndex({
                             </Button>
                             <Button
                                 type="submit"
-                                disabled={form.processing}
+                                disabled={
+                                    form.processing ||
+                                    !form.data.duty_date ||
+                                    modalNonWorkingReason !== null
+                                }
                                 data-test="save-duty-schedule-btn"
                             >
                                 {form.processing
@@ -1662,6 +1930,118 @@ export default function DutySchedulesIndex({
                 }
             />
 
+            {/* Dialog Jadikan Hari Libur */}
+            <Dialog
+                open={markHolidayDate !== null}
+                onOpenChange={(open) => {
+                    if (!open && !holidayProcessing) setMarkHolidayDate(null);
+                }}
+            >
+                <DialogContent className="sm:max-w-md">
+                    <DialogHeader>
+                        <DialogTitle className="flex items-center gap-2">
+                            <CalendarOff className="size-5 text-rose-600" />
+                            <span>Jadikan Hari Libur?</span>
+                        </DialogTitle>
+                        <DialogDescription>
+                            {markHolidayDate
+                                ? `Tanggal ${formatFullDateId(markHolidayDate)} akan ditandai sebagai hari libur sehingga tidak ada jadwal petugas jaga dan pengingat WA.`
+                                : ''}
+                        </DialogDescription>
+                    </DialogHeader>
+                    <form onSubmit={handleMarkHoliday} className="space-y-4">
+                        <div className="grid gap-2">
+                            <Label htmlFor="mark-holiday-name">
+                                Keterangan Libur
+                            </Label>
+                            <Input
+                                id="mark-holiday-name"
+                                value={markHolidayName}
+                                maxLength={150}
+                                onChange={(e) =>
+                                    setMarkHolidayName(e.target.value)
+                                }
+                                placeholder="Contoh: Cuti Bersama / Libur Kantor"
+                                data-test="mark-holiday-name-input"
+                            />
+                        </div>
+                        {markHolidayDate &&
+                            rostersByDate.has(markHolidayDate) && (
+                                <Alert variant="destructive">
+                                    <AlertDescription className="text-xs">
+                                        Tanggal ini sudah memiliki jadwal
+                                        petugas jaga. Jadwal tersebut akan
+                                        dihapus.
+                                    </AlertDescription>
+                                </Alert>
+                            )}
+                        <DialogFooter>
+                            <Button
+                                type="button"
+                                variant="outline"
+                                disabled={holidayProcessing}
+                                onClick={() => setMarkHolidayDate(null)}
+                            >
+                                Batal
+                            </Button>
+                            <Button
+                                type="submit"
+                                variant="destructive"
+                                disabled={holidayProcessing}
+                                data-test="confirm-mark-holiday-btn"
+                            >
+                                {holidayProcessing
+                                    ? 'Menyimpan...'
+                                    : 'Jadikan Libur'}
+                            </Button>
+                        </DialogFooter>
+                    </form>
+                </DialogContent>
+            </Dialog>
+
+            {/* Dialog Batalkan Libur */}
+            <Dialog
+                open={cancelHolidayDate !== null}
+                onOpenChange={(open) => {
+                    if (!open && !holidayProcessing) setCancelHolidayDate(null);
+                }}
+            >
+                <DialogContent className="sm:max-w-md">
+                    <DialogHeader>
+                        <DialogTitle className="flex items-center gap-2">
+                            <CalendarCheck className="size-5 text-emerald-600" />
+                            <span>Batalkan Hari Libur?</span>
+                        </DialogTitle>
+                        <DialogDescription>
+                            {cancelHolidayDate
+                                ? `Libur "${holidaysByDate.get(cancelHolidayDate)?.name ?? ''}" pada ${formatFullDateId(cancelHolidayDate)} akan dibatalkan dan tanggal tersebut kembali menjadi hari kerja (dapat diisi petugas jaga).`
+                                : ''}
+                        </DialogDescription>
+                    </DialogHeader>
+                    <DialogFooter>
+                        <Button
+                            type="button"
+                            variant="outline"
+                            disabled={holidayProcessing}
+                            onClick={() => setCancelHolidayDate(null)}
+                        >
+                            Batal
+                        </Button>
+                        <Button
+                            type="button"
+                            className="bg-emerald-600 text-white hover:bg-emerald-700"
+                            disabled={holidayProcessing}
+                            onClick={handleCancelHoliday}
+                            data-test="confirm-cancel-holiday-btn"
+                        >
+                            {holidayProcessing
+                                ? 'Memproses...'
+                                : 'Batalkan Libur'}
+                        </Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
+
             <ExcelImportDialog
                 open={importOpen}
                 onOpenChange={setImportOpen}
@@ -1688,7 +2068,7 @@ export default function DutySchedulesIndex({
                         note: 'Opsional. Catatan khusus untuk hari tugas tersebut.',
                     },
                 ]}
-                extraNote="Jika tanggal sudah memiliki jadwal sebelumnya, impor akan memperbarui susunan petugas pada tanggal tersebut."
+                extraNote="Jika tanggal sudah memiliki jadwal sebelumnya, impor akan memperbarui susunan petugas pada tanggal tersebut. Baris dengan tanggal Sabtu, Minggu, atau hari libur akan dilewati."
             />
         </>
     );

@@ -311,7 +311,9 @@ class ServiceHoursAndNotificationWindowTest extends TestCase
             'current_status' => RequestStatusEnum::DIPROSES,
         ]);
 
-        // Outside service hours (Wednesday 17:30 > 15:30): completion still succeeds, but NO automatic WA/Email sent
+        // Outside service hours (Wednesday 17:30 > 15:30):
+        // - Visit completion suppresses automatic feedback WA/Email
+        // - Ticket status update ALWAYS dispatches WA & Email status notification immediately
         $this->travelTo(Carbon::create(2026, 7, 8, 17, 30, 0));
 
         $this->actingAs($admin)
@@ -331,8 +333,20 @@ class ServiceHoursAndNotificationWindowTest extends TestCase
         $this->assertNull($visit->feedback_reminded_at);
         $this->assertSame(RequestStatusEnum::SELESAI, $ticket->current_status);
 
-        $this->assertSame(0, WaNotificationLog::withoutGlobalScopes()->count());
+        $this->assertSame(
+            1,
+            WaNotificationLog::withoutGlobalScopes()
+                ->where('template_type', WaTemplateTypeEnum::UPDATE_STATUS)
+                ->where('recipient_phone', '081234563001')
+                ->count(),
+        );
+        $this->assertSame(
+            0,
+            WaNotificationLog::withoutGlobalScopes()
+                ->where('template_type', WaTemplateTypeEnum::PENGINGAT_SURVEI)
+                ->count(),
+        );
         Mail::assertNotSent(FeedbackReminderMail::class);
-        Mail::assertNotSent(ServiceRequestStatusUpdatedMail::class);
+        Mail::assertSent(ServiceRequestStatusUpdatedMail::class, 1);
     }
 }

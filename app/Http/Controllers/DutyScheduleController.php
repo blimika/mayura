@@ -58,6 +58,11 @@ class DutyScheduleController extends Controller
 
         $todayRoster = $dutyScheduleService->getDailyRoster($satker);
         $monthlyRosters = $dutyScheduleService->getMonthlyRosters($satker, $activeMonth);
+        $monthlyHolidays = $dutyScheduleService->getMonthlyHolidays($satker, $activeMonth);
+        $todayNonWorkingReason = $dutyScheduleService->nonWorkingDayReason(
+            $satker,
+            now(DutyScheduleService::DEFAULT_TIMEZONE)->startOfDay(),
+        );
 
         return Inertia::render('duty-schedules/index', [
             'satker' => [
@@ -70,6 +75,8 @@ class DutyScheduleController extends Controller
             'todayDate' => now(DutyScheduleService::DEFAULT_TIMEZONE)->toDateString(),
             'todayRoster' => $todayRoster,
             'monthlyRosters' => $monthlyRosters,
+            'monthlyHolidays' => $monthlyHolidays,
+            'todayNonWorkingReason' => $todayNonWorkingReason,
             'officers' => $officers,
             'canManage' => $canManage,
             'importSummary' => $request->session()->get('importSummary'),
@@ -207,6 +214,92 @@ class DutyScheduleController extends Controller
             'success',
             "Notifikasi WhatsApp jadwal jaga tanggal {$dutyDate} berhasil dikirim ke {$result['sent']} petugas.",
         );
+    }
+
+    public function markHoliday(
+        Request $request,
+        string $dutyDate,
+        DutyScheduleService $dutyScheduleService,
+    ): RedirectResponse {
+        $actor = $this->authorizeManager($request);
+        $satker = $this->resolveSatker();
+        abort_unless($satker instanceof Satker, 404);
+
+        $validated = $request->validate([
+            'name' => ['nullable', 'string', 'max:150'],
+        ]);
+
+        $date = $this->parseDutyDate($dutyDate);
+        if ($date->isWeekend()) {
+            return back()->with('error', 'Hari Sabtu dan Minggu sudah merupakan hari libur (tidak ada jadwal jaga).');
+        }
+
+        $reason = $dutyScheduleService->nonWorkingDayReason($satker, $date);
+        if ($reason !== null) {
+            return back()->with('error', "Tanggal {$dutyDate} sudah ditandai sebagai {$reason}.");
+        }
+
+        $result = $dutyScheduleService->markDateAsHoliday(
+            $satker,
+            $date->toDateString(),
+            $validated['name'] ?? null,
+            $actor,
+            $request,
+        );
+
+        $message = "Tanggal {$dutyDate} ditandai sebagai hari libur ({$result['holiday']->name}).";
+        if ($result['removed_slots'] > 0) {
+            $message .= ' Jadwal petugas jaga pada tanggal tersebut telah dihapus.';
+        }
+
+        return back()->with('success', $message);
+    }
+
+    public function cancelHoliday(
+        Request $request,
+        string $dutyDate,
+        DutyScheduleService $dutyScheduleService,
+    ): RedirectResponse {
+        $actor = $this->authorizeManager($request);
+        $satker = $this->resolveSatker();
+        abort_unless($satker instanceof Satker, 404);
+
+        $date = $this->parseDutyDate($dutyDate);
+        if ($date->isWeekend()) {
+            return back()->with('error', 'Hari Sabtu dan Minggu tidak dapat dijadikan hari kerja jaga.');
+        }
+
+        $names = $dutyScheduleService->cancelHolidayOnDate($satker, $date->toDateString(), $actor, $request);
+
+        if ($names === []) {
+            return back()->with('error', "Tanggal {$dutyDate} bukan hari libur.");
+        }
+
+        return back()->with(
+            'success',
+            'Libur "'.implode(', ', $names)."\" pada tanggal {$dutyDate} dibatalkan. Tanggal tersebut kembali menjadi hari kerja.",
+        );
+    }
+
+    private function authorizeManager(Request $request): User
+    {
+        $actor = $request->user();
+        abort_unless(
+            $actor instanceof User && $actor->hasAnyRole([RoleEnum::SUPER_ADMIN->value, RoleEnum::ADMIN->value]),
+            403,
+        );
+
+        return $actor;
+    }
+
+    private function parseDutyDate(string $dutyDate): Carbon
+    {
+        abort_unless(preg_match('/^\d{4}-\d{2}-\d{2}$/', $dutyDate) === 1, 404);
+
+        $date = Carbon::createFromFormat('Y-m-d', $dutyDate, DutyScheduleService::DEFAULT_TIMEZONE);
+        abort_unless($date instanceof Carbon && $date->toDateString() === $dutyDate, 404);
+
+        return $date->startOfDay();
     }
 
     private function resolveSatker(): ?Satker

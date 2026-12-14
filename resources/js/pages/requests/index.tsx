@@ -49,7 +49,6 @@ import { assign, index, sendSkd, show, updateStatus } from '@/routes/requests';
 import type {
     PaginatedData,
     PublicEmployeeOption,
-    PublicUnitOption,
     RequestStatus,
     SelectOption,
     ServiceRequestListItem,
@@ -62,11 +61,9 @@ type Props = {
     filters: {
         search: string;
         status: string;
-        unit_id: string;
         sla: string;
     };
     statuses: SelectOption[];
-    units: PublicUnitOption[];
     employees: PublicEmployeeOption[];
 };
 
@@ -75,12 +72,10 @@ export default function ServiceRequestsIndex({
     stats,
     filters,
     statuses,
-    units,
     employees,
 }: Props) {
     const [search, setSearch] = useState(filters.search);
     const [statusFilter, setStatusFilter] = useState(filters.status || 'all');
-    const [unitFilter, setUnitFilter] = useState(filters.unit_id || 'all');
     const [slaFilter, setSlaFilter] = useState(filters.sla || 'all');
 
     const [drawerItem, setDrawerItem] = useState<ServiceRequestListItem | null>(
@@ -108,7 +103,6 @@ export default function ServiceRequestsIndex({
     };
 
     const assignForm = useForm({
-        assigned_unit_id: '',
         assigned_to: '',
         internal_note: '',
     });
@@ -125,13 +119,11 @@ export default function ServiceRequestsIndex({
         overrides: Partial<{
             search: string;
             status: string;
-            unit_id: string;
             sla: string;
         }> = {},
     ) => {
         const nextSearch = overrides.search ?? search;
         const nextStatus = overrides.status ?? statusFilter;
-        const nextUnit = overrides.unit_id ?? unitFilter;
         const nextSla = overrides.sla ?? slaFilter;
 
         router.get(
@@ -139,7 +131,6 @@ export default function ServiceRequestsIndex({
                 query: {
                     ...(nextSearch.trim() ? { search: nextSearch.trim() } : {}),
                     ...(nextStatus !== 'all' ? { status: nextStatus } : {}),
-                    ...(nextUnit !== 'all' ? { unit_id: nextUnit } : {}),
                     ...(nextSla !== 'all' ? { sla: nextSla } : {}),
                 },
             }),
@@ -156,9 +147,6 @@ export default function ServiceRequestsIndex({
         setDrawerSection(section);
 
         assignForm.setData({
-            assigned_unit_id: item.assigned_unit
-                ? String(item.assigned_unit.id)
-                : '',
             assigned_to: item.assignee ? String(item.assignee.id) : '',
             internal_note: '',
         });
@@ -183,9 +171,6 @@ export default function ServiceRequestsIndex({
 
         assignForm.transform((data) => ({
             ...data,
-            assigned_unit_id: data.assigned_unit_id
-                ? Number(data.assigned_unit_id)
-                : null,
             assigned_to: data.assigned_to ? Number(data.assigned_to) : null,
         }));
 
@@ -208,24 +193,10 @@ export default function ServiceRequestsIndex({
         });
     };
 
-    const drawerUnits = drawerItem
-        ? units.filter(
-              (u) => !u.satker_id || u.satker_id === drawerItem.satker_id,
-          )
-        : [];
     const drawerEmployees = drawerItem
-        ? employees.filter((emp) => {
-              if (emp.satker_id && emp.satker_id !== drawerItem.satker_id) {
-                  return false;
-              }
-              if (
-                  assignForm.data.assigned_unit_id &&
-                  emp.unit_id !== Number(assignForm.data.assigned_unit_id)
-              ) {
-                  return false;
-              }
-              return true;
-          })
+        ? employees.filter(
+              (emp) => !emp.satker_id || emp.satker_id === drawerItem.satker_id,
+          )
         : [];
 
     const requiresPublicNote =
@@ -311,7 +282,7 @@ export default function ServiceRequestsIndex({
                             }}
                             className="grid gap-3 md:grid-cols-12"
                         >
-                            <div className="relative md:col-span-4">
+                            <div className="relative md:col-span-5">
                                 <Search className="absolute top-2.5 left-3 size-4 text-muted-foreground" />
                                 <Input
                                     value={search}
@@ -349,37 +320,7 @@ export default function ServiceRequestsIndex({
                                 </Select>
                             </div>
 
-                            <div className="md:col-span-2">
-                                <Select
-                                    value={unitFilter}
-                                    onValueChange={(value) => {
-                                        setUnitFilter(value);
-                                        applyFilters({ unit_id: value });
-                                    }}
-                                >
-                                    <SelectTrigger data-test="request-unit-filter">
-                                        <SelectValue placeholder="Unit" />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                        <SelectItem value="all">
-                                            Semua Unit
-                                        </SelectItem>
-                                        <SelectItem value="unassigned">
-                                            Belum Disposisi
-                                        </SelectItem>
-                                        {units.map((u) => (
-                                            <SelectItem
-                                                key={u.id}
-                                                value={String(u.id)}
-                                            >
-                                                {u.code} · {u.name}
-                                            </SelectItem>
-                                        ))}
-                                    </SelectContent>
-                                </Select>
-                            </div>
-
-                            <div className="md:col-span-2">
+                            <div className="md:col-span-3">
                                 <Select
                                     value={slaFilter}
                                     onValueChange={(value) => {
@@ -434,7 +375,7 @@ export default function ServiceRequestsIndex({
                                             Pemohon &amp; Layanan
                                         </th>
                                         <th className="px-4 py-3">
-                                            Unit &amp; PIC
+                                            Penanggung Jawab (PIC)
                                         </th>
                                         <th className="px-4 py-3">
                                             Target SLA
@@ -518,18 +459,11 @@ export default function ServiceRequestsIndex({
                                                 </td>
 
                                                 <td className="px-4 py-3 align-top text-xs">
-                                                    {item.assigned_unit ? (
+                                                    {item.assignee ? (
                                                         <div className="font-medium">
                                                             {
-                                                                item
-                                                                    .assigned_unit
-                                                                    .code
-                                                            }{' '}
-                                                            ·{' '}
-                                                            {
-                                                                item
-                                                                    .assigned_unit
-                                                                    .name
+                                                                item.assignee
+                                                                    .full_name
                                                             }
                                                         </div>
                                                     ) : (
@@ -537,12 +471,6 @@ export default function ServiceRequestsIndex({
                                                             Belum Disposisi
                                                         </Badge>
                                                     )}
-                                                    <div className="mt-1 text-muted-foreground">
-                                                        PIC:{' '}
-                                                        {item.assignee
-                                                            ?.full_name ??
-                                                            'Belum ditentukan'}
-                                                    </div>
                                                 </td>
 
                                                 <td className="px-4 py-3 align-top text-xs">
@@ -775,7 +703,7 @@ export default function ServiceRequestsIndex({
                                             }
                                         >
                                             <UserCog className="mr-1.5 size-3.5" />
-                                            Disposisi Unit/PIC
+                                            Disposisi PIC
                                         </Button>
                                     )}
                                     {drawerItem.can_update_status &&
@@ -837,16 +765,12 @@ export default function ServiceRequestsIndex({
                                         </div>
                                         <div>
                                             <dt className="text-xs text-muted-foreground">
-                                                Unit &amp; PIC Saat Ini
+                                                Penanggung Jawab (PIC)
                                             </dt>
                                             <dd className="font-medium">
-                                                {drawerItem.assigned_unit
-                                                    ? `${drawerItem.assigned_unit.code} · ${drawerItem.assigned_unit.name}`
-                                                    : 'Belum Disposisi'}{' '}
-                                                ·{' '}
                                                 {drawerItem.assignee
                                                     ?.full_name ??
-                                                    'Belum ada PIC'}
+                                                    'Belum Disposisi'}
                                             </dd>
                                         </div>
                                         <div>
@@ -924,60 +848,6 @@ export default function ServiceRequestsIndex({
                                             className="space-y-4"
                                         >
                                             <div className="grid gap-2">
-                                                <Label htmlFor="drawer-assign-unit">
-                                                    Unit Kerja Tujuan
-                                                </Label>
-                                                <Select
-                                                    value={
-                                                        assignForm.data
-                                                            .assigned_unit_id ||
-                                                        'none'
-                                                    }
-                                                    onValueChange={(value) =>
-                                                        assignForm.setData(
-                                                            (prev) => ({
-                                                                ...prev,
-                                                                assigned_unit_id:
-                                                                    value ===
-                                                                    'none'
-                                                                        ? ''
-                                                                        : value,
-                                                                assigned_to: '',
-                                                            }),
-                                                        )
-                                                    }
-                                                >
-                                                    <SelectTrigger id="drawer-assign-unit">
-                                                        <SelectValue placeholder="Pilih unit kerja" />
-                                                    </SelectTrigger>
-                                                    <SelectContent>
-                                                        <SelectItem value="none">
-                                                            Belum ditentukan
-                                                        </SelectItem>
-                                                        {drawerUnits.map(
-                                                            (u) => (
-                                                                <SelectItem
-                                                                    key={u.id}
-                                                                    value={String(
-                                                                        u.id,
-                                                                    )}
-                                                                >
-                                                                    {u.code} ·{' '}
-                                                                    {u.name}
-                                                                </SelectItem>
-                                                            ),
-                                                        )}
-                                                    </SelectContent>
-                                                </Select>
-                                                <InputError
-                                                    message={
-                                                        assignForm.errors
-                                                            .assigned_unit_id
-                                                    }
-                                                />
-                                            </div>
-
-                                            <div className="grid gap-2">
                                                 <Label htmlFor="drawer-assign-pic">
                                                     Pegawai Penanggung Jawab
                                                     (PIC)
@@ -1045,7 +915,7 @@ export default function ServiceRequestsIndex({
                                                         )
                                                     }
                                                     rows={3}
-                                                    placeholder="Arahan internal untuk unit / PIC..."
+                                                    placeholder="Arahan internal untuk PIC..."
                                                     className="flex w-full rounded-xl border border-input bg-transparent px-3 py-2 text-sm shadow-xs placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
                                                 />
                                                 <InputError

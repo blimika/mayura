@@ -95,9 +95,12 @@ export type TrackingTimelineData = {
         name: string;
         sla_days: number;
     } | null;
-    assigned_unit: {
+    assigned_unit?: {
         code: string;
         name: string;
+    } | null;
+    assignee?: {
+        full_name: string;
     } | null;
     logs: RequestTrackingLogItem[];
 };
@@ -272,17 +275,24 @@ export function TrackingTimeline({
 
                 <CardContent className="space-y-6">
                     {/* Ringkasan Metadata */}
-                    <dl className="grid gap-4 rounded-xl border bg-muted/30 p-4 text-sm sm:grid-cols-2 lg:grid-cols-4">
-                        <div>
-                            <dt className="text-xs text-muted-foreground">
-                                Unit Pemroses
-                            </dt>
-                            <dd className="mt-0.5 font-semibold">
-                                {ticket.assigned_unit
-                                    ? `${ticket.assigned_unit.code} · ${ticket.assigned_unit.name}`
-                                    : 'Menunggu Disposisi PST'}
-                            </dd>
-                        </div>
+                    <dl
+                        className={`grid gap-4 rounded-xl border bg-muted/30 p-4 text-sm sm:grid-cols-2 ${
+                            showInternalDetails
+                                ? 'lg:grid-cols-4'
+                                : 'lg:grid-cols-3'
+                        }`}
+                    >
+                        {showInternalDetails && (
+                            <div>
+                                <dt className="text-xs text-muted-foreground">
+                                    Penanggung Jawab (PIC)
+                                </dt>
+                                <dd className="mt-0.5 font-semibold">
+                                    {ticket.assignee?.full_name ??
+                                        'Menunggu Disposisi'}
+                                </dd>
+                            </div>
+                        )}
                         <div>
                             <dt className="text-xs text-muted-foreground">
                                 Tanggal Pengajuan

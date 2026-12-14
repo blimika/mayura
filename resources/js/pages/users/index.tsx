@@ -87,7 +87,6 @@ export default function UsersIndex({
     filters,
     roles,
     satkers,
-    units,
     defaultSatkerId,
     importSummary,
 }: Props) {
@@ -142,16 +141,6 @@ export default function UsersIndex({
             { preserveState: true, replace: true },
         );
     };
-
-    const filteredUnits = units.filter((unit) => {
-        if (form.data.role === 'super_admin') {
-            return false;
-        }
-        if (!form.data.satker_id) {
-            return true;
-        }
-        return String(unit.satker_id) === form.data.satker_id;
-    });
 
     const openCreate = () => {
         setEditingItem(null);
@@ -230,8 +219,7 @@ export default function UsersIndex({
                             <span>Pegawai & Hak Akses</span>
                         </h1>
                         <p className="text-sm text-muted-foreground">
-                            Kelola akun pegawai, NIP, penempatan unit kerja, dan
-                            peran Spatie RBAC.
+                            Kelola akun pegawai, NIP, dan peran Spatie RBAC.
                         </p>
                     </div>
                     {canCreate && (
@@ -336,7 +324,6 @@ export default function UsersIndex({
                                     {showSatkerSelector && (
                                         <th className="px-4 py-3">Satker</th>
                                     )}
-                                    <th className="px-4 py-3">Unit Kerja</th>
                                     <th className="px-4 py-3">Peran</th>
                                     <th className="px-4 py-3">Status</th>
                                     <th className="px-4 py-3">
@@ -351,7 +338,7 @@ export default function UsersIndex({
                                 {users.data.length === 0 ? (
                                     <tr>
                                         <td
-                                            colSpan={showSatkerSelector ? 8 : 7}
+                                            colSpan={showSatkerSelector ? 7 : 6}
                                             className="px-4 py-8 text-center text-muted-foreground"
                                         >
                                             Belum ada akun pegawai yang sesuai.
@@ -385,11 +372,6 @@ export default function UsersIndex({
                                                         : 'Lintas Satker'}
                                                 </td>
                                             )}
-                                            <td className="px-4 py-3 text-xs">
-                                                {item.unit
-                                                    ? `${item.unit.code} — ${item.unit.name}`
-                                                    : '—'}
-                                            </td>
                                             <td className="px-4 py-3 whitespace-nowrap">
                                                 <Badge variant="outline">
                                                     {item.role_label ??
@@ -583,38 +565,6 @@ export default function UsersIndex({
                                 />
                                 <InputError message={form.errors.nip} />
                             </div>
-
-                            {form.data.role !== 'super_admin' && (
-                                <div className="grid gap-2">
-                                    <Label htmlFor="user-unit">
-                                        Unit Kerja
-                                    </Label>
-                                    <Select
-                                        value={form.data.unit_id}
-                                        onValueChange={(value) =>
-                                            form.setData('unit_id', value)
-                                        }
-                                    >
-                                        <SelectTrigger id="user-unit">
-                                            <SelectValue placeholder="Pilih Unit" />
-                                        </SelectTrigger>
-                                        <SelectContent>
-                                            <SelectItem value="none">
-                                                Tanpa Unit Spesifik
-                                            </SelectItem>
-                                            {filteredUnits.map((unit) => (
-                                                <SelectItem
-                                                    key={unit.id}
-                                                    value={String(unit.id)}
-                                                >
-                                                    {unit.code} — {unit.name}
-                                                </SelectItem>
-                                            ))}
-                                        </SelectContent>
-                                    </Select>
-                                    <InputError message={form.errors.unit_id} />
-                                </div>
-                            )}
                         </div>
 
                         <div className="grid gap-4 sm:grid-cols-2">
