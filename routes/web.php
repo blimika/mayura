@@ -113,9 +113,14 @@ Route::middleware(['auth', 'verified', 'password.changed', 'satker.context'])->g
         Route::get('visitors', [VisitorController::class, 'index'])
             ->name('visitors.index');
         Route::get('visitors/{visitor}', [VisitorController::class, 'show'])
+            ->whereNumber('visitor')
             ->name('visitors.show');
         Route::put('visitors/{visitor}', [VisitorController::class, 'update'])
+            ->whereNumber('visitor')
             ->name('visitors.update');
+        Route::delete('visitors/{visitor}', [VisitorController::class, 'destroy'])
+            ->whereNumber('visitor')
+            ->name('visitors.destroy');
 
         Route::get('visits', [VisitController::class, 'index'])
             ->name('visits.index');
@@ -149,6 +154,8 @@ Route::middleware(['auth', 'verified', 'password.changed', 'satker.context'])->g
             ->name('duty-schedules.import');
         Route::post('duty-schedules', [DutyScheduleController::class, 'store'])
             ->name('duty-schedules.store');
+        Route::patch('duty-schedules/reminder-time', [DutyScheduleController::class, 'updateReminderTime'])
+            ->name('duty-schedules.reminder-time.update');
         Route::delete('duty-schedules/{dutyDate}', [DutyScheduleController::class, 'destroy'])
             ->where('dutyDate', '\d{4}-\d{2}-\d{2}')
             ->name('duty-schedules.destroy');
@@ -287,6 +294,9 @@ Route::middleware(['auth', 'verified', 'password.changed', 'satker.context'])->g
             ->whereNumber('serviceRequest')
             ->whereIn('type', ['attachment', 'result'])
             ->name('requests.file');
+        Route::delete('requests/{serviceRequest}', [ServiceRequestController::class, 'destroy'])
+            ->whereNumber('serviceRequest')
+            ->name('requests.destroy');
 
         Route::get('skd-respondents', [SkdRespondentController::class, 'index'])
             ->name('skd-respondents.index');
@@ -320,6 +330,9 @@ Route::middleware(['auth', 'verified', 'password.changed', 'satker.context'])->g
 Route::get('undangan/qr/{token}.png', [InvitationController::class, 'publicQrPng'])
     ->where('token', '[A-Za-z0-9]{40}')
     ->name('public.invitations.qr-png');
+Route::get('undangan/dokumen/{token}', [InvitationController::class, 'publicOfficialDocument'])
+    ->where('token', '[A-Za-z0-9]{40}')
+    ->name('public.invitations.official-document');
 Route::get('undangan/konfirmasi/{eventCode}', [PublicEventConfirmationController::class, 'show'])
     ->name('public.event-confirmation.show');
 Route::post('undangan/konfirmasi/{eventCode}', [PublicEventConfirmationController::class, 'store'])

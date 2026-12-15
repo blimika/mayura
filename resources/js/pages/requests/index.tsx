@@ -16,10 +16,12 @@ import {
     Send,
     Star,
     Ticket,
+    Trash2,
     UserCog,
 } from 'lucide-react';
 import { useState } from 'react';
 import { toast } from 'sonner';
+import { ConfirmDeleteDialog } from '@/components/confirm-delete-dialog';
 import InputError from '@/components/input-error';
 import { PaginationBar } from '@/components/pagination-bar';
 import { Badge } from '@/components/ui/badge';
@@ -52,6 +54,7 @@ import { dashboard } from '@/routes';
 import {
     assign,
     claim,
+    destroy as destroyRequest,
     index,
     remindFeedback,
     sendSkd,
@@ -88,6 +91,8 @@ export default function ServiceRequestsIndex({
 }: Props) {
     const [search, setSearch] = useState(filters.search);
     const [statusFilter, setStatusFilter] = useState(filters.status || 'all');
+    const [deletingItem, setDeletingItem] =
+        useState<ServiceRequestListItem | null>(null);
     const [slaFilter, setSlaFilter] = useState(filters.sla || 'all');
 
     const [drawerItem, setDrawerItem] = useState<ServiceRequestListItem | null>(
@@ -757,6 +762,22 @@ export default function ServiceRequestsIndex({
                                                                 <ArrowUpRight className="ml-1 size-3.5" />
                                                             </Link>
                                                         </Button>
+                                                        {item.can_delete && (
+                                                            <Button
+                                                                type="button"
+                                                                variant="ghost"
+                                                                size="icon"
+                                                                onClick={() =>
+                                                                    setDeletingItem(
+                                                                        item,
+                                                                    )
+                                                                }
+                                                                title="Hapus Tiket Layanan"
+                                                                data-test={`delete-request-${item.id}`}
+                                                            >
+                                                                <Trash2 className="size-4 text-destructive" />
+                                                            </Button>
+                                                        )}
                                                     </div>
                                                 </td>
                                             </tr>
@@ -1382,6 +1403,18 @@ export default function ServiceRequestsIndex({
                     )}
                 </SheetContent>
             </Sheet>
+
+            <ConfirmDeleteDialog
+                open={deletingItem !== null}
+                onOpenChange={(open) => {
+                    if (!open) setDeletingItem(null);
+                }}
+                title="Hapus Tiket Layanan"
+                description={`Yakin ingin menghapus tiket ${deletingItem?.ticket_number ?? ''} (${deletingItem?.subject ?? ''}) beserta seluruh riwayat pelacakannya?`}
+                deleteUrl={
+                    deletingItem ? destroyRequest.url(deletingItem.id) : null
+                }
+            />
         </>
     );
 }

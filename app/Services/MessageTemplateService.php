@@ -40,7 +40,8 @@ class MessageTemplateService
                         ."Waktu: {{event_time}} WITA\n"
                         ."Lokasi: {{event_location}}\n\n"
                         ."Kode Undangan: {{invite_code}}\n"
-                        .'Mohon tunjukkan gambar QR Code terlampir atau Kode Undangan di meja resepsionis saat hadir.',
+                        .'Mohon tunjukkan gambar QR Code terlampir atau Kode Undangan di meja resepsionis saat hadir.'
+                        .'{{official_invitation_section}}',
                     'placeholders' => [
                         ['key' => 'app_name', 'label' => 'Nama Aplikasi', 'sample' => 'MAYURA'],
                         ['key' => 'satker_code', 'label' => 'Kode Satker', 'sample' => '5271'],
@@ -55,6 +56,8 @@ class MessageTemplateService
                         ['key' => 'event_time', 'label' => 'Rentang Waktu', 'sample' => '09:00 - 12:00'],
                         ['key' => 'event_location', 'label' => 'Lokasi Kegiatan', 'sample' => 'Aula BPS Kota Mataram'],
                         ['key' => 'invite_code', 'label' => 'Kode Undangan', 'sample' => 'MAT-8K49'],
+                        ['key' => 'official_invitation_url', 'label' => 'Link PDF Undangan Resmi', 'sample' => 'https://mayura.bps.go.id/undangan/dokumen/contoh-token'],
+                        ['key' => 'official_invitation_section', 'label' => 'Blok Link Undangan Resmi (otomatis jika file diunggah)', 'sample' => "\n\nSurat Undangan Resmi (PDF): https://mayura.bps.go.id/undangan/dokumen/contoh-token"],
                     ],
                 ],
                 WaTemplateTypeEnum::KUNJUNGAN_BARU->value => [

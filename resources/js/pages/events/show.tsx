@@ -315,6 +315,12 @@ export default function EventShow({
         reqAddForm.data.title.toLowerCase().includes('foto');
 
     const requirements = event.requirements ?? [];
+    const officialInvitationReq = requirements.find(
+        (req) =>
+            (req.category.toUpperCase() === 'UNDANGAN_RESMI' ||
+                req.title.toLowerCase().includes('undangan resmi')) &&
+            Boolean(req.download_url),
+    );
     const reqTotal = requirements.length;
     const reqUploaded = requirements.filter((r) => r.is_uploaded).length;
     const postEventRequirements = requirements.filter(
@@ -2041,22 +2047,21 @@ export default function EventShow({
                                                             Kirim
                                                         </Button>
                                                     )}
-                                                    {canDeleteInvitation &&
-                                                        item.checkin_status ===
-                                                            'BELUM_HADIR' && (
-                                                            <Button
-                                                                variant="ghost"
-                                                                size="icon"
-                                                                onClick={() =>
-                                                                    setDeletingItem(
-                                                                        item,
-                                                                    )
-                                                                }
-                                                                title="Hapus Peserta"
-                                                            >
-                                                                <Trash2 className="size-4 text-destructive" />
-                                                            </Button>
-                                                        )}
+                                                    {canDeleteInvitation && (
+                                                        <Button
+                                                            variant="ghost"
+                                                            size="icon"
+                                                            onClick={() =>
+                                                                setDeletingItem(
+                                                                    item,
+                                                                )
+                                                            }
+                                                            title="Hapus Peserta"
+                                                            data-test={`delete-invitation-${item.id}`}
+                                                        >
+                                                            <Trash2 className="size-4 text-destructive" />
+                                                        </Button>
+                                                    )}
                                                 </div>
                                             </td>
                                         </tr>
@@ -2096,6 +2101,13 @@ export default function EventShow({
                                 Pilih cepat:
                             </span>
                             {[
+                                {
+                                    label: 'Undangan Resmi',
+                                    title: 'Undangan Resmi',
+                                    category: 'UNDANGAN_RESMI',
+                                    stage: 'PRE_EVENT' as EventRequirementStage,
+                                    is_required: true,
+                                },
                                 {
                                     label: 'Dokumentasi Foto',
                                     title: 'Dokumentasi Foto / Laporan',
@@ -3181,6 +3193,19 @@ export default function EventShow({
                                     pengiriman sekarang?
                                 </>
                             ) : null}
+                            {officialInvitationReq && (
+                                <span className="mt-2 block rounded-md border border-emerald-300/70 bg-emerald-50/70 px-2.5 py-1.5 text-xs text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-300">
+                                    Link PDF{' '}
+                                    <strong>
+                                        {officialInvitationReq.title}
+                                    </strong>
+                                    {officialInvitationReq.original_filename
+                                        ? ` (${officialInvitationReq.original_filename})`
+                                        : ''}{' '}
+                                    akan otomatis dilampirkan pada pesan
+                                    WhatsApp.
+                                </span>
+                            )}
                         </DialogDescription>
                     </DialogHeader>
                     <DialogFooter className="gap-2 sm:gap-2">
@@ -3215,7 +3240,11 @@ export default function EventShow({
                     if (!open) setDeletingItem(null);
                 }}
                 title="Hapus Peserta Undangan"
-                description={`Yakin ingin menghapus ${deletingItem?.invitee_name ?? ''} dari daftar undangan?`}
+                description={
+                    deletingItem?.checkin_status === 'HADIR'
+                        ? `Yakin ingin menghapus ${deletingItem.invitee_name} dari daftar undangan? Data kehadiran (check-in), tanda tangan, dan catatan kunjungan undangan peserta ini juga akan dihapus.`
+                        : `Yakin ingin menghapus ${deletingItem?.invitee_name ?? ''} dari daftar undangan?`
+                }
                 deleteUrl={
                     deletingItem ? destroyInvitation.url(deletingItem.id) : null
                 }

@@ -12,10 +12,12 @@ import {
     RefreshCw,
     Send,
     Star,
+    Trash2,
     UserCog,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
+import { ConfirmDeleteDialog } from '@/components/confirm-delete-dialog';
 import InputError from '@/components/input-error';
 import { TrackingTimeline } from '@/components/TrackingTimeline';
 import { Badge } from '@/components/ui/badge';
@@ -46,6 +48,7 @@ import { index as publicTrackingIndex } from '@/routes/public/tracking';
 import {
     assign,
     claim,
+    destroy as destroyRequest,
     file as requestFileRoute,
     index as requestsIndex,
     remindFeedback,
@@ -72,6 +75,7 @@ type Props = {
         upload_result: boolean;
         send_skd?: boolean;
         remind_feedback?: boolean;
+        delete?: boolean;
     };
 };
 
@@ -162,6 +166,7 @@ export default function ServiceRequestShow({
     const [sendingSkd, setSendingSkd] = useState(false);
     const [remindingFeedback, setRemindingFeedback] = useState(false);
     const [claiming, setClaiming] = useState(false);
+    const [deleteOpen, setDeleteOpen] = useState(false);
 
     const handleRemindFeedback = () => {
         setRemindingFeedback(true);
@@ -349,6 +354,18 @@ export default function ServiceRequestShow({
                                     <ExternalLink className="mr-1.5 size-4" />
                                     Halaman Lacak Publik
                                 </a>
+                            </Button>
+                        )}
+                        {can.delete && (
+                            <Button
+                                type="button"
+                                variant="destructive"
+                                size="sm"
+                                onClick={() => setDeleteOpen(true)}
+                                data-test="show-delete-request-btn"
+                            >
+                                <Trash2 className="mr-1.5 size-4" />
+                                Hapus Tiket
                             </Button>
                         )}
                     </div>
@@ -554,9 +571,14 @@ export default function ServiceRequestShow({
                                 <CardDescription>
                                     {can.assign
                                         ? 'Tentukan pegawai penanggung jawab (PIC) pemroses tiket atau ambil sendiri.'
-                                        : can.claim
-                                          ? 'Ambil tiket ini untuk mulai memproses, atau tunggu disposisi dari Admin.'
-                                          : 'Penugasan atau pemindahan PIC tiket ditetapkan oleh Admin Satker.'}
+                                        : serviceRequest.current_status ===
+                                                'SELESAI' ||
+                                            serviceRequest.current_status ===
+                                                'DITOLAK'
+                                          ? 'Tiket sudah berstatus final sehingga tidak dapat didisposisikan lagi.'
+                                          : can.claim
+                                            ? 'Ambil tiket ini untuk mulai memproses, atau tunggu disposisi dari Admin.'
+                                            : 'Penugasan atau pemindahan PIC tiket ditetapkan oleh Admin Satker.'}
                                 </CardDescription>
                             </CardHeader>
                             <CardContent>
@@ -922,6 +944,14 @@ export default function ServiceRequestShow({
                     </div>
                 </div>
             </div>
+
+            <ConfirmDeleteDialog
+                open={deleteOpen}
+                onOpenChange={setDeleteOpen}
+                title="Hapus Tiket Layanan"
+                description={`Yakin ingin menghapus tiket ${serviceRequest.ticket_number} (${serviceRequest.subject}) beserta seluruh riwayat pelacakannya?`}
+                deleteUrl={destroyRequest.url(serviceRequest.id)}
+            />
         </>
     );
 }

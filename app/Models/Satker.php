@@ -29,6 +29,7 @@ use Illuminate\Support\Carbon;
  * @property string|null $bps_website_url
  * @property string $service_start_time
  * @property string $service_end_time
+ * @property string $duty_reminder_time
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  */
@@ -51,6 +52,7 @@ use Illuminate\Support\Carbon;
     'bps_website_url',
     'service_start_time',
     'service_end_time',
+    'duty_reminder_time',
 ])]
 class Satker extends Model
 {

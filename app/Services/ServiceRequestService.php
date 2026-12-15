@@ -156,6 +156,12 @@ class ServiceRequestService
                 $publicNote,
                 $request,
             ): ServiceRequest {
+                if ($serviceRequest->current_status->isTerminal()) {
+                    throw ValidationException::withMessages([
+                        'ticket' => ['Tiket yang sudah berstatus final (Selesai/Ditolak) tidak dapat didisposisikan lagi.'],
+                    ]);
+                }
+
                 $assignee = $assignedToId !== null
                     ? User::query()->where('satker_id', $satker->id)->find($assignedToId)
                     : null;

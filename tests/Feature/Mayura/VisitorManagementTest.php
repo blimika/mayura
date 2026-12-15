@@ -7,12 +7,17 @@ use App\Enums\InstitutionTypeEnum;
 use App\Enums\OccupationEnum;
 use App\Enums\RoleEnum;
 use App\Enums\ServiceCategoryEnum;
+use App\Models\Event;
+use App\Models\Invitation;
 use App\Models\Satker;
+use App\Models\ServiceRequest;
 use App\Models\ServiceType;
 use App\Models\User;
+use App\Models\Visit;
 use App\Models\Visitor;
 use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Storage;
 use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
@@ -185,5 +190,93 @@ class VisitorManagementTest extends TestCase
         $this->actingAs($operatorA)
             ->get(route('visitors.show', $visitorB))
             ->assertNotFound();
+    }
+
+    public function test_admin_can_delete_visitor_and_visits_while_protecting_service_requests_and_roles(): void
+    {
+        Storage::fake('public');
+
+        $satkerA = Satker::factory()->create(['code' => '5271', 'slug' => 'mataram']);
+        $satkerB = Satker::factory()->create(['code' => '5201', 'slug' => 'lobar']);
+
+        $adminA = User::factory()->withRole(RoleEnum::ADMIN)->create(['satker_id' => $satkerA->id]);
+        $operatorA = User::factory()->withRole(RoleEnum::OPERATOR)->create(['satker_id' => $satkerA->id]);
+        $viewerA = User::factory()->withRole(RoleEnum::VIEWER)->create(['satker_id' => $satkerA->id]);
+
+        $visitorWithVisit = Visitor::factory()->create([
+            'satker_id' => $satkerA->id,
+            'full_name' => 'Tamu Hapus',
+        ]);
+
+        Storage::disk('public')->put('visits/photos/tamu-hapus.jpg', 'fake-jpg');
+        $visit = Visit::factory()->create([
+            'satker_id' => $satkerA->id,
+            'visitor_id' => $visitorWithVisit->id,
+            'photo_url' => '/storage/visits/photos/tamu-hapus.jpg',
+        ]);
+
+        $event = Event::factory()->create([
+            'satker_id' => $satkerA->id,
+            'created_by' => $adminA->id,
+        ]);
+        $invitation = Invitation::factory()->create([
+            'satker_id' => $satkerA->id,
+            'event_id' => $event->id,
+            'visitor_id' => $visitorWithVisit->id,
+        ]);
+
+        $visitorB = Visitor::factory()->create([
+            'satker_id' => $satkerB->id,
+            'full_name' => 'Tamu Satker Lain',
+        ]);
+
+        // Viewer and Operator cannot delete visitors
+        $this->actingAs($viewerA)
+            ->delete(route('visitors.destroy', $visitorWithVisit))
+            ->assertForbidden();
+
+        $this->actingAs($operatorA)
+            ->delete(route('visitors.destroy', $visitorWithVisit))
+            ->assertForbidden();
+
+        // Admin cannot delete visitor from another satker
+        $this->actingAs($adminA)
+            ->delete(route('visitors.destroy', $visitorB))
+            ->assertNotFound();
+
+        // Admin can delete visitor with visits, cleaning up visits & photos and nullifying invitation.visitor_id
+        $this->actingAs($adminA)
+            ->delete(route('visitors.destroy', $visitorWithVisit))
+            ->assertRedirect(route('visitors.index'))
+            ->assertSessionHas('success');
+
+        $this->assertDatabaseMissing('visitors', ['id' => $visitorWithVisit->id]);
+        $this->assertDatabaseMissing('visits', ['id' => $visit->id]);
+        $this->assertNull($invitation->fresh()->visitor_id);
+        Storage::disk('public')->assertMissing('visits/photos/tamu-hapus.jpg');
+        $this->assertDatabaseHas('audit_logs', [
+            'action' => 'DELETE',
+            'entity_name' => 'visitors',
+            'entity_id' => $visitorWithVisit->id,
+        ]);
+
+        // Visitor with linked service request cannot be deleted
+        $visitorWithRequest = Visitor::factory()->create([
+            'satker_id' => $satkerA->id,
+            'full_name' => 'Pemohon Tiket',
+        ]);
+        $serviceType = ServiceType::factory()->create(['satker_id' => $satkerA->id]);
+        ServiceRequest::factory()->create([
+            'satker_id' => $satkerA->id,
+            'visitor_id' => $visitorWithRequest->id,
+            'service_type_id' => $serviceType->id,
+        ]);
+
+        $this->actingAs($adminA)
+            ->delete(route('visitors.destroy', $visitorWithRequest))
+            ->assertRedirect()
+            ->assertSessionHas('error');
+
+        $this->assertDatabaseHas('visitors', ['id' => $visitorWithRequest->id]);
     }
 }

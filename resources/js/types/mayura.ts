@@ -672,6 +672,7 @@ export type ServiceRequestListItem = {
     can_update_status: boolean;
     can_send_skd?: boolean;
     can_remind_feedback?: boolean;
+    can_delete?: boolean;
     satker?: {
         id: number;
         code: string;

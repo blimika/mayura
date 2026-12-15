@@ -15,6 +15,7 @@ use App\Enums\WaTemplateTypeEnum;
 use App\Mail\EventInvitationMail;
 use App\Models\Event;
 use App\Models\EventInstitutionQuota;
+use App\Models\EventRequirement;
 use App\Models\Invitation;
 use App\Models\Satker;
 use App\Models\Scopes\SatkerScope;
@@ -699,12 +700,34 @@ class InvitationService
     }
 
     /**
+     * Find the uploaded Official Invitation requirement for an event, if configured and uploaded.
+     */
+    public function resolveOfficialInvitationRequirement(?Event $event): ?EventRequirement
+    {
+        if (! $event instanceof Event) {
+            return null;
+        }
+
+        $requirements = $event->relationLoaded('requirements')
+            ? $event->requirements
+            : EventRequirement::withoutGlobalScope(SatkerScope::class)
+                ->where('event_id', $event->id)
+                ->orderBy('sort_order')
+                ->orderBy('id')
+                ->get();
+
+        return $requirements->first(
+            fn (EventRequirement $req): bool => $req->isOfficialInvitation() && $req->hasUploadedFile(),
+        );
+    }
+
+    /**
      * Queue WhatsApp invitation notification (stores QR Code PNG in storage, sends as binary file attachment,
      * and also sends email with QR PNG attachment when invitee_email is present).
      */
     public function queueWhatsApp(Invitation $invitation, ?User $actor = null, ?Request $request = null): WaNotificationLog
     {
-        $invitation->loadMissing(['event', 'satker']);
+        $invitation->loadMissing(['event.requirements', 'satker']);
 
         /** @var Event $event */
         $event = $invitation->event;
@@ -726,6 +749,14 @@ class InvitationService
                     $invitation->invitee_institution,
                 ]));
 
+                $officialRequirement = $this->resolveOfficialInvitationRequirement($event);
+                $officialInvitationUrl = $officialRequirement instanceof EventRequirement
+                    ? route('public.invitations.official-document', ['token' => $invitation->qr_token])
+                    : null;
+                $officialInvitationSection = $officialInvitationUrl !== null
+                    ? "\n\nSurat Undangan Resmi (PDF): {$officialInvitationUrl}"
+                    : '';
+
                 $messageBody = $this->messageTemplateService->renderWhatsApp(
                     $satker,
                     WaTemplateTypeEnum::UNDANGAN,
@@ -743,8 +774,14 @@ class InvitationService
                         'event_time' => $timeWindow,
                         'event_location' => $event->location,
                         'invite_code' => $invitation->invite_code,
+                        'official_invitation_url' => $officialInvitationUrl ?? '',
+                        'official_invitation_section' => $officialInvitationSection,
                     ],
                 );
+
+                if ($officialInvitationUrl !== null && ! str_contains($messageBody, $officialInvitationUrl)) {
+                    $messageBody .= $officialInvitationSection;
+                }
 
                 $log = $this->whatsAppService->dispatch(
                     $satker,

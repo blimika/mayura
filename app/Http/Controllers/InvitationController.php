@@ -9,17 +9,21 @@ use App\Http\Requests\Event\ImportInvitationsRequest;
 use App\Http\Requests\Event\StoreInvitationRequest;
 use App\Imports\InvitationsImport;
 use App\Models\Event;
+use App\Models\EventRequirement;
 use App\Models\Invitation;
 use App\Models\Scopes\SatkerScope;
 use App\Models\User;
+use App\Services\EventService;
 use App\Services\InvitationService;
 use App\Support\AuditLogger;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response as HttpResponse;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Maatwebsite\Excel\Facades\Excel;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class InvitationController extends Controller
 {
@@ -121,6 +125,34 @@ class InvitationController extends Controller
         ]);
     }
 
+    public function publicOfficialDocument(
+        string $token,
+        InvitationService $invitationService,
+    ): StreamedResponse {
+        $invitation = Invitation::withoutGlobalScope(SatkerScope::class)
+            ->with(['event.requirements'])
+            ->where('qr_token', $token)
+            ->firstOrFail();
+
+        $requirement = $invitationService->resolveOfficialInvitationRequirement($invitation->event);
+        abort_unless($requirement instanceof EventRequirement && $requirement->hasUploadedFile(), 404);
+
+        $disk = Storage::disk(EventService::STORAGE_DISK);
+        $path = (string) $requirement->file_path;
+        abort_unless($disk->exists($path), 404);
+
+        $filename = $requirement->original_filename ?: basename($path);
+        $headers = [
+            'Content-Disposition' => "inline; filename=\"{$filename}\"",
+            'Cache-Control' => 'public, max-age=3600',
+        ];
+        if (filled($requirement->mime_type)) {
+            $headers['Content-Type'] = (string) $requirement->mime_type;
+        }
+
+        return $disk->response($path, $filename, $headers);
+    }
+
     public function queueWa(
         Request $request,
         Invitation $invitation,
@@ -209,15 +241,41 @@ class InvitationController extends Controller
     {
         $this->authorize('delete', $invitation);
 
-        if ($invitation->checkin_status === CheckinStatusEnum::HADIR) {
-            return back()->with('error', 'Peserta yang sudah check-in tidak dapat dihapus.');
-        }
-
         $deletedId = $invitation->id;
         $satkerId = $invitation->satker_id;
         $name = $invitation->invitee_name;
+        $inviteCode = $invitation->invite_code;
+        $wasCheckedIn = $invitation->checkin_status === CheckinStatusEnum::HADIR;
+        $signaturePath = $invitation->hasSignature() ? (string) $invitation->signature_path : null;
+        $publicFilesToDelete = [];
+        $deletedVisitsCount = 0;
 
-        $invitation->delete();
+        DB::transaction(function () use ($invitation, &$publicFilesToDelete, &$deletedVisitsCount): void {
+            $linkedVisits = $invitation->visits()->whereNull('linked_request_id')->get();
+            $deletedVisitsCount = $linkedVisits->count();
+
+            foreach ($linkedVisits as $visit) {
+                foreach ([$visit->photo_url, $visit->attachment_url] as $publicUrl) {
+                    if (is_string($publicUrl) && str_starts_with($publicUrl, '/storage/')) {
+                        $relativePath = substr($publicUrl, strlen('/storage/'));
+                        if ($relativePath !== '') {
+                            $publicFilesToDelete[] = $relativePath;
+                        }
+                    }
+                }
+                $visit->delete();
+            }
+
+            $invitation->delete();
+        });
+
+        if ($signaturePath !== null) {
+            Storage::disk(InvitationService::QR_STORAGE_DISK)->delete($signaturePath);
+        }
+
+        foreach ($publicFilesToDelete as $relativePath) {
+            Storage::disk('public')->delete($relativePath);
+        }
 
         AuditLogger::record(
             $request,
@@ -226,7 +284,12 @@ class InvitationController extends Controller
             'invitations',
             $deletedId,
             $satkerId,
-            ['invitee_name' => $name],
+            [
+                'invitee_name' => $name,
+                'invite_code' => $inviteCode,
+                'was_checked_in' => $wasCheckedIn,
+                'deleted_visits_count' => $deletedVisitsCount,
+            ],
         );
 
         return back()->with('success', "Peserta {$name} berhasil dihapus dari daftar undangan.");

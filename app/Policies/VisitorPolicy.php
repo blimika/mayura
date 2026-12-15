@@ -3,6 +3,7 @@
 namespace App\Policies;
 
 use App\Concerns\ChecksSatkerOwnership;
+use App\Enums\RoleEnum;
 use App\Models\User;
 use App\Models\Visitor;
 
@@ -23,5 +24,11 @@ class VisitorPolicy
     public function update(User $user, Visitor $visitor): bool
     {
         return $user->can('visitors.update') && $this->sameSatkerOrSuperAdmin($user, $visitor->satker_id);
+    }
+
+    public function delete(User $user, Visitor $visitor): bool
+    {
+        return $user->hasAnyRole([RoleEnum::SUPER_ADMIN->value, RoleEnum::ADMIN->value])
+            && $this->sameSatkerOrSuperAdmin($user, $visitor->satker_id);
     }
 }

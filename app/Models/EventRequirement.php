@@ -100,6 +100,20 @@ class EventRequirement extends Model
             || str_contains($title, 'foto');
     }
 
+    public function isOfficialInvitation(): bool
+    {
+        $category = strtoupper(trim($this->category));
+        $title = strtolower(trim($this->title));
+
+        return $category === 'UNDANGAN_RESMI'
+            || str_contains($title, 'undangan resmi');
+    }
+
+    public function hasUploadedFile(): bool
+    {
+        return $this->file_path !== null && trim($this->file_path) !== '';
+    }
+
     public function isUploaded(): bool
     {
         if ($this->file_path !== null && trim($this->file_path) !== '') {

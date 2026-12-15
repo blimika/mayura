@@ -24,11 +24,24 @@ class DutyScheduleService
 {
     public const string DEFAULT_TIMEZONE = 'Asia/Makassar';
 
+    public const string DEFAULT_REMINDER_TIME = '07:45';
+
+    public const string SCHEDULER_HEARTBEAT_CACHE_KEY = 'mayura:duty_roster_scheduler_last_run_at';
+
     public function __construct(
         private readonly WhatsAppService $whatsAppService,
         private readonly MessageTemplateService $messageTemplateService,
         private readonly WorkingDayService $workingDayService,
     ) {}
+
+    public function resolveReminderTime(?Satker $satker): string
+    {
+        $raw = is_string($satker?->duty_reminder_time) ? trim($satker->duty_reminder_time) : '';
+
+        return preg_match('/^(?:[01]\d|2[0-3]):[0-5]\d$/', $raw) === 1
+            ? $raw
+            : self::DEFAULT_REMINDER_TIME;
+    }
 
     /**
      * Save (upsert) the 3-officer daily roster for a satker: 1 Resepsionis + 2 Petugas PST.
@@ -543,7 +556,7 @@ class DutyScheduleService
     }
 
     /**
-     * Dispatch morning 07:45 WhatsApp reminders to scheduled duty officers for a given date.
+     * Dispatch scheduled WhatsApp reminders to duty officers for a given date.
      *
      * @return array{sent: int, failed: int, skipped: int}
      */
@@ -553,9 +566,11 @@ class DutyScheduleService
         bool $force = false,
         ?User $actor = null,
         ?Request $request = null,
+        bool $respectReminderTime = false,
     ): array {
         $localDate = Carbon::instance($date)->setTimezone(self::DEFAULT_TIMEZONE);
         $dateStr = $localDate->toDateString();
+        $currentTime = $localDate->format('H:i');
         $dateLabel = $this->formatIndonesianDate($localDate);
 
         $entries = DutySchedule::withoutGlobalScope(SatkerScope::class)
@@ -585,6 +600,15 @@ class DutyScheduleService
                 $skipped += $satkerEntries->count();
 
                 continue;
+            }
+
+            if ($respectReminderTime && ! $force) {
+                $reminderTime = $this->resolveReminderTime($satker);
+                if ($currentTime < $reminderTime) {
+                    $skipped += $satkerEntries->count();
+
+                    continue;
+                }
             }
 
             $appName = filled($satker->app_name) ? $satker->app_name : (string) config('app.name', 'MAYURA');

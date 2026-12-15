@@ -1,13 +1,23 @@
 import { Head, Link, router, usePage } from '@inertiajs/react';
-import { Building2, Contact, Eye, Mail, Phone, Search, X } from 'lucide-react';
+import {
+    Building2,
+    Contact,
+    Eye,
+    Mail,
+    Phone,
+    Search,
+    Trash2,
+    X,
+} from 'lucide-react';
 import { useState } from 'react';
+import { ConfirmDeleteDialog } from '@/components/confirm-delete-dialog';
 import { PaginationBar } from '@/components/pagination-bar';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { dashboard } from '@/routes';
-import { index, show } from '@/routes/visitors';
+import { destroy as destroyVisitor, index, show } from '@/routes/visitors';
 import type { PaginatedData, VisitorItem } from '@/types';
 
 type Props = {
@@ -24,12 +34,17 @@ const formatGenderLabel = (gender: 'L' | 'P' | null): string | null => {
 };
 
 export default function VisitorsIndex({ visitors, filters }: Props) {
-    const { satkerContext } = usePage().props;
+    const { auth, satkerContext } = usePage().props;
+    const roles = auth.user?.roles ?? [];
+    const canDelete = roles.includes('super_admin') || roles.includes('admin');
     const showSatkerColumn =
         (satkerContext?.multiSatker ?? false) &&
         (satkerContext?.isSuperAdmin ?? false);
 
     const [search, setSearch] = useState(filters.search);
+    const [deletingVisitor, setDeletingVisitor] = useState<VisitorItem | null>(
+        null,
+    );
 
     const applyFilters = (nextSearch = search) => {
         router.get(
@@ -238,18 +253,47 @@ export default function VisitorsIndex({ visitors, filters }: Props) {
                                                     </div>
                                                 </td>
                                                 <td className="px-4 py-3.5 text-right">
-                                                    <Button
-                                                        variant="outline"
-                                                        size="sm"
-                                                        asChild
-                                                    >
-                                                        <Link
-                                                            href={show(item.id)}
+                                                    <div className="flex items-center justify-end gap-1.5">
+                                                        <Button
+                                                            variant="outline"
+                                                            size="sm"
+                                                            asChild
                                                         >
-                                                            <Eye className="mr-1.5 size-3.5" />
-                                                            Histori
-                                                        </Link>
-                                                    </Button>
+                                                            <Link
+                                                                href={show(
+                                                                    item.id,
+                                                                )}
+                                                            >
+                                                                <Eye className="mr-1.5 size-3.5" />
+                                                                Histori
+                                                            </Link>
+                                                        </Button>
+                                                        {canDelete && (
+                                                            <Button
+                                                                type="button"
+                                                                variant="ghost"
+                                                                size="icon"
+                                                                disabled={
+                                                                    item.service_requests_count >
+                                                                    0
+                                                                }
+                                                                onClick={() =>
+                                                                    setDeletingVisitor(
+                                                                        item,
+                                                                    )
+                                                                }
+                                                                title={
+                                                                    item.service_requests_count >
+                                                                    0
+                                                                        ? 'Pengunjung yang memiliki tiket layanan tidak dapat dihapus'
+                                                                        : 'Hapus Data Pengunjung'
+                                                                }
+                                                                data-test={`delete-visitor-${item.id}`}
+                                                            >
+                                                                <Trash2 className="size-4 text-destructive" />
+                                                            </Button>
+                                                        )}
+                                                    </div>
                                                 </td>
                                             </tr>
                                         );
@@ -261,6 +305,24 @@ export default function VisitorsIndex({ visitors, filters }: Props) {
                     <PaginationBar data={visitors} />
                 </Card>
             </div>
+
+            <ConfirmDeleteDialog
+                open={deletingVisitor !== null}
+                onOpenChange={(open) => {
+                    if (!open) setDeletingVisitor(null);
+                }}
+                title="Hapus Data Pengunjung"
+                description={
+                    deletingVisitor && deletingVisitor.visits_count > 0
+                        ? `Yakin ingin menghapus data pengunjung ${deletingVisitor.full_name} (${deletingVisitor.phone_wa})? Seluruh ${deletingVisitor.visits_count} riwayat kunjungan pengunjung ini juga akan dihapus.`
+                        : `Yakin ingin menghapus data pengunjung ${deletingVisitor?.full_name ?? ''} (${deletingVisitor?.phone_wa ?? ''})?`
+                }
+                deleteUrl={
+                    deletingVisitor
+                        ? destroyVisitor.url(deletingVisitor.id)
+                        : null
+                }
+            />
         </>
     );
 }

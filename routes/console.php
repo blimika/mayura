@@ -10,6 +10,6 @@ Artisan::command('inspire', function () {
 
 Schedule::command('mayura:notify-duty-roster')
     ->weekdays()
-    ->at('07:45')
+    ->everyMinute()
     ->timezone('Asia/Makassar')
     ->withoutOverlapping();

@@ -236,14 +236,14 @@ class DutyScheduleAndReminderTest extends TestCase
 
     public function test_weekday_0745_scheduler_is_registered_and_notifies_only_on_weekdays(): void
     {
-        // Verify Laravel Scheduler registers weekday 07:45 Asia/Makassar cron
+        // Verify Laravel Scheduler registers weekday every-minute Asia/Makassar cron
         $events = app(Schedule::class)->events();
         $dutyEvent = collect($events)->first(
             fn ($event): bool => str_contains((string) $event->command, 'mayura:notify-duty-roster'),
         );
 
         $this->assertNotNull($dutyEvent);
-        $this->assertSame('45 7 * * 1-5', $dutyEvent->expression);
+        $this->assertSame('* * * * 1-5', $dutyEvent->expression);
         $this->assertSame('Asia/Makassar', $dutyEvent->timezone);
 
         $satker = Satker::factory()->create(['code' => '5271', 'slug' => 'mataram']);
@@ -278,6 +278,67 @@ class DutyScheduleAndReminderTest extends TestCase
         // Running again on the same weekday without --force avoids duplicate sends
         $this->artisan('mayura:notify-duty-roster', ['--date' => '2026-12-14'])
             ->assertSuccessful();
+        $this->assertSame(3, WaNotificationLog::withoutGlobalScopes()->count());
+    }
+
+    public function test_admin_can_configure_duty_reminder_time_and_scheduled_command_respects_it(): void
+    {
+        $satker = Satker::factory()->create(['code' => '5271', 'slug' => 'mataram']);
+        $admin = User::factory()->withRole(RoleEnum::ADMIN)->create(['satker_id' => $satker->id]);
+        $operator = User::factory()->withRole(RoleEnum::OPERATOR)->create(['satker_id' => $satker->id]);
+        $u1 = User::factory()->withRole(RoleEnum::OPERATOR)->create(['satker_id' => $satker->id, 'phone_wa' => '081100004444']);
+        $u2 = User::factory()->withRole(RoleEnum::OPERATOR)->create(['satker_id' => $satker->id, 'phone_wa' => '081100005555']);
+        $u3 = User::factory()->withRole(RoleEnum::OPERATOR)->create(['satker_id' => $satker->id, 'phone_wa' => '081100006666']);
+
+        // Operator cannot change reminder time
+        $this->actingAs($operator)
+            ->patch(route('duty-schedules.reminder-time.update'), ['duty_reminder_time' => '08:15'])
+            ->assertForbidden();
+
+        // Invalid time format is rejected
+        $this->actingAs($admin)
+            ->patch(route('duty-schedules.reminder-time.update'), ['duty_reminder_time' => '25:99'])
+            ->assertSessionHasErrors('duty_reminder_time');
+
+        // Admin updates reminder time to 08:15 WITA
+        $this->actingAs($admin)
+            ->patch(route('duty-schedules.reminder-time.update'), ['duty_reminder_time' => '08:15'])
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        $this->assertSame('08:15', $satker->fresh()->duty_reminder_time);
+        $this->assertDatabaseHas('audit_logs', [
+            'action' => 'UPDATE_DUTY_REMINDER_TIME',
+            'entity_name' => 'satkers',
+            'entity_id' => $satker->id,
+        ]);
+
+        // Index page exposes the updated dutyReminderTime
+        $this->actingAs($admin)
+            ->get(route('duty-schedules.index'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('duty-schedules/index')
+                ->where('dutyReminderTime', '08:15'),
+            );
+
+        /** @var DutyScheduleService $service */
+        $service = app(DutyScheduleService::class);
+        $service->saveDayRoster($satker, '2026-12-14', $u1->id, $u2->id, $u3->id, null, $admin);
+
+        // Before configured reminder time (08:14 WITA): scheduled command skips sending
+        $this->travelTo(Carbon::parse('2026-12-14 08:14:00', DutyScheduleService::DEFAULT_TIMEZONE));
+        $this->artisan('mayura:notify-duty-roster')->assertSuccessful();
+        $this->assertSame(0, WaNotificationLog::withoutGlobalScopes()->count());
+
+        // At/after configured reminder time (08:16 WITA): scheduled command sends 3 reminders
+        $this->travelTo(Carbon::parse('2026-12-14 08:16:00', DutyScheduleService::DEFAULT_TIMEZONE));
+        $this->artisan('mayura:notify-duty-roster')->assertSuccessful();
+        $this->assertSame(3, WaNotificationLog::withoutGlobalScopes()->count());
+
+        // Next minute (08:17 WITA): does not duplicate already-notified officers
+        $this->travelTo(Carbon::parse('2026-12-14 08:17:00', DutyScheduleService::DEFAULT_TIMEZONE));
+        $this->artisan('mayura:notify-duty-roster')->assertSuccessful();
         $this->assertSame(3, WaNotificationLog::withoutGlobalScopes()->count());
     }
 }

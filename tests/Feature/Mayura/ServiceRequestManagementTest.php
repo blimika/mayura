@@ -16,6 +16,7 @@ use App\Models\ServiceRequest;
 use App\Models\ServiceType;
 use App\Models\Unit;
 use App\Models\User;
+use App\Models\Visit;
 use App\Models\Visitor;
 use App\Models\WaNotificationLog;
 use Database\Seeders\RolePermissionSeeder;
@@ -492,5 +493,106 @@ class ServiceRequestManagementTest extends TestCase
         $this->actingAs($operator)
             ->post(route('requests.remind-feedback', $openTicket))
             ->assertSessionHasErrors('service_request');
+    }
+
+    public function test_completed_tickets_cannot_be_assigned_and_admin_can_delete_service_requests(): void
+    {
+        Storage::fake('public');
+
+        $satkerA = Satker::factory()->create(['code' => '5271', 'slug' => 'mataram']);
+        $satkerB = Satker::factory()->create(['code' => '5201', 'slug' => 'lobar']);
+        $unitA = Unit::factory()->create(['satker_id' => $satkerA->id, 'code' => 'PST']);
+
+        $adminA = User::factory()->withRole(RoleEnum::ADMIN)->create(['satker_id' => $satkerA->id, 'unit_id' => $unitA->id]);
+        $operatorA = User::factory()->withRole(RoleEnum::OPERATOR)->create(['satker_id' => $satkerA->id, 'unit_id' => $unitA->id]);
+        $viewerA = User::factory()->withRole(RoleEnum::VIEWER)->create(['satker_id' => $satkerA->id]);
+
+        $visitorA = Visitor::factory()->create(['satker_id' => $satkerA->id]);
+        $serviceTypeA = ServiceType::factory()->create(['satker_id' => $satkerA->id, 'category' => ServiceCategoryEnum::PST]);
+
+        Storage::disk('public')->put('requests/attachments/lampiran.pdf', 'pdf-attach');
+        Storage::disk('public')->put('requests/results/hasil.pdf', 'pdf-result');
+
+        $completedTicket = ServiceRequest::factory()->create([
+            'satker_id' => $satkerA->id,
+            'visitor_id' => $visitorA->id,
+            'service_type_id' => $serviceTypeA->id,
+            'current_status' => RequestStatusEnum::SELESAI,
+            'completed_at' => now(),
+            'attachment_url' => '/storage/requests/attachments/lampiran.pdf',
+            'result_file_url' => '/storage/requests/results/hasil.pdf',
+        ]);
+
+        $visit = Visit::factory()->create([
+            'satker_id' => $satkerA->id,
+            'visitor_id' => $visitorA->id,
+            'linked_request_id' => $completedTicket->id,
+        ]);
+
+        $rejectedTicket = ServiceRequest::factory()->create([
+            'satker_id' => $satkerA->id,
+            'visitor_id' => $visitorA->id,
+            'service_type_id' => $serviceTypeA->id,
+            'current_status' => RequestStatusEnum::DITOLAK,
+        ]);
+
+        $visitorB = Visitor::factory()->create(['satker_id' => $satkerB->id]);
+        $serviceTypeB = ServiceType::factory()->create(['satker_id' => $satkerB->id, 'category' => ServiceCategoryEnum::PST]);
+        $ticketB = ServiceRequest::factory()->create([
+            'satker_id' => $satkerB->id,
+            'visitor_id' => $visitorB->id,
+            'service_type_id' => $serviceTypeB->id,
+        ]);
+
+        // Completed and rejected tickets expose can_assign=false and cannot be assigned even by Admin
+        $this->actingAs($adminA)
+            ->get(route('requests.show', $completedTicket))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('requests/show')
+                ->where('can.assign', false)
+                ->where('can.delete', true),
+            );
+
+        $this->actingAs($adminA)
+            ->patch(route('requests.assign', $completedTicket), [
+                'assigned_to' => $operatorA->id,
+            ])
+            ->assertForbidden();
+
+        $this->actingAs($adminA)
+            ->patch(route('requests.assign', $rejectedTicket), [
+                'assigned_to' => $operatorA->id,
+            ])
+            ->assertForbidden();
+
+        // Operator and Viewer cannot delete tickets; cross-satker Admin gets 404
+        $this->actingAs($operatorA)
+            ->delete(route('requests.destroy', $completedTicket))
+            ->assertForbidden();
+
+        $this->actingAs($viewerA)
+            ->delete(route('requests.destroy', $completedTicket))
+            ->assertForbidden();
+
+        $this->actingAs($adminA)
+            ->delete(route('requests.destroy', $ticketB))
+            ->assertNotFound();
+
+        // Admin can delete ticket, cleaning up files, nullifying linked visit, and recording audit log
+        $this->actingAs($adminA)
+            ->delete(route('requests.destroy', $completedTicket))
+            ->assertRedirect(route('requests.index'))
+            ->assertSessionHas('success');
+
+        $this->assertDatabaseMissing('service_requests', ['id' => $completedTicket->id]);
+        $this->assertNull($visit->fresh()->linked_request_id);
+        Storage::disk('public')->assertMissing('requests/attachments/lampiran.pdf');
+        Storage::disk('public')->assertMissing('requests/results/hasil.pdf');
+        $this->assertDatabaseHas('audit_logs', [
+            'action' => 'DELETE',
+            'entity_name' => 'service_requests',
+            'entity_id' => $completedTicket->id,
+        ]);
     }
 }

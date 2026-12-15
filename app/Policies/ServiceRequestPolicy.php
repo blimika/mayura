@@ -24,8 +24,11 @@ class ServiceRequestPolicy
 
     public function assign(User $user, ServiceRequest $serviceRequest): bool
     {
-        return $user->can('service_requests.assign')
-            && $this->sameSatkerOrSuperAdmin($user, $serviceRequest->satker_id);
+        if (! $user->can('service_requests.assign') || ! $this->sameSatkerOrSuperAdmin($user, $serviceRequest->satker_id)) {
+            return false;
+        }
+
+        return ! $serviceRequest->current_status->isTerminal();
     }
 
     public function claim(User $user, ServiceRequest $serviceRequest): bool
@@ -70,6 +73,12 @@ class ServiceRequestPolicy
     public function remindFeedback(User $user, ServiceRequest $serviceRequest): bool
     {
         return ($user->can('service_requests.update_status') || $user->can('visits.update'))
+            && $this->sameSatkerOrSuperAdmin($user, $serviceRequest->satker_id);
+    }
+
+    public function delete(User $user, ServiceRequest $serviceRequest): bool
+    {
+        return $user->hasAnyRole([RoleEnum::SUPER_ADMIN->value, RoleEnum::ADMIN->value])
             && $this->sameSatkerOrSuperAdmin($user, $serviceRequest->satker_id);
     }
 }

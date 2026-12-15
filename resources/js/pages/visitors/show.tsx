@@ -18,11 +18,13 @@ import {
     Pencil,
     Phone,
     Ticket,
+    Trash2,
     UserCheck,
     Users,
     ZoomIn,
 } from 'lucide-react';
 import { useState } from 'react';
+import { ConfirmDeleteDialog } from '@/components/confirm-delete-dialog';
 import InputError from '@/components/input-error';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -52,7 +54,12 @@ import {
 } from '@/components/ui/select';
 import { dashboard } from '@/routes';
 import { show as showRequest } from '@/routes/requests';
-import { index, show, update } from '@/routes/visitors';
+import {
+    destroy as destroyVisitor,
+    index,
+    show,
+    update,
+} from '@/routes/visitors';
 import type {
     SatkerSummary,
     SelectOption,
@@ -137,10 +144,13 @@ export default function VisitorShow({
 }: Props) {
     const { auth, satkerContext } = usePage().props;
     const isMultiSatker = satkerContext?.multiSatker ?? false;
+    const roles = auth.user?.roles ?? [];
     const canUpdate = (auth.user?.permissions ?? []).includes(
         'visitors.update',
     );
+    const canDelete = roles.includes('super_admin') || roles.includes('admin');
     const [editOpen, setEditOpen] = useState(false);
+    const [deleteOpen, setDeleteOpen] = useState(false);
     const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
 
     const photoVisits = visits.filter(
@@ -229,14 +239,35 @@ export default function VisitorShow({
                         </p>
                     </div>
 
-                    {canUpdate && (
-                        <Button
-                            variant="outline"
-                            onClick={() => setEditOpen(true)}
-                        >
-                            <Pencil className="mr-1.5 size-4" />
-                            Edit Profil
-                        </Button>
+                    {(canUpdate || canDelete) && (
+                        <div className="flex flex-wrap items-center gap-2">
+                            {canUpdate && (
+                                <Button
+                                    variant="outline"
+                                    onClick={() => setEditOpen(true)}
+                                >
+                                    <Pencil className="mr-1.5 size-4" />
+                                    Edit Profil
+                                </Button>
+                            )}
+                            {canDelete && (
+                                <Button
+                                    type="button"
+                                    variant="destructive"
+                                    disabled={serviceRequests.length > 0}
+                                    onClick={() => setDeleteOpen(true)}
+                                    title={
+                                        serviceRequests.length > 0
+                                            ? 'Pengunjung yang memiliki tiket layanan tidak dapat dihapus'
+                                            : 'Hapus Data Pengunjung'
+                                    }
+                                    data-test="delete-visitor-btn"
+                                >
+                                    <Trash2 className="mr-1.5 size-4" />
+                                    Hapus Pengunjung
+                                </Button>
+                            )}
+                        </div>
                     )}
                 </div>
 
@@ -1241,6 +1272,18 @@ export default function VisitorShow({
                     )}
                 </DialogContent>
             </Dialog>
+
+            <ConfirmDeleteDialog
+                open={deleteOpen}
+                onOpenChange={setDeleteOpen}
+                title="Hapus Data Pengunjung"
+                description={
+                    visits.length > 0
+                        ? `Yakin ingin menghapus data pengunjung ${visitor.full_name} (${visitor.phone_wa})? Seluruh ${visits.length} riwayat kunjungan pengunjung ini juga akan dihapus.`
+                        : `Yakin ingin menghapus data pengunjung ${visitor.full_name} (${visitor.phone_wa})?`
+                }
+                deleteUrl={destroyVisitor.url(visitor.id)}
+            />
         </>
     );
 }

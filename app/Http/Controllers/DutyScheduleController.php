@@ -10,11 +10,13 @@ use App\Imports\DutySchedulesImport;
 use App\Models\Satker;
 use App\Models\User;
 use App\Services\DutyScheduleService;
+use App\Support\AuditLogger;
 use App\Support\SatkerContext;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Cache;
 use Inertia\Inertia;
 use Inertia\Response;
 use Maatwebsite\Excel\Facades\Excel;
@@ -63,6 +65,10 @@ class DutyScheduleController extends Controller
             $satker,
             now(DutyScheduleService::DEFAULT_TIMEZONE)->startOfDay(),
         );
+        $schedulerLastRunRaw = Cache::get(DutyScheduleService::SCHEDULER_HEARTBEAT_CACHE_KEY);
+        $schedulerLastRunAt = is_string($schedulerLastRunRaw) && trim($schedulerLastRunRaw) !== ''
+            ? $schedulerLastRunRaw
+            : null;
 
         return Inertia::render('duty-schedules/index', [
             'satker' => [
@@ -77,6 +83,8 @@ class DutyScheduleController extends Controller
             'monthlyRosters' => $monthlyRosters,
             'monthlyHolidays' => $monthlyHolidays,
             'todayNonWorkingReason' => $todayNonWorkingReason,
+            'dutyReminderTime' => $dutyScheduleService->resolveReminderTime($satker),
+            'schedulerLastRunAt' => $schedulerLastRunAt,
             'officers' => $officers,
             'canManage' => $canManage,
             'importSummary' => $request->session()->get('importSummary'),
@@ -158,6 +166,47 @@ class DutyScheduleController extends Controller
         return back()->with(
             'success',
             "Jadwal petugas jaga tanggal {$validated['duty_date']} (1 Resepsionis & 2 Petugas PST) berhasil disimpan.",
+        );
+    }
+
+    public function updateReminderTime(
+        Request $request,
+        DutyScheduleService $dutyScheduleService,
+    ): RedirectResponse {
+        $actor = $this->authorizeManager($request);
+        $satker = $this->resolveSatker();
+        abort_unless($satker instanceof Satker, 404);
+
+        $validated = $request->validate([
+            'duty_reminder_time' => ['required', 'date_format:H:i'],
+        ], [
+            'duty_reminder_time.required' => 'Jam notifikasi wajib diisi.',
+            'duty_reminder_time.date_format' => 'Format jam notifikasi harus HH:MM (contoh: 07:45).',
+        ]);
+
+        $before = $dutyScheduleService->resolveReminderTime($satker);
+        $newTime = trim((string) $validated['duty_reminder_time']);
+
+        $satker->update([
+            'duty_reminder_time' => $newTime,
+        ]);
+
+        AuditLogger::record(
+            $request,
+            $actor,
+            'UPDATE_DUTY_REMINDER_TIME',
+            'satkers',
+            $satker->id,
+            $satker->id,
+            [
+                'before' => $before,
+                'after' => $newTime,
+            ],
+        );
+
+        return back()->with(
+            'success',
+            "Jam notifikasi otomatis jadwal petugas jaga diperbarui menjadi {$newTime} WITA.",
         );
     }
 

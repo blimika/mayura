@@ -3,18 +3,27 @@
 namespace Tests\Feature\Mayura;
 
 use App\Enums\CheckinStatusEnum;
+use App\Enums\EventRequirementStageEnum;
 use App\Enums\EventStatusEnum;
 use App\Enums\RoleEnum;
+use App\Enums\VisitCategoryEnum;
 use App\Enums\WaLogStatusEnum;
 use App\Enums\WaSentStatusEnum;
 use App\Enums\WaTemplateTypeEnum;
 use App\Mail\EventInvitationMail;
 use App\Models\Event;
+use App\Models\EventRequirement;
 use App\Models\Invitation;
+use App\Models\MessageTemplate;
 use App\Models\Satker;
 use App\Models\Unit;
 use App\Models\User;
+use App\Models\Visit;
+use App\Models\Visitor;
 use App\Models\WaNotificationLog;
+use App\Services\EventService;
+use App\Services\InvitationService;
+use App\Services\MessageTemplateService;
 use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
@@ -236,5 +245,170 @@ class EventAndInvitationTest extends TestCase
             ->get(route('events.attendance-pdf', $event));
         $pdfResponse->assertOk();
         $this->assertStringStartsWith('%PDF-', (string) $pdfResponse->getContent());
+    }
+
+    public function test_invitation_destroy_allows_deleting_unchecked_and_checked_in_participants(): void
+    {
+        Storage::fake(InvitationService::QR_STORAGE_DISK);
+        Storage::fake('public');
+
+        $satker = Satker::factory()->create(['code' => '5271', 'slug' => 'mataram']);
+        $operator = User::factory()->withRole(RoleEnum::OPERATOR)->create(['satker_id' => $satker->id]);
+        $viewer = User::factory()->withRole(RoleEnum::VIEWER)->create(['satker_id' => $satker->id]);
+
+        $event = Event::factory()->create([
+            'satker_id' => $satker->id,
+            'created_by' => $operator->id,
+        ]);
+
+        $unchecked = Invitation::factory()->create([
+            'satker_id' => $satker->id,
+            'event_id' => $event->id,
+            'invitee_name' => 'Peserta Belum Hadir',
+            'checkin_status' => CheckinStatusEnum::BELUM_HADIR,
+        ]);
+
+        $visitor = Visitor::factory()->create(['satker_id' => $satker->id]);
+        $signaturePath = "invitations/signatures/event-{$event->id}/sig-checked.png";
+        Storage::disk(InvitationService::QR_STORAGE_DISK)->put($signaturePath, 'fake-png');
+
+        $checkedIn = Invitation::factory()->create([
+            'satker_id' => $satker->id,
+            'event_id' => $event->id,
+            'visitor_id' => $visitor->id,
+            'invitee_name' => 'Peserta Sudah Hadir',
+            'checkin_status' => CheckinStatusEnum::HADIR,
+            'checkin_at' => now(),
+            'verified_by' => $operator->id,
+            'signature_path' => $signaturePath,
+            'signed_at' => now(),
+        ]);
+
+        $visit = Visit::factory()->create([
+            'satker_id' => $satker->id,
+            'visitor_id' => $visitor->id,
+            'invitation_id' => $checkedIn->id,
+            'visit_category' => VisitCategoryEnum::UNDANGAN,
+        ]);
+
+        // Viewer cannot delete participants
+        $this->actingAs($viewer)
+            ->delete(route('invitations.destroy', $unchecked))
+            ->assertForbidden();
+
+        // Operator can delete BELUM_HADIR participant
+        $this->actingAs($operator)
+            ->delete(route('invitations.destroy', $unchecked))
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        $this->assertDatabaseMissing('invitations', ['id' => $unchecked->id]);
+
+        // Operator can also delete HADIR participant and cleans up linked visit & signature file
+        $this->actingAs($operator)
+            ->delete(route('invitations.destroy', $checkedIn))
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        $this->assertDatabaseMissing('invitations', ['id' => $checkedIn->id]);
+        $this->assertDatabaseMissing('visits', ['id' => $visit->id]);
+        Storage::disk(InvitationService::QR_STORAGE_DISK)->assertMissing($signaturePath);
+        $this->assertDatabaseHas('audit_logs', [
+            'action' => 'DELETE',
+            'entity_name' => 'invitations',
+            'entity_id' => $checkedIn->id,
+        ]);
+    }
+
+    public function test_wa_invitation_includes_official_invitation_pdf_link_only_when_uploaded(): void
+    {
+        Storage::fake(EventService::STORAGE_DISK);
+        Mail::fake();
+
+        $satker = Satker::factory()->create(['code' => '5271', 'slug' => 'mataram']);
+        $operator = User::factory()->withRole(RoleEnum::OPERATOR)->create(['satker_id' => $satker->id]);
+
+        $event = Event::factory()->create([
+            'satker_id' => $satker->id,
+            'title' => 'Rapat Koordinasi Statistik',
+            'created_by' => $operator->id,
+        ]);
+
+        // Undangan Resmi requirement exists, but file is NOT uploaded yet
+        $requirement = EventRequirement::query()->create([
+            'satker_id' => $satker->id,
+            'event_id' => $event->id,
+            'title' => 'Undangan Resmi',
+            'category' => 'UNDANGAN_RESMI',
+            'stage' => EventRequirementStageEnum::PRE_EVENT,
+            'is_required' => true,
+            'sort_order' => 1,
+            'file_path' => null,
+        ]);
+
+        $invitation = Invitation::factory()->create([
+            'satker_id' => $satker->id,
+            'event_id' => $event->id,
+            'invitee_phone_wa' => '081234569991',
+            'invitee_email' => null,
+        ]);
+
+        // Send WA when file is NOT uploaded -> should NOT include any URL
+        $this->actingAs($operator)
+            ->post(route('invitations.queue-wa', $invitation))
+            ->assertRedirect();
+
+        $firstLog = WaNotificationLog::withoutGlobalScopes()->latest('id')->firstOrFail();
+        $this->assertStringNotContainsString('http', $firstLog->message_body);
+        $this->assertStringNotContainsString('Surat Undangan Resmi', $firstLog->message_body);
+
+        // Public document endpoint returns 404 before upload
+        auth()->logout();
+        $expectedPdfUrl = route('public.invitations.official-document', ['token' => $invitation->qr_token]);
+        $this->get($expectedPdfUrl)->assertNotFound();
+
+        // Upload PDF for Undangan Resmi requirement
+        $pdfPath = "events/{$event->id}/requirements/undangan-resmi.pdf";
+        Storage::disk(EventService::STORAGE_DISK)->put($pdfPath, '%PDF-1.4 sample-official-invitation');
+        $requirement->update([
+            'file_path' => $pdfPath,
+            'original_filename' => 'undangan-resmi-rakor.pdf',
+            'mime_type' => 'application/pdf',
+            'file_size' => 35,
+            'uploaded_by' => $operator->id,
+            'uploaded_at' => now(),
+        ]);
+
+        // Send WA again -> SHOULD include public PDF link
+        $this->actingAs($operator)
+            ->post(route('invitations.queue-wa', $invitation))
+            ->assertRedirect();
+
+        $secondLog = WaNotificationLog::withoutGlobalScopes()->latest('id')->firstOrFail();
+        $this->assertStringContainsString($expectedPdfUrl, $secondLog->message_body);
+        $this->assertStringContainsString('Surat Undangan Resmi (PDF):', $secondLog->message_body);
+
+        // Public document endpoint streams the PDF without authentication
+        auth()->logout();
+        $docResponse = $this->get($expectedPdfUrl);
+        $docResponse->assertOk();
+        $docResponse->assertHeader('Content-Type', 'application/pdf');
+        $this->assertSame('%PDF-1.4 sample-official-invitation', $docResponse->streamedContent());
+
+        // Even with a custom WA template lacking the placeholder, the link is still appended
+        MessageTemplate::query()->create([
+            'satker_id' => $satker->id,
+            'channel' => MessageTemplateService::CHANNEL_WHATSAPP,
+            'template_key' => WaTemplateTypeEnum::UNDANGAN->value,
+            'body' => 'Undangan khusus {{invitee_name}} untuk {{event_title}} ({{invite_code}}).',
+            'updated_by' => $operator->id,
+        ]);
+
+        $this->actingAs($operator)
+            ->post(route('invitations.queue-wa', $invitation))
+            ->assertRedirect();
+
+        $thirdLog = WaNotificationLog::withoutGlobalScopes()->latest('id')->firstOrFail();
+        $this->assertStringContainsString($expectedPdfUrl, $thirdLog->message_body);
     }
 }

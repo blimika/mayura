@@ -17,6 +17,8 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -264,6 +266,65 @@ class VisitorController extends Controller
         );
 
         return back()->with('success', "Profil pengunjung {$visitor->full_name} berhasil diperbarui.");
+    }
+
+    public function destroy(Request $request, Visitor $visitor): RedirectResponse
+    {
+        $this->authorize('delete', $visitor);
+
+        $serviceRequestsCount = $visitor->serviceRequests()->count();
+        if ($serviceRequestsCount > 0) {
+            return back()->with(
+                'error',
+                "Pengunjung {$visitor->full_name} masih memiliki {$serviceRequestsCount} tiket layanan sehingga tidak dapat dihapus.",
+            );
+        }
+
+        $deletedId = $visitor->id;
+        $satkerId = $visitor->satker_id;
+        $fullName = $visitor->full_name;
+        $phoneWa = $visitor->phone_wa;
+        $publicFilesToDelete = [];
+        $deletedVisitsCount = 0;
+
+        DB::transaction(function () use ($visitor, &$publicFilesToDelete, &$deletedVisitsCount): void {
+            $visits = $visitor->visits()->get();
+            $deletedVisitsCount = $visits->count();
+
+            foreach ($visits as $visit) {
+                foreach ([$visit->photo_url, $visit->attachment_url] as $publicUrl) {
+                    if (is_string($publicUrl) && str_starts_with($publicUrl, '/storage/')) {
+                        $relativePath = substr($publicUrl, strlen('/storage/'));
+                        if ($relativePath !== '') {
+                            $publicFilesToDelete[] = $relativePath;
+                        }
+                    }
+                }
+                $visit->delete();
+            }
+
+            $visitor->delete();
+        });
+
+        foreach ($publicFilesToDelete as $relativePath) {
+            Storage::disk('public')->delete($relativePath);
+        }
+
+        AuditLogger::record(
+            $request,
+            $request->user(),
+            'DELETE',
+            'visitors',
+            $deletedId,
+            $satkerId,
+            [
+                'full_name' => $fullName,
+                'phone_wa' => $phoneWa,
+                'deleted_visits_count' => $deletedVisitsCount,
+            ],
+        );
+
+        return to_route('visitors.index')->with('success', "Data pengunjung {$fullName} berhasil dihapus.");
     }
 
     /**

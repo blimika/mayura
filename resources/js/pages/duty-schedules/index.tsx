@@ -15,6 +15,7 @@ import {
     MonitorPlay,
     Pencil,
     Plus,
+    Save,
     Trash2,
     UserCheck,
     Users,
@@ -67,6 +68,7 @@ import {
     destroy as holidayDestroy,
     store as holidayStore,
 } from '@/routes/duty-schedules/holiday';
+import { update as reminderTimeUpdate } from '@/routes/duty-schedules/reminder-time';
 import { show as queueDisplayShow } from '@/routes/public/queue-display';
 import type { DailyDutyRoster } from '@/types';
 
@@ -98,6 +100,8 @@ type Props = {
     monthlyRosters: DailyDutyRoster[];
     monthlyHolidays?: HolidayInfo[];
     todayNonWorkingReason?: string | null;
+    dutyReminderTime?: string;
+    schedulerLastRunAt?: string | null;
     officers: OfficerOption[];
     canManage: boolean;
     importSummary?: ExcelImportSummary | null;
@@ -243,6 +247,8 @@ export default function DutySchedulesIndex({
     monthlyRosters,
     monthlyHolidays = [],
     todayNonWorkingReason = null,
+    dutyReminderTime = '07:45',
+    schedulerLastRunAt = null,
     officers,
     canManage,
     importSummary,
@@ -268,6 +274,29 @@ export default function DutySchedulesIndex({
         null,
     );
     const [holidayProcessing, setHolidayProcessing] = useState(false);
+
+    const reminderTimeForm = useForm({
+        duty_reminder_time: dutyReminderTime,
+    });
+
+    useEffect(() => {
+        reminderTimeForm.setData('duty_reminder_time', dutyReminderTime);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [dutyReminderTime]);
+
+    const handleSaveReminderTime = (e: React.FormEvent) => {
+        e.preventDefault();
+        reminderTimeForm.patch(reminderTimeUpdate.url(), {
+            preserveScroll: true,
+        });
+    };
+
+    const schedulerIsActive = useMemo(() => {
+        if (!schedulerLastRunAt) return false;
+        const parsed = new Date(schedulerLastRunAt).getTime();
+        if (Number.isNaN(parsed)) return false;
+        return Date.now() - parsed <= 15 * 60 * 1000;
+    }, [schedulerLastRunAt]);
 
     useEffect(() => {
         setMonth(activeMonth);
@@ -573,20 +602,110 @@ export default function DutySchedulesIndex({
                     entityLabel="Jadwal Petugas Jaga"
                 />
 
-                {/* Info Jadwal Notifikasi Otomatis */}
+                {/* Info & Pengaturan Jadwal Notifikasi Otomatis */}
                 <Alert className="border-mayura-teal/40 bg-teal-50/45 dark:bg-teal-950/20">
                     <Clock className="size-4 text-mayura-teal" />
-                    <AlertTitle className="text-sm font-semibold text-mayura-navy dark:text-teal-200">
-                        Notifikasi WhatsApp Otomatis Hari Kerja (07:45 WITA)
-                    </AlertTitle>
-                    <AlertDescription className="text-xs text-muted-foreground">
-                        Sistem otomatis mengirimkan pengingat WhatsApp setiap
-                        hari kerja (Senin–Jumat) pukul{' '}
-                        <strong>07:45 WITA</strong> kepada 3 petugas yang
-                        terjadwal (1 Resepsionis &amp; 2 Petugas PST), serta
-                        menampilkan daftar petugas jaga hari ini secara langsung
-                        pada layar Display Antrian.
-                    </AlertDescription>
+                    <div className="flex flex-col justify-between gap-3 md:flex-row md:items-center">
+                        <div className="space-y-1">
+                            <AlertTitle className="flex flex-wrap items-center gap-2 text-sm font-semibold text-mayura-navy dark:text-teal-200">
+                                <span>
+                                    Notifikasi WhatsApp Otomatis Hari Kerja (
+                                    {dutyReminderTime} WITA)
+                                </span>
+                                {schedulerIsActive ? (
+                                    <Badge
+                                        variant="outline"
+                                        className="border-emerald-400/70 bg-emerald-50 text-[11px] font-medium text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300"
+                                    >
+                                        Scheduler Aktif
+                                    </Badge>
+                                ) : (
+                                    <Badge
+                                        variant="outline"
+                                        className="border-amber-400/70 bg-amber-50 text-[11px] font-medium text-amber-800 dark:bg-amber-950/40 dark:text-amber-300"
+                                    >
+                                        Scheduler Belum Terdeteksi
+                                    </Badge>
+                                )}
+                            </AlertTitle>
+                            <AlertDescription className="text-xs text-muted-foreground">
+                                Sistem otomatis mengirimkan pengingat WhatsApp
+                                setiap hari kerja (Senin–Jumat) mulai pukul{' '}
+                                <strong>{dutyReminderTime} WITA</strong> kepada
+                                3 petugas yang terjadwal (1 Resepsionis &amp; 2
+                                Petugas PST), serta menampilkan daftar petugas
+                                jaga hari ini secara langsung pada layar Display
+                                Antrian.
+                                {!schedulerIsActive && canManage && (
+                                    <span className="mt-1 block text-amber-800 dark:text-amber-300">
+                                        Pastikan cron/Task Scheduler server
+                                        menjalankan{' '}
+                                        <code className="rounded bg-muted px-1 py-0.5 font-mono text-[11px]">
+                                            php artisan schedule:run
+                                        </code>{' '}
+                                        setiap menit agar notifikasi otomatis
+                                        terkirim tepat waktu.
+                                    </span>
+                                )}
+                            </AlertDescription>
+                        </div>
+
+                        {canManage && (
+                            <form
+                                onSubmit={handleSaveReminderTime}
+                                className="flex shrink-0 flex-col gap-1.5 sm:items-end"
+                            >
+                                <div className="flex items-center gap-2">
+                                    <Label
+                                        htmlFor="duty-reminder-time"
+                                        className="text-xs font-medium whitespace-nowrap text-foreground"
+                                    >
+                                        Jam Kirim (WITA)
+                                    </Label>
+                                    <Input
+                                        id="duty-reminder-time"
+                                        type="time"
+                                        value={
+                                            reminderTimeForm.data
+                                                .duty_reminder_time
+                                        }
+                                        onChange={(e) =>
+                                            reminderTimeForm.setData(
+                                                'duty_reminder_time',
+                                                e.target.value,
+                                            )
+                                        }
+                                        className="h-8 w-28 bg-background font-mono text-xs"
+                                        required
+                                        data-test="duty-reminder-time-input"
+                                    />
+                                    <Button
+                                        type="submit"
+                                        size="sm"
+                                        disabled={
+                                            reminderTimeForm.processing ||
+                                            reminderTimeForm.data
+                                                .duty_reminder_time ===
+                                                dutyReminderTime
+                                        }
+                                        className="h-8 bg-mayura-teal text-white hover:bg-teal-600"
+                                        data-test="save-duty-reminder-time-btn"
+                                    >
+                                        <Save className="mr-1.5 size-3.5" />
+                                        {reminderTimeForm.processing
+                                            ? 'Menyimpan...'
+                                            : 'Simpan Jam'}
+                                    </Button>
+                                </div>
+                                <InputError
+                                    message={
+                                        reminderTimeForm.errors
+                                            .duty_reminder_time
+                                    }
+                                />
+                            </form>
+                        )}
+                    </div>
                 </Alert>
 
                 {/* Spotlight Petugas Jaga Hari Ini */}
@@ -1639,8 +1758,10 @@ export default function DutySchedulesIndex({
                                                                     </Badge>
                                                                 ) : (
                                                                     <Badge variant="outline">
-                                                                        Menunggu
-                                                                        07:45
+                                                                        Menunggu{' '}
+                                                                        {
+                                                                            dutyReminderTime
+                                                                        }
                                                                     </Badge>
                                                                 )}
                                                             </td>

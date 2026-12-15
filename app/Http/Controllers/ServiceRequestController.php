@@ -16,11 +16,13 @@ use App\Models\User;
 use App\Services\ServiceRequestService;
 use App\Services\SkdSurveyService;
 use App\Services\WorkingDayService;
+use App\Support\AuditLogger;
 use App\Support\SatkerContext;
 use App\Support\StoredFileDownloader;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Storage;
 use Inertia\Inertia;
 use Inertia\Response;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -127,6 +129,7 @@ class ServiceRequestController extends Controller
                 'can_update_status' => $actor->can('updateStatus', $item),
                 'can_send_skd' => $actor->can('sendSkd', $item),
                 'can_remind_feedback' => $actor->can('remindFeedback', $item),
+                'can_delete' => $actor->can('delete', $item),
                 'satker' => $item->satker ? [
                     'id' => $item->satker->id,
                     'code' => $item->satker->code,
@@ -351,6 +354,7 @@ class ServiceRequestController extends Controller
                 'upload_result' => $actor->can('uploadResult', $serviceRequest),
                 'send_skd' => $actor->can('sendSkd', $serviceRequest),
                 'remind_feedback' => $actor->can('remindFeedback', $serviceRequest),
+                'delete' => $actor->can('delete', $serviceRequest),
             ],
         ]);
     }
@@ -508,7 +512,7 @@ class ServiceRequestController extends Controller
 
         return back()->with(
             'success',
-            'Pengingat survei kepuasan (SKM) berhasil dikirim ke '.implode(' dan ', $channels).".",
+            'Pengingat survei kepuasan (SKM) berhasil dikirim ke '.implode(' dan ', $channels).'.',
         );
     }
 
@@ -531,5 +535,43 @@ class ServiceRequestController extends Controller
             : "{$type}-{$serviceRequest->ticket_number}";
 
         return StoredFileDownloader::download($fileUrl, $filename);
+    }
+
+    public function destroy(Request $request, ServiceRequest $serviceRequest): RedirectResponse
+    {
+        $this->authorize('delete', $serviceRequest);
+
+        $deletedId = $serviceRequest->id;
+        $satkerId = $serviceRequest->satker_id;
+        $ticketNumber = $serviceRequest->ticket_number;
+        $subject = $serviceRequest->subject;
+        $attachmentUrl = $serviceRequest->attachment_url;
+        $resultFileUrl = $serviceRequest->result_file_url;
+
+        $serviceRequest->delete();
+
+        foreach ([$attachmentUrl, $resultFileUrl] as $publicUrl) {
+            if (is_string($publicUrl) && str_starts_with($publicUrl, '/storage/')) {
+                $relativePath = substr($publicUrl, strlen('/storage/'));
+                if ($relativePath !== '') {
+                    Storage::disk('public')->delete($relativePath);
+                }
+            }
+        }
+
+        AuditLogger::record(
+            $request,
+            $request->user(),
+            'DELETE',
+            'service_requests',
+            $deletedId,
+            $satkerId,
+            [
+                'ticket_number' => $ticketNumber,
+                'subject' => $subject,
+            ],
+        );
+
+        return to_route('requests.index')->with('success', "Tiket layanan {$ticketNumber} berhasil dihapus.");
     }
 }
