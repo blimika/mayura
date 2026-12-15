@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Enums\DutyRoleEnum;
 use App\Enums\EventStatusEnum;
 use App\Enums\RequestChannelEnum;
 use App\Enums\RequestStatusEnum;
@@ -11,6 +12,7 @@ use App\Enums\VisitPartyTypeEnum;
 use App\Enums\VisitStatusEnum;
 use App\Enums\WaTemplateTypeEnum;
 use App\Mail\VisitConfirmationMail;
+use App\Models\DutySchedule;
 use App\Models\Event;
 use App\Models\RequestTrackingLog;
 use App\Models\Satker;
@@ -153,8 +155,8 @@ class VisitService
                     'checkin_at' => now(),
                 ]);
 
-                if ($category === VisitCategoryEnum::URUSAN_KANTOR) {
-                    $this->queueOfficeVisitNotification($satker, $visit, $visitor);
+                if (in_array($category, [VisitCategoryEnum::URUSAN_KANTOR, VisitCategoryEnum::PST], true)) {
+                    $this->queueWalkInOfficerNotifications($satker, $visit, $visitor);
                 }
 
                 $this->sendVisitorVisitNotification($satker, $visit, $visitor);
@@ -789,7 +791,7 @@ class VisitService
         return is_numeric($suffix) ? ((int) $suffix + 1) : 1;
     }
 
-    private function queueOfficeVisitNotification(Satker $satker, Visit $visit, Visitor $visitor): void
+    private function queueWalkInOfficerNotifications(Satker $satker, Visit $visit, Visitor $visitor): void
     {
         if (! $this->workingDayService->isWithinServiceHours($satker)) {
             return;
@@ -797,44 +799,131 @@ class VisitService
 
         $visit->loadMissing(['targetEmployee', 'targetUnit', 'serviceType']);
 
-        $recipientPhone = null;
+        $todayDate = now(DutyScheduleService::DEFAULT_TIMEZONE)->toDateString();
+        $recipientPhones = [];
 
-        if ($visit->targetEmployee instanceof User && $visit->targetEmployee->phone_wa !== '') {
-            $recipientPhone = $visit->targetEmployee->phone_wa;
-        } elseif ($visit->target_unit_id !== null) {
-            $recipientPhone = User::query()
+        if ($visit->visit_category === VisitCategoryEnum::PST) {
+            $onDutyPstPhones = DutySchedule::withoutGlobalScope(SatkerScope::class)
+                ->with('user:id,phone_wa,is_active')
                 ->where('satker_id', $satker->id)
-                ->where('unit_id', $visit->target_unit_id)
-                ->where('is_active', true)
-                ->where('phone_wa', '!=', '')
-                ->orderBy('id')
-                ->value('phone_wa');
+                ->whereDate('duty_date', $todayDate)
+                ->where('duty_role', DutyRoleEnum::PST->value)
+                ->orderBy('slot_number')
+                ->get()
+                ->map(fn (DutySchedule $schedule): ?string => $schedule->user?->is_active ? $schedule->user->phone_wa : null)
+                ->filter(fn (?string $phone): bool => is_string($phone) && trim($phone) !== '')
+                ->values()
+                ->all();
+
+            if ($onDutyPstPhones !== []) {
+                $recipientPhones = $onDutyPstPhones;
+            } else {
+                $pstUnitIds = Unit::withoutGlobalScope(SatkerScope::class)
+                    ->where('satker_id', $satker->id)
+                    ->where('is_pst', true)
+                    ->where('is_active', true)
+                    ->pluck('id');
+
+                if ($pstUnitIds->isNotEmpty()) {
+                    $recipientPhones = User::query()
+                        ->where('satker_id', $satker->id)
+                        ->whereIn('unit_id', $pstUnitIds)
+                        ->where('is_active', true)
+                        ->where('phone_wa', '!=', '')
+                        ->orderBy('id')
+                        ->pluck('phone_wa')
+                        ->all();
+                }
+
+                if ($recipientPhones === []) {
+                    $adminPhone = User::query()
+                        ->where('satker_id', $satker->id)
+                        ->where('is_active', true)
+                        ->where('phone_wa', '!=', '')
+                        ->whereHas('roles', fn ($q) => $q->where('name', RoleEnum::ADMIN->value))
+                        ->orderBy('id')
+                        ->value('phone_wa');
+
+                    if (is_string($adminPhone) && trim($adminPhone) !== '') {
+                        $recipientPhones[] = $adminPhone;
+                    }
+                }
+            }
+        } else {
+            $onDutyReceptionistPhones = DutySchedule::withoutGlobalScope(SatkerScope::class)
+                ->with('user:id,phone_wa,is_active')
+                ->where('satker_id', $satker->id)
+                ->whereDate('duty_date', $todayDate)
+                ->where('duty_role', DutyRoleEnum::RESEPSIONIS->value)
+                ->orderBy('slot_number')
+                ->get()
+                ->map(fn (DutySchedule $schedule): ?string => $schedule->user?->is_active ? $schedule->user->phone_wa : null)
+                ->filter(fn (?string $phone): bool => is_string($phone) && trim($phone) !== '')
+                ->values()
+                ->all();
+
+            $recipientPhones = $onDutyReceptionistPhones;
+
+            if ($visit->targetEmployee instanceof User && $visit->targetEmployee->is_active && trim($visit->targetEmployee->phone_wa) !== '') {
+                $recipientPhones[] = $visit->targetEmployee->phone_wa;
+            }
+
+            if ($recipientPhones === [] && $visit->target_unit_id !== null) {
+                $unitPhone = User::query()
+                    ->where('satker_id', $satker->id)
+                    ->where('unit_id', $visit->target_unit_id)
+                    ->where('is_active', true)
+                    ->where('phone_wa', '!=', '')
+                    ->orderBy('id')
+                    ->value('phone_wa');
+
+                if (is_string($unitPhone) && trim($unitPhone) !== '') {
+                    $recipientPhones[] = $unitPhone;
+                }
+            }
+
+            if ($recipientPhones === []) {
+                $adminPhone = User::query()
+                    ->where('satker_id', $satker->id)
+                    ->where('is_active', true)
+                    ->where('phone_wa', '!=', '')
+                    ->whereHas('roles', fn ($q) => $q->where('name', RoleEnum::ADMIN->value))
+                    ->orderBy('id')
+                    ->value('phone_wa');
+
+                if (is_string($adminPhone) && trim($adminPhone) !== '') {
+                    $recipientPhones[] = $adminPhone;
+                }
+            }
+
+            if ($recipientPhones === [] && filled($satker->phone)) {
+                $recipientPhones[] = $satker->phone;
+            }
         }
 
-        if (! is_string($recipientPhone) || $recipientPhone === '') {
-            $recipientPhone = User::query()
-                ->where('satker_id', $satker->id)
-                ->where('is_active', true)
-                ->where('phone_wa', '!=', '')
-                ->whereHas('roles', fn ($q) => $q->where('name', RoleEnum::ADMIN->value))
-                ->orderBy('id')
-                ->value('phone_wa');
+        $uniquePhones = [];
+        foreach ($recipientPhones as $rawPhone) {
+            $normalized = PhoneNormalizer::normalize((string) $rawPhone) ?: trim((string) $rawPhone);
+            if ($normalized !== '') {
+                $uniquePhones[$normalized] = $normalized;
+            }
         }
 
-        $finalPhone = is_string($recipientPhone) && $recipientPhone !== ''
-            ? (PhoneNormalizer::normalize($recipientPhone) ?: $recipientPhone)
-            : $satker->phone;
+        if ($uniquePhones === []) {
+            return;
+        }
 
+        $isPst = $visit->visit_category === VisitCategoryEnum::PST;
         $targetLabel = $visit->targetEmployee->full_name
             ?? $visit->targetUnit->name
-            ?? 'Bagian Umum';
+            ?? ($isPst ? 'Pelayanan Statistik Terpadu (PST)' : 'Bagian Umum');
 
         $institution = filled($visitor->institution_name)
             ? (string) $visitor->institution_name
             : '-';
 
         $appName = filled($satker->app_name) ? $satker->app_name : (string) config('app.name', 'MAYURA');
-        $serviceName = $visit->serviceType->name ?? 'Urusan Kantor';
+        $serviceName = $visit->serviceType->name ?? ($isPst ? 'Pelayanan Statistik Terpadu (PST)' : 'Urusan Kantor');
         $purpose = $visit->purpose_detail ?: '-';
 
         $messageBody = $this->messageTemplateService->renderWhatsApp(
@@ -853,12 +942,14 @@ class VisitService
             ],
         );
 
-        $this->whatsAppService->dispatch(
-            $satker,
-            $finalPhone,
-            WaTemplateTypeEnum::TAMU_DATANG,
-            $messageBody,
-        );
+        foreach ($uniquePhones as $finalPhone) {
+            $this->whatsAppService->dispatch(
+                $satker,
+                $finalPhone,
+                WaTemplateTypeEnum::TAMU_DATANG,
+                $messageBody,
+            );
+        }
     }
 
     private function sendVisitorVisitNotification(Satker $satker, Visit $visit, Visitor $visitor): void

@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Mayura;
 
+use App\Enums\DutyRoleEnum;
 use App\Enums\EducationEnum;
 use App\Enums\InstitutionTypeEnum;
 use App\Enums\OccupationEnum;
@@ -15,6 +16,7 @@ use App\Enums\WaLogStatusEnum;
 use App\Enums\WaTemplateTypeEnum;
 use App\Mail\ServiceRequestCreatedMail;
 use App\Mail\VisitConfirmationMail;
+use App\Models\DutySchedule;
 use App\Models\Event;
 use App\Models\Invitation;
 use App\Models\RequestTrackingLog;
@@ -26,6 +28,7 @@ use App\Models\User;
 use App\Models\Visit;
 use App\Models\Visitor;
 use App\Models\WaNotificationLog;
+use App\Services\DutyScheduleService;
 use App\Services\WorkingDayService;
 use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -529,5 +532,113 @@ class WalkInGuestbookAndVisitsTest extends TestCase
             ->assertRedirect(route('events.invitation-visits'));
 
         $this->assertDatabaseMissing('visits', ['id' => $invitationVisit->id]);
+    }
+
+    public function test_walk_in_office_visit_notifies_on_duty_receptionist_and_pst_visit_notifies_both_on_duty_pst_officers(): void
+    {
+        Mail::fake();
+
+        $satker = Satker::factory()->create(['code' => '5271', 'slug' => 'mataram']);
+        $pstUnit = Unit::factory()->create(['satker_id' => $satker->id, 'code' => 'PST', 'is_pst' => true]);
+        $umumUnit = Unit::factory()->create(['satker_id' => $satker->id, 'code' => 'UMUM', 'is_pst' => false]);
+
+        $receptionist = User::factory()->withRole(RoleEnum::OPERATOR)->create([
+            'satker_id' => $satker->id,
+            'unit_id' => $umumUnit->id,
+            'full_name' => 'Resepsionis Jaga',
+            'phone_wa' => '081200001001',
+        ]);
+        $pstOfficer1 = User::factory()->withRole(RoleEnum::OPERATOR)->create([
+            'satker_id' => $satker->id,
+            'unit_id' => $pstUnit->id,
+            'full_name' => 'Petugas PST Satu',
+            'phone_wa' => '081200002001',
+        ]);
+        $pstOfficer2 = User::factory()->withRole(RoleEnum::OPERATOR)->create([
+            'satker_id' => $satker->id,
+            'unit_id' => $pstUnit->id,
+            'full_name' => 'Petugas PST Dua',
+            'phone_wa' => '081200002002',
+        ]);
+
+        $todayWita = now(DutyScheduleService::DEFAULT_TIMEZONE)->toDateString();
+
+        DutySchedule::query()->create([
+            'satker_id' => $satker->id,
+            'duty_date' => $todayWita,
+            'duty_role' => DutyRoleEnum::RESEPSIONIS,
+            'slot_number' => 1,
+            'user_id' => $receptionist->id,
+        ]);
+        DutySchedule::query()->create([
+            'satker_id' => $satker->id,
+            'duty_date' => $todayWita,
+            'duty_role' => DutyRoleEnum::PST,
+            'slot_number' => 1,
+            'user_id' => $pstOfficer1->id,
+        ]);
+        DutySchedule::query()->create([
+            'satker_id' => $satker->id,
+            'duty_date' => $todayWita,
+            'duty_role' => DutyRoleEnum::PST,
+            'slot_number' => 2,
+            'user_id' => $pstOfficer2->id,
+        ]);
+
+        $officeService = ServiceType::factory()->create([
+            'satker_id' => $satker->id,
+            'category' => ServiceCategoryEnum::URUSAN_KANTOR,
+            'name' => 'Koordinasi Dinas',
+        ]);
+        $pstService = ServiceType::factory()->create([
+            'satker_id' => $satker->id,
+            'category' => ServiceCategoryEnum::PST,
+            'name' => 'Konsultasi Statistik',
+        ]);
+
+        // 1. Walk-in URUSAN_KANTOR notifies on-duty receptionist (not PST officers)
+        $this->post(route('public.guestbook.store', $satker), [
+            'phone_wa' => '081311112222',
+            'full_name' => 'Tamu Urusan Kantor',
+            'gender' => 'L',
+            'occupation' => OccupationEnum::ASN->value,
+            'education' => EducationEnum::SARJANA->value,
+            'institution_name' => 'Pemkot Mataram',
+            'visit_category' => 'URUSAN_KANTOR',
+            'service_type_id' => $officeService->id,
+            'target_unit_id' => $umumUnit->id,
+            'purpose_detail' => 'Antar surat resmi.',
+        ])->assertRedirect(route('public.guestbook.create', $satker));
+
+        $officeNotifiedPhones = WaNotificationLog::withoutGlobalScopes()
+            ->where('template_type', WaTemplateTypeEnum::TAMU_DATANG)
+            ->pluck('recipient_phone')
+            ->all();
+
+        $this->assertSame(['081200001001'], $officeNotifiedPhones);
+
+        // Clear logs before testing PST walk-in
+        WaNotificationLog::withoutGlobalScopes()->delete();
+
+        // 2. Walk-in PST notifies BOTH on-duty PST officers (PST 1 & PST 2, not receptionist)
+        $this->post(route('public.guestbook.store', $satker), [
+            'phone_wa' => '081333334444',
+            'full_name' => 'Tamu PST',
+            'gender' => 'P',
+            'occupation' => OccupationEnum::PELAJAR_MAHASISWA->value,
+            'education' => EducationEnum::SARJANA->value,
+            'institution_name' => 'Universitas Mataram',
+            'visit_category' => 'PST',
+            'service_type_id' => $pstService->id,
+            'purpose_detail' => 'Permintaan data inflasi.',
+        ])->assertRedirect(route('public.guestbook.create', $satker));
+
+        $pstNotifiedPhones = WaNotificationLog::withoutGlobalScopes()
+            ->where('template_type', WaTemplateTypeEnum::TAMU_DATANG)
+            ->orderBy('recipient_phone')
+            ->pluck('recipient_phone')
+            ->all();
+
+        $this->assertSame(['081200002001', '081200002002'], $pstNotifiedPhones);
     }
 }

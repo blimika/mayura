@@ -161,8 +161,8 @@ class MessageTemplateService
                     ],
                 ],
                 WaTemplateTypeEnum::TAMU_DATANG->value => [
-                    'title' => 'Notifikasi Tamu Datang (Urusan Kantor)',
-                    'description' => 'Dikirim ke pegawai/unit tujuan ketika tamu kategori Urusan Kantor mengisi buku tamu di lobi.',
+                    'title' => 'Notifikasi Tamu Datang (Kunjungan Langsung)',
+                    'description' => 'Dikirim otomatis ke petugas resepsionis jaga (untuk Urusan Kantor) atau kedua petugas jaga PST (untuk kunjungan PST) saat tamu mengisi buku tamu.',
                     'default_subject' => null,
                     'default_body' => "[{{app_name}} {{satker_code}}] Tamu Datang ({{visit_code}})\n"
                         ."Nama: {{visitor_name}}\n"
