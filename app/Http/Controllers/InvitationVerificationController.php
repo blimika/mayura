@@ -106,6 +106,7 @@ class InvitationVerificationController extends Controller
             (bool) $request->validated('confirm_different_date', false),
             $request,
             $event,
+            (bool) $request->validated('force_checkin', false),
         );
 
         if ($request->wantsJson() && ! $request->header('X-Inertia')) {

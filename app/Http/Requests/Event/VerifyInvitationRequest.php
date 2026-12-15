@@ -23,6 +23,7 @@ class VerifyInvitationRequest extends FormRequest
         $this->merge([
             'code' => is_string($code) ? trim($code) : '',
             'confirm_different_date' => $this->boolean('confirm_different_date', false),
+            'force_checkin' => $this->boolean('force_checkin', false),
         ]);
     }
 
@@ -34,6 +35,7 @@ class VerifyInvitationRequest extends FormRequest
         return [
             'code' => ['required', 'string', 'max:100'],
             'confirm_different_date' => ['boolean'],
+            'force_checkin' => ['boolean'],
         ];
     }
 }

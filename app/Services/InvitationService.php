@@ -861,6 +861,7 @@ class InvitationService
         bool $confirmDifferentDate = false,
         ?Request $request = null,
         ?Event $expectedEvent = null,
+        bool $forceCheckin = false,
     ): array {
         $trimmed = trim($codeInput);
 
@@ -945,7 +946,7 @@ class InvitationService
         }
 
         // 4. Warn if event_date is not today and user hasn't confirmed override
-        if (! $event->event_date->isToday() && ! $confirmDifferentDate) {
+        if (! $event->event_date->isToday() && ! $confirmDifferentDate && ! $forceCheckin) {
             return [
                 'outcome' => 'DATE_WARNING',
                 'http_status' => 422,
@@ -960,8 +961,8 @@ class InvitationService
         /** @var Satker $satker */
         $satker = $invitation->satker;
 
-        return SatkerContext::forSatker($satker->id, function () use ($invitation, $event, $satker, $actor, $request): array {
-            return DB::transaction(function () use ($invitation, $event, $satker, $actor, $request): array {
+        return SatkerContext::forSatker($satker->id, function () use ($invitation, $event, $satker, $actor, $request, $forceCheckin): array {
+            return DB::transaction(function () use ($invitation, $event, $satker, $actor, $request, $forceCheckin): array {
                 /** @var Invitation $locked */
                 $locked = Invitation::withoutGlobalScope(SatkerScope::class)
                     ->with('verifier')
@@ -1033,17 +1034,20 @@ class InvitationService
                         'invite_code' => $locked->invite_code,
                         'event_code' => $event->event_code,
                         'visit_code' => $visit->visit_code,
+                        'force_checkin' => $forceCheckin,
                     ],
                 );
 
                 $locked->refresh()->load('verifier');
 
+                $prefix = $forceCheckin ? 'Check-in paksa berhasil' : 'Check-in berhasil';
+
                 return [
                     'outcome' => 'VERIFIED',
                     'http_status' => 200,
                     'message' => $event->requires_signature
-                        ? "Check-in berhasil: {$locked->invitee_name} ({$locked->invite_code}). Silakan lanjutkan dengan tanda tangan peserta."
-                        : "Check-in berhasil: {$locked->invitee_name} ({$locked->invite_code}). Kehadiran telah tercatat.",
+                        ? "{$prefix}: {$locked->invitee_name} ({$locked->invite_code}). Silakan lanjutkan dengan tanda tangan peserta."
+                        : "{$prefix}: {$locked->invitee_name} ({$locked->invite_code}). Kehadiran telah tercatat.",
                     'invitation' => $this->formatInvitationSummary($locked, $event),
                     'visit' => [
                         'id' => $visit->id,

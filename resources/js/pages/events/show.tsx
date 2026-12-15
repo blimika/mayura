@@ -29,6 +29,7 @@ import {
     Trash2,
     Unlock,
     Upload,
+    UserCheck,
     X,
     XCircle,
 } from 'lucide-react';
@@ -218,6 +219,11 @@ export default function EventShow({
         | null
     >(null);
     const [queueingWa, setQueueingWa] = useState(false);
+
+    // Confirm Force Check-In dialog state
+    const [forceCheckinTarget, setForceCheckinTarget] =
+        useState<InvitationItem | null>(null);
+    const [forcingCheckin, setForcingCheckin] = useState(false);
 
     // Requirement & Complete Event modals
     const [addReqOpen, setAddReqOpen] = useState(false);
@@ -629,6 +635,30 @@ export default function EventShow({
                 },
                 onFinish: () => {
                     setQueueingWa(false);
+                },
+            },
+        );
+    };
+
+    const handleConfirmForceCheckin = () => {
+        if (!forceCheckinTarget) return;
+
+        setForcingCheckin(true);
+        router.post(
+            verifyEventInvitation.url(event.id),
+            {
+                code: forceCheckinTarget.invite_code,
+                confirm_different_date: true,
+                force_checkin: true,
+            },
+            {
+                preserveScroll: true,
+                preserveState: true,
+                onSuccess: () => {
+                    setForceCheckinTarget(null);
+                },
+                onFinish: () => {
+                    setForcingCheckin(false);
                 },
             },
         );
@@ -1980,6 +2010,27 @@ export default function EventShow({
                                             <td className="px-4 py-3 text-right">
                                                 <div className="flex flex-wrap justify-end gap-1">
                                                     {canVerifyInvitation &&
+                                                        event.status ===
+                                                            'ACTIVE' &&
+                                                        item.checkin_status !==
+                                                            'HADIR' && (
+                                                            <Button
+                                                                variant="outline"
+                                                                size="sm"
+                                                                className="border-amber-500/70 text-amber-700 hover:bg-amber-50 hover:text-amber-800 dark:border-amber-500/60 dark:text-amber-300 dark:hover:bg-amber-950/40"
+                                                                onClick={() =>
+                                                                    setForceCheckinTarget(
+                                                                        item,
+                                                                    )
+                                                                }
+                                                                title="Check-in paksa tanpa scan QR/barcode"
+                                                                data-test={`force-checkin-invitation-${item.id}`}
+                                                            >
+                                                                <UserCheck className="mr-1 size-3.5" />
+                                                                Check-In Paksa
+                                                            </Button>
+                                                        )}
+                                                    {canVerifyInvitation &&
                                                         event.requires_signature !==
                                                             false &&
                                                         item.checkin_status ===
@@ -3228,6 +3279,75 @@ export default function EventShow({
                             {queueingWa
                                 ? 'Memproses...'
                                 : 'Ya, Proses Sekarang'}
+                        </Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
+
+            {/* Konfirmasi Check-In Paksa */}
+            <Dialog
+                open={forceCheckinTarget !== null}
+                onOpenChange={(open) => {
+                    if (!open && !forcingCheckin) {
+                        setForceCheckinTarget(null);
+                    }
+                }}
+            >
+                <DialogContent
+                    className="sm:max-w-md"
+                    data-test="confirm-force-checkin-dialog"
+                >
+                    <DialogHeader>
+                        <DialogTitle className="flex items-center gap-2">
+                            <UserCheck className="size-4 text-amber-600" />
+                            <span>Konfirmasi Check-In Paksa</span>
+                        </DialogTitle>
+                        <DialogDescription className="leading-relaxed">
+                            {forceCheckinTarget && (
+                                <>
+                                    Peserta{' '}
+                                    <strong>
+                                        {forceCheckinTarget.invitee_name}
+                                    </strong>{' '}
+                                    (
+                                    <span className="font-mono">
+                                        {forceCheckinTarget.invite_code}
+                                    </span>
+                                    ) akan ditandai sebagai{' '}
+                                    <strong>HADIR</strong> secara langsung tanpa
+                                    memindai QR Code/barcode.
+                                    {event.requires_signature !== false && (
+                                        <span className="mt-2 block text-xs">
+                                            Setelah check-in paksa berhasil,
+                                            Anda dapat langsung membubuhkan
+                                            tanda tangan peserta (TTD).
+                                        </span>
+                                    )}
+                                </>
+                            )}
+                        </DialogDescription>
+                    </DialogHeader>
+                    <DialogFooter className="gap-2 sm:gap-2">
+                        <Button
+                            type="button"
+                            variant="outline"
+                            onClick={() => setForceCheckinTarget(null)}
+                            disabled={forcingCheckin}
+                            data-test="cancel-force-checkin-btn"
+                        >
+                            Batal
+                        </Button>
+                        <Button
+                            type="button"
+                            className="bg-amber-600 text-white hover:bg-amber-700"
+                            onClick={handleConfirmForceCheckin}
+                            disabled={forcingCheckin}
+                            data-test="confirm-force-checkin-btn"
+                        >
+                            <UserCheck className="mr-1.5 size-4" />
+                            {forcingCheckin
+                                ? 'Memproses...'
+                                : 'Ya, Check-In Paksa'}
                         </Button>
                     </DialogFooter>
                 </DialogContent>

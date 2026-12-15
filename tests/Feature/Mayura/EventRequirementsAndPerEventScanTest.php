@@ -412,4 +412,62 @@ class EventRequirementsAndPerEventScanTest extends TestCase
         $this->assertSame('https://drive.google.com/drive/folders/rakor-tw', $postDocReq->external_url);
         $this->assertCount(2, $postDocReq->files);
     }
+
+    public function test_force_checkin_bypasses_qr_scan_and_date_warning_and_records_audit_log(): void
+    {
+        $satker = Satker::factory()->create(['code' => '5271', 'slug' => 'mataram', 'name' => 'BPS Kota Mataram']);
+        $operator = User::factory()->withRole(RoleEnum::OPERATOR)->create(['satker_id' => $satker->id]);
+        $viewer = User::factory()->withRole(RoleEnum::VIEWER)->create(['satker_id' => $satker->id]);
+
+        $event = Event::factory()->create([
+            'satker_id' => $satker->id,
+            'event_code' => 'EVT-5271-2026-099',
+            'title' => 'Rapat Koordinasi Khusus',
+            'event_date' => now()->addDays(2)->toDateString(),
+            'status' => EventStatusEnum::ACTIVE,
+            'created_by' => $operator->id,
+        ]);
+
+        $invitation = Invitation::factory()->create([
+            'satker_id' => $satker->id,
+            'event_id' => $event->id,
+            'invitee_name' => 'Budi Santoso',
+            'invite_code' => 'INV-5271-FORCE1',
+            'checkin_status' => CheckinStatusEnum::BELUM_HADIR,
+        ]);
+
+        // Viewer cannot force check-in
+        $this->actingAs($viewer)
+            ->post(route('events.verify', $event), [
+                'code' => $invitation->invite_code,
+                'force_checkin' => true,
+            ])
+            ->assertForbidden();
+
+        // Operator can force check-in even if event_date is not today
+        $this->actingAs($operator)
+            ->post(route('events.verify', $event), [
+                'code' => $invitation->invite_code,
+                'force_checkin' => true,
+            ])
+            ->assertRedirect()
+            ->assertSessionHas('verificationResult.outcome', 'VERIFIED')
+            ->assertSessionHas('verificationResult.message', function (string $message): bool {
+                return str_contains($message, 'Check-in paksa berhasil');
+            });
+
+        $invitation->refresh();
+        $this->assertSame(CheckinStatusEnum::HADIR, $invitation->checkin_status);
+        $this->assertNotNull($invitation->checkin_at);
+        $this->assertSame($operator->id, $invitation->verified_by);
+
+        $auditLog = AuditLog::withoutGlobalScopes()
+            ->where('action', 'VERIFY_CHECKIN')
+            ->where('entity_id', $invitation->id)
+            ->latest('id')
+            ->first();
+
+        $this->assertNotNull($auditLog);
+        $this->assertTrue((bool) ($auditLog->changes_json['force_checkin'] ?? false));
+    }
 }
