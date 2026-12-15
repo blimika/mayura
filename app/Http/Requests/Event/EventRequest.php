@@ -3,6 +3,7 @@
 namespace App\Http\Requests\Event;
 
 use App\Concerns\ResolvesTargetSatker;
+use App\Concerns\ValidatesVisitHandler;
 use App\Enums\EventInvitationModeEnum;
 use App\Enums\EventRequirementStageEnum;
 use App\Enums\EventStatusEnum;
@@ -14,6 +15,7 @@ use Illuminate\Validation\Rule;
 class EventRequest extends FormRequest
 {
     use ResolvesTargetSatker;
+    use ValidatesVisitHandler;
 
     public function authorize(): bool
     {
@@ -38,6 +40,7 @@ class EventRequest extends FormRequest
         $startTime = is_string($this->input('start_time')) ? trim($this->input('start_time')) : $this->input('start_time');
         $endTime = is_string($this->input('end_time')) ? trim($this->input('end_time')) : $this->input('end_time');
         $unitId = $this->input('unit_id');
+        $listMakerId = $this->input('list_maker_id');
         $maxParticipants = $this->input('max_participants');
         $invitationMode = is_string($this->input('invitation_mode')) && trim($this->input('invitation_mode')) !== ''
             ? strtoupper(trim($this->input('invitation_mode')))
@@ -49,6 +52,7 @@ class EventRequest extends FormRequest
             'start_time' => is_string($startTime) && strlen($startTime) >= 5 ? substr($startTime, 0, 5) : $startTime,
             'end_time' => is_string($endTime) && $endTime !== '' ? substr($endTime, 0, 5) : null,
             'unit_id' => is_numeric($unitId) ? (int) $unitId : null,
+            'list_maker_id' => is_numeric($listMakerId) ? (int) $listMakerId : null,
             'max_participants' => is_numeric($maxParticipants) && (int) $maxParticipants > 0 ? (int) $maxParticipants : null,
             'invitation_mode' => $invitationMode,
             'lock_institutions' => $this->has('lock_institutions')
@@ -136,6 +140,7 @@ class EventRequest extends FormRequest
                 }),
             ],
             'status' => ['required', Rule::enum(EventStatusEnum::class)],
+            'list_maker_id' => $this->visitHandlerRules($satkerId),
             'max_participants' => ['nullable', 'integer', 'min:1', 'max:100000'],
             'invitation_mode' => ['required', Rule::enum(EventInvitationModeEnum::class)],
             'lock_institutions' => ['boolean'],

@@ -266,12 +266,22 @@
         </tbody>
     </table>
 
+    @php
+        $resolvedListMaker = $listMaker ?? $event->listMaker ?? null;
+    @endphp
     <div class="signature-block">
         <div class="signature-right">
             <div>Dicetak pada {{ $generatedAt->format('d/m/Y H:i') }} WITA</div>
             <div style="margin-top: 4px;">Pembuat Daftar,</div>
             <div style="height: 52px;"></div>
-            <div><strong>( ___________________________ )</strong></div>
+            @if($resolvedListMaker)
+                <div><strong>{{ $resolvedListMaker->full_name }}</strong></div>
+                @if(!empty($resolvedListMaker->nip))
+                    <div style="margin-top: 2px;">NIP. {{ $resolvedListMaker->nip }}</div>
+                @endif
+            @else
+                <div><strong>( ___________________________ )</strong></div>
+            @endif
         </div>
     </div>
 </body>

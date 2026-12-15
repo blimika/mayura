@@ -60,6 +60,7 @@ class EventService
                     'attendance_pdf_columns' => $data['attendance_pdf_columns'] ?? null,
                     'status' => $data['status'] ?? EventStatusEnum::ACTIVE->value,
                     'created_by' => $actor->id,
+                    'list_maker_id' => $data['list_maker_id'] ?? $actor->id,
                 ]);
 
                 if (array_key_exists('requirements', $data) && is_array($data['requirements'])) {
@@ -111,6 +112,7 @@ class EventService
             'lock_institutions',
             'requires_signature',
             'status',
+            'list_maker_id',
         ]);
 
         return DB::transaction(function () use ($event, $data, $before, $requirementsPayload, $quotasPayload, $actor, $request): Event {

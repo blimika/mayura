@@ -53,6 +53,7 @@ import {
 import type {
     EventInvitationMode,
     EventItem,
+    EventOperatorOption,
     EventRequirementStage,
     EventStatus,
     PaginatedData,
@@ -78,6 +79,7 @@ type Props = {
     requirementStages?: SelectOption[];
     satkers: Pick<SatkerSummary, 'id' | 'code' | 'name'>[];
     units: UnitSummary[];
+    operators?: EventOperatorOption[];
     defaultSatkerId: number | null;
 };
 
@@ -112,6 +114,7 @@ type EventFormState = {
     end_time: string;
     location: string;
     unit_id: string;
+    list_maker_id: string;
     max_participants: string;
     invitation_mode: EventInvitationMode;
     lock_institutions: boolean;
@@ -226,6 +229,7 @@ export default function EventsIndex({
     requirementStages = DEFAULT_STAGE_OPTIONS,
     satkers,
     units,
+    operators = [],
     defaultSatkerId,
 }: Props) {
     const { auth, satkerContext } = usePage().props;
@@ -252,23 +256,43 @@ export default function EventsIndex({
         auth.user?.satker_id ??
         (satkers.length > 0 ? satkers[0].id : null);
 
-    const createInitialFormState = (): EventFormState => ({
-        satker_id: fallbackSatkerId ? String(fallbackSatkerId) : '',
-        title: '',
-        description: '',
-        event_date: new Date().toISOString().slice(0, 10),
-        start_time: '09:00',
-        end_time: '12:00',
-        location: '',
-        unit_id: 'none',
-        max_participants: '',
-        invitation_mode: 'DIRECT',
-        lock_institutions: true,
-        requires_signature: true,
-        institution_quotas: [],
-        status: 'ACTIVE',
-        requirements: buildDefaultRequirements(),
-    });
+    const resolveDefaultListMakerId = (targetSatkerId: string): string => {
+        const currentUserId = auth.user?.id;
+        if (!currentUserId) return 'none';
+        const match = operators.find(
+            (op) =>
+                op.id === currentUserId &&
+                (!targetSatkerId ||
+                    op.satker_id === null ||
+                    String(op.satker_id) === targetSatkerId),
+        );
+        return match ? String(match.id) : 'none';
+    };
+
+    const createInitialFormState = (): EventFormState => {
+        const initialSatkerId = fallbackSatkerId
+            ? String(fallbackSatkerId)
+            : '';
+
+        return {
+            satker_id: initialSatkerId,
+            title: '',
+            description: '',
+            event_date: new Date().toISOString().slice(0, 10),
+            start_time: '09:00',
+            end_time: '12:00',
+            location: '',
+            unit_id: 'none',
+            list_maker_id: resolveDefaultListMakerId(initialSatkerId),
+            max_participants: '',
+            invitation_mode: 'DIRECT',
+            lock_institutions: true,
+            requires_signature: true,
+            institution_quotas: [],
+            status: 'ACTIVE',
+            requirements: buildDefaultRequirements(),
+        };
+    };
 
     const [formData, setFormData] = useState<EventFormState>(
         createInitialFormState,
@@ -277,6 +301,13 @@ export default function EventsIndex({
     const filteredUnits = units.filter(
         (u) =>
             !formData.satker_id || String(u.satker_id) === formData.satker_id,
+    );
+
+    const filteredOperators = operators.filter(
+        (op) =>
+            !formData.satker_id ||
+            op.satker_id === null ||
+            String(op.satker_id) === formData.satker_id,
     );
 
     const applyFilters = (overrides?: {
@@ -338,6 +369,9 @@ export default function EventsIndex({
             end_time: item.end_time ?? '',
             location: item.location,
             unit_id: item.unit_id ? String(item.unit_id) : 'none',
+            list_maker_id: item.list_maker_id
+                ? String(item.list_maker_id)
+                : 'none',
             max_participants:
                 item.max_participants !== null &&
                 item.max_participants !== undefined
@@ -459,6 +493,10 @@ export default function EventsIndex({
         if (formData.unit_id !== 'none') {
             fd.append('unit_id', formData.unit_id);
         }
+        fd.append(
+            'list_maker_id',
+            formData.list_maker_id !== 'none' ? formData.list_maker_id : '',
+        );
         if (formData.max_participants.trim() !== '') {
             fd.append('max_participants', formData.max_participants.trim());
         }
@@ -964,6 +1002,10 @@ export default function EventsIndex({
                                                 ...prev,
                                                 satker_id: value,
                                                 unit_id: 'none',
+                                                list_maker_id:
+                                                    resolveDefaultListMakerId(
+                                                        value,
+                                                    ),
                                             }))
                                         }
                                     >
@@ -1166,6 +1208,52 @@ export default function EventsIndex({
                                     </Select>
                                     <InputError message={formErrors.status} />
                                 </div>
+                            </div>
+
+                            <div className="grid gap-2">
+                                <Label htmlFor="ev-list-maker">
+                                    Pembuat Daftar (PDF Daftar Hadir)
+                                </Label>
+                                <Select
+                                    value={formData.list_maker_id}
+                                    onValueChange={(value) =>
+                                        setFormData((prev) => ({
+                                            ...prev,
+                                            list_maker_id: value,
+                                        }))
+                                    }
+                                >
+                                    <SelectTrigger
+                                        id="ev-list-maker"
+                                        data-test="select-event-list-maker"
+                                    >
+                                        <SelectValue placeholder="Pilih Operator Pembuat Daftar" />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        <SelectItem value="none">
+                                            Otomatis (Operator yang mencetak)
+                                        </SelectItem>
+                                        {filteredOperators.map((op) => (
+                                            <SelectItem
+                                                key={op.id}
+                                                value={String(op.id)}
+                                            >
+                                                {op.full_name}
+                                                {op.nip
+                                                    ? ` — NIP. ${op.nip}`
+                                                    : ''}
+                                            </SelectItem>
+                                        ))}
+                                    </SelectContent>
+                                </Select>
+                                <p className="text-xs text-muted-foreground">
+                                    Nama dan NIP operator terpilih akan
+                                    ditampilkan pada bagian tanda tangan Pembuat
+                                    Daftar di PDF Daftar Hadir.
+                                </p>
+                                <InputError
+                                    message={formErrors.list_maker_id}
+                                />
                             </div>
 
                             {/* Pengaturan Kuota Peserta & Tipe Undangan */}

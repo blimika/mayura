@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Concerns\ValidatesVisitHandler;
 use App\Enums\CheckinStatusEnum;
 use App\Enums\EventInvitationModeEnum;
 use App\Enums\EventRequirementStageEnum;
@@ -28,6 +29,7 @@ use App\Support\PdfFooterStamper;
 use App\Support\SatkerContext;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response as HttpResponse;
@@ -40,6 +42,8 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class EventController extends Controller
 {
+    use ValidatesVisitHandler;
+
     public function index(Request $request): Response
     {
         $this->authorize('viewAny', Event::class);
@@ -59,6 +63,7 @@ class EventController extends Controller
                 'satker:id,code,name',
                 'unit:id,code,name',
                 'creator:id,full_name',
+                'listMaker:id,full_name,nip',
                 'requirements.files',
                 'institutionQuotas' => fn ($q) => $q->withCount('invitations')->orderBy('institution_name'),
             ])
@@ -133,6 +138,12 @@ class EventController extends Controller
                         'id' => $event->creator->id,
                         'full_name' => $event->creator->full_name,
                     ] : null,
+                    'list_maker_id' => $event->list_maker_id,
+                    'list_maker' => $event->listMaker ? [
+                        'id' => $event->listMaker->id,
+                        'full_name' => $event->listMaker->full_name,
+                        'nip' => $event->listMaker->nip,
+                    ] : null,
                 ];
             });
 
@@ -190,6 +201,7 @@ class EventController extends Controller
                 ->where('is_active', true)
                 ->orderBy('code')
                 ->get(['id', 'satker_id', 'code', 'name']),
+            'operators' => $this->availableOperators($isSuperAdmin, $activeSatkerId, $multiSatker),
             'defaultSatkerId' => $activeSatkerId,
         ]);
     }
@@ -219,6 +231,7 @@ class EventController extends Controller
             'satker:id,code,slug,name',
             'unit:id,code,name',
             'creator:id,full_name',
+            'listMaker:id,full_name,nip',
             'requirements.uploader:id,full_name',
             'requirements.files',
             'institutionQuotas' => fn ($q) => $q->withCount('invitations')->orderBy('institution_name'),
@@ -356,10 +369,21 @@ class EventController extends Controller
                     'id' => $event->creator->id,
                     'full_name' => $event->creator->full_name,
                 ] : null,
+                'list_maker_id' => $event->list_maker_id,
+                'list_maker' => $event->listMaker ? [
+                    'id' => $event->listMaker->id,
+                    'full_name' => $event->listMaker->full_name,
+                    'nip' => $event->listMaker->nip,
+                ] : null,
             ],
             'invitations' => $invitations,
             'summary' => $summary,
             'pdfColumnOptions' => $pdfColumnOptions,
+            'operators' => $this->availableOperators(
+                (bool) $request->user()?->hasRole(RoleEnum::SUPER_ADMIN),
+                $event->satker_id,
+                SatkerContext::isMultiSatkerEnabled(),
+            ),
             'requirementStages' => array_map(
                 fn (EventRequirementStageEnum $item): array => [
                     'value' => $item->value,
@@ -635,7 +659,7 @@ class EventController extends Controller
     {
         $this->authorize('exportPdf', $event);
 
-        $event->load(['satker', 'unit']);
+        $event->load(['satker', 'unit', 'listMaker:id,full_name,nip', 'creator:id,full_name,nip']);
 
         $invitations = Invitation::query()
             ->with('verifier:id,full_name')
@@ -668,6 +692,8 @@ class EventController extends Controller
 
         $paperOrientation = count($selectedColumns) >= 6 ? 'landscape' : 'portrait';
 
+        $listMaker = $event->listMaker ?? $request->user() ?? $event->creator;
+
         $pdf = Pdf::loadView('pdf.event-attendance', [
             'event' => $event,
             'satker' => $event->satker,
@@ -676,6 +702,7 @@ class EventController extends Controller
             'selectedColumns' => $selectedColumns,
             'columnLabels' => $columnLabels,
             'signatureDataUris' => $signatureDataUris,
+            'listMaker' => $listMaker,
             'generatedAt' => now(),
         ])->setPaper('a4', $paperOrientation);
 
@@ -775,10 +802,19 @@ class EventController extends Controller
         $validated = $request->validate([
             'columns' => ['nullable', 'array'],
             'columns.*' => ['string', Rule::in(array_keys(Event::ATTENDANCE_PDF_COLUMN_LABELS))],
+            'list_maker_id' => $this->visitHandlerRules($event->satker_id),
         ]);
 
         $columns = array_values(array_unique($validated['columns'] ?? []));
-        $event->update(['attendance_pdf_columns' => $columns]);
+        $updatePayload = ['attendance_pdf_columns' => $columns];
+
+        if ($request->has('list_maker_id')) {
+            $updatePayload['list_maker_id'] = isset($validated['list_maker_id']) && is_numeric($validated['list_maker_id'])
+                ? (int) $validated['list_maker_id']
+                : null;
+        }
+
+        $event->update($updatePayload);
 
         AuditLogger::record(
             $request,
@@ -787,10 +823,46 @@ class EventController extends Controller
             'events',
             $event->id,
             $event->satker_id,
-            ['attendance_pdf_columns' => $columns],
+            $updatePayload,
         );
 
-        return back()->with('success', 'Pengaturan kolom cetak PDF Daftar Hadir berhasil disimpan.');
+        return back()->with('success', 'Pengaturan cetak PDF Daftar Hadir berhasil disimpan.');
+    }
+
+    /**
+     * Active operators/admins selectable as "Pembuat Daftar" for an event.
+     *
+     * @return Collection<int, User>
+     */
+    private function availableOperators(bool $isSuperAdmin, ?int $satkerId, bool $multiSatker): Collection
+    {
+        return User::query()
+            ->where('is_active', true)
+            ->whereHas('roles', function (Builder $roleQuery) use ($isSuperAdmin): void {
+                $allowedRoles = [RoleEnum::OPERATOR->value, RoleEnum::ADMIN->value];
+                if ($isSuperAdmin) {
+                    $allowedRoles[] = RoleEnum::SUPER_ADMIN->value;
+                }
+                $roleQuery->whereIn('name', $allowedRoles);
+            })
+            ->when(
+                $satkerId !== null,
+                function (Builder $query) use ($satkerId, $isSuperAdmin): void {
+                    $query->where(function (Builder $sub) use ($satkerId, $isSuperAdmin): void {
+                        $sub->where('satker_id', $satkerId);
+                        if ($isSuperAdmin) {
+                            $sub->orWhereHas('roles', fn (Builder $rq) => $rq->where('name', RoleEnum::SUPER_ADMIN->value));
+                        }
+                    });
+                },
+                function (Builder $query) use ($multiSatker, $isSuperAdmin): void {
+                    if (! ($multiSatker && $isSuperAdmin)) {
+                        $query->whereRaw('1 = 0');
+                    }
+                },
+            )
+            ->orderBy('full_name')
+            ->get(['id', 'satker_id', 'full_name', 'nip']);
     }
 
     /**

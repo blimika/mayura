@@ -104,6 +104,7 @@ import {
 } from '@/routes/invitations';
 import type {
     EventItem,
+    EventOperatorOption,
     EventRequirementFileItem,
     EventRequirementItem,
     EventRequirementStage,
@@ -131,6 +132,7 @@ type Props = {
         isQuotaFull?: boolean;
     };
     pdfColumnOptions?: PdfColumnOption[];
+    operators?: EventOperatorOption[];
     requirementStages?: SelectOption[];
     verificationResult?: VerificationResult | null;
     filters: {
@@ -169,6 +171,7 @@ export default function EventShow({
     invitations,
     summary,
     pdfColumnOptions = [],
+    operators = [],
     requirementStages = DEFAULT_STAGE_OPTIONS,
     verificationResult,
     filters,
@@ -208,6 +211,19 @@ export default function EventShow({
             'checkin_at',
             'signature',
         ],
+    );
+    const resolveInitialListMakerId = () => {
+        if (event.list_maker_id) return String(event.list_maker_id);
+        if (
+            auth.user?.id &&
+            operators.some((op) => op.id === auth.user?.id)
+        ) {
+            return String(auth.user.id);
+        }
+        return 'none';
+    };
+    const [selectedListMakerId, setSelectedListMakerId] = useState<string>(
+        resolveInitialListMakerId,
     );
     const [savingPdfCols, setSavingPdfCols] = useState(false);
     const [copiedConfirmLink, setCopiedConfirmLink] = useState(false);
@@ -454,7 +470,13 @@ export default function EventShow({
         setSavingPdfCols(true);
         router.patch(
             updatePdfColumns.url(event.id),
-            { columns: selectedPdfCols },
+            {
+                columns: selectedPdfCols,
+                list_maker_id:
+                    selectedListMakerId !== 'none'
+                        ? Number(selectedListMakerId)
+                        : null,
+            },
             {
                 preserveScroll: true,
                 onSuccess: () => {
@@ -811,6 +833,9 @@ export default function EventShow({
                                             'checkin_at',
                                             'signature',
                                         ],
+                                    );
+                                    setSelectedListMakerId(
+                                        resolveInitialListMakerId(),
                                     );
                                     setPdfColsOpen(true);
                                 }}
@@ -2960,6 +2985,45 @@ export default function EventShow({
                         </DialogDescription>
                     </DialogHeader>
                     <div className="space-y-3">
+                        <div className="space-y-2">
+                            <Label
+                                htmlFor="pdf-list-maker"
+                                className="text-xs font-semibold text-muted-foreground uppercase"
+                            >
+                                Pembuat Daftar (Tanda Tangan PDF)
+                            </Label>
+                            <Select
+                                value={selectedListMakerId}
+                                onValueChange={setSelectedListMakerId}
+                            >
+                                <SelectTrigger
+                                    id="pdf-list-maker"
+                                    data-test="select-pdf-list-maker"
+                                >
+                                    <SelectValue placeholder="Pilih Operator Pembuat Daftar" />
+                                </SelectTrigger>
+                                <SelectContent>
+                                    <SelectItem value="none">
+                                        Otomatis (Operator yang mencetak)
+                                    </SelectItem>
+                                    {operators.map((op) => (
+                                        <SelectItem
+                                            key={op.id}
+                                            value={String(op.id)}
+                                        >
+                                            {op.full_name}
+                                            {op.nip ? ` — NIP. ${op.nip}` : ''}
+                                        </SelectItem>
+                                    ))}
+                                </SelectContent>
+                            </Select>
+                            <p className="text-[11px] text-muted-foreground">
+                                Nama dan NIP operator terpilih akan tercantum di
+                                bawah &ldquo;Pembuat Daftar,&rdquo; pada PDF
+                                Daftar Hadir.
+                            </p>
+                        </div>
+
                         <div className="rounded-lg border bg-muted/40 p-3 text-xs">
                             <div className="mb-1.5 font-semibold text-muted-foreground uppercase">
                                 Kolom Wajib (Kiri)
@@ -3064,6 +3128,45 @@ export default function EventShow({
                         </DialogDescription>
                     </DialogHeader>
                     <form onSubmit={handleImportSubmit} className="space-y-4">
+                        <div className="space-y-2">
+                            <Label
+                                htmlFor="pdf-list-maker"
+                                className="text-xs font-semibold text-muted-foreground uppercase"
+                            >
+                                Pembuat Daftar (Tanda Tangan PDF)
+                            </Label>
+                            <Select
+                                value={selectedListMakerId}
+                                onValueChange={setSelectedListMakerId}
+                            >
+                                <SelectTrigger
+                                    id="pdf-list-maker"
+                                    data-test="select-pdf-list-maker"
+                                >
+                                    <SelectValue placeholder="Pilih Operator Pembuat Daftar" />
+                                </SelectTrigger>
+                                <SelectContent>
+                                    <SelectItem value="none">
+                                        Otomatis (Operator yang mencetak)
+                                    </SelectItem>
+                                    {operators.map((op) => (
+                                        <SelectItem
+                                            key={op.id}
+                                            value={String(op.id)}
+                                        >
+                                            {op.full_name}
+                                            {op.nip ? ` — NIP. ${op.nip}` : ''}
+                                        </SelectItem>
+                                    ))}
+                                </SelectContent>
+                            </Select>
+                            <p className="text-[11px] text-muted-foreground">
+                                Nama dan NIP operator terpilih akan tercantum di
+                                bawah &ldquo;Pembuat Daftar,&rdquo; pada PDF
+                                Daftar Hadir.
+                            </p>
+                        </div>
+
                         <div className="rounded-lg border bg-muted/40 p-3 text-xs">
                             <p className="mb-2 text-muted-foreground">
                                 Unduh template resmi agar format header sesuai:

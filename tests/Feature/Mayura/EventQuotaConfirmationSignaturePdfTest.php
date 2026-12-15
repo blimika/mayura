@@ -499,4 +499,127 @@ class EventQuotaConfirmationSignaturePdfTest extends TestCase
             ->assertSessionHas('verificationResult.invitation.event.requires_signature', false)
             ->assertSessionHas('verificationResult.message', fn (string $msg): bool => ! str_contains(strtolower($msg), 'tanda tangan'));
     }
+
+    public function test_event_list_maker_defaults_to_operator_can_be_selected_and_renders_name_and_nip_on_pdf(): void
+    {
+        $satker = Satker::factory()->create(['code' => '5271', 'slug' => 'mataram']);
+        $otherSatker = Satker::factory()->create(['code' => '5272', 'slug' => 'bima']);
+
+        $operatorA = User::factory()->withRole(RoleEnum::OPERATOR)->create([
+            'satker_id' => $satker->id,
+            'full_name' => 'I Putu Operator Pertama',
+            'nip' => '199001012015031001',
+        ]);
+        $operatorB = User::factory()->withRole(RoleEnum::OPERATOR)->create([
+            'satker_id' => $satker->id,
+            'full_name' => 'Ni Made Operator Kedua',
+            'nip' => '199205122018012002',
+        ]);
+        $operatorNoNip = User::factory()->withRole(RoleEnum::OPERATOR)->create([
+            'satker_id' => $satker->id,
+            'full_name' => 'Lalu Operator Tanpa NIP',
+            'nip' => null,
+        ]);
+        $otherSatkerOperator = User::factory()->withRole(RoleEnum::OPERATOR)->create([
+            'satker_id' => $otherSatker->id,
+            'full_name' => 'Operator Satker Lain',
+            'nip' => '198801012012011009',
+        ]);
+
+        // 1. Creating an event without list_maker_id defaults to the logged-in operator
+        $this->actingAs($operatorA)
+            ->post(route('events.store'), [
+                'title' => 'Rapat Evaluasi Statistik',
+                'event_date' => now()->toDateString(),
+                'start_time' => '09:00',
+                'end_time' => '11:00',
+                'location' => 'Aula BPS Mataram',
+                'status' => EventStatusEnum::ACTIVE->value,
+                'invitation_mode' => EventInvitationModeEnum::DIRECT->value,
+            ])
+            ->assertRedirect();
+
+        $event = Event::withoutGlobalScopes()->where('title', 'Rapat Evaluasi Statistik')->firstOrFail();
+        $this->assertSame($operatorA->id, $event->list_maker_id);
+
+        // 2. Events index and show pages expose operators list and list_maker
+        $this->actingAs($operatorA)
+            ->get(route('events.index'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('events/index')
+                ->has('operators', 3)
+                ->where('events.data.0.list_maker_id', $operatorA->id)
+                ->where('events.data.0.list_maker.full_name', 'I Putu Operator Pertama')
+                ->where('events.data.0.list_maker.nip', '199001012015031001'),
+            );
+
+        $this->actingAs($operatorA)
+            ->get(route('events.show', $event))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('events/show')
+                ->has('operators', 3)
+                ->where('event.list_maker_id', $operatorA->id)
+                ->where('event.list_maker.full_name', 'I Putu Operator Pertama'),
+            );
+
+        // 3. Reject selecting an operator from another satker
+        $this->actingAs($operatorA)
+            ->patch(route('events.pdf-columns.update', $event), [
+                'columns' => ['institution', 'signature'],
+                'list_maker_id' => $otherSatkerOperator->id,
+            ])
+            ->assertSessionHasErrors(['list_maker_id']);
+
+        // 4. Update list_maker_id to Operator B via PDF settings modal endpoint
+        $this->actingAs($operatorA)
+            ->patch(route('events.pdf-columns.update', $event), [
+                'columns' => ['institution', 'signature'],
+                'list_maker_id' => $operatorB->id,
+            ])
+            ->assertRedirect();
+
+        $event->refresh()->load(['satker', 'unit', 'listMaker']);
+        $this->assertSame($operatorB->id, $event->list_maker_id);
+
+        // 5. Render PDF view with Operator B (has NIP) -> displays name and NIP
+        $htmlWithNip = view('pdf.event-attendance', [
+            'event' => $event,
+            'satker' => $event->satker,
+            'attended' => collect(),
+            'absent' => collect(),
+            'selectedColumns' => $event->resolvedAttendancePdfColumns(),
+            'columnLabels' => Event::ATTENDANCE_PDF_COLUMN_LABELS,
+            'signatureDataUris' => [],
+            'listMaker' => $event->listMaker,
+            'generatedAt' => now(),
+        ])->render();
+
+        $this->assertStringContainsString('Pembuat Daftar,', $htmlWithNip);
+        $this->assertStringContainsString('Ni Made Operator Kedua', $htmlWithNip);
+        $this->assertStringContainsString('NIP. 199205122018012002', $htmlWithNip);
+        $this->assertStringNotContainsString('( ___________________________ )', $htmlWithNip);
+
+        // 6. Render PDF view with Operator without NIP -> displays name without NIP line
+        $htmlWithoutNip = view('pdf.event-attendance', [
+            'event' => $event,
+            'satker' => $event->satker,
+            'attended' => collect(),
+            'absent' => collect(),
+            'selectedColumns' => $event->resolvedAttendancePdfColumns(),
+            'columnLabels' => Event::ATTENDANCE_PDF_COLUMN_LABELS,
+            'signatureDataUris' => [],
+            'listMaker' => $operatorNoNip,
+            'generatedAt' => now(),
+        ])->render();
+
+        $this->assertStringContainsString('Lalu Operator Tanpa NIP', $htmlWithoutNip);
+        $this->assertStringNotContainsString('NIP.', $htmlWithoutNip);
+
+        // 7. Attendance PDF HTTP endpoint succeeds
+        $this->actingAs($operatorA)
+            ->get(route('events.attendance-pdf', $event))
+            ->assertOk();
+    }
 }

@@ -457,6 +457,13 @@ export type EventRequirementItem = {
     files: EventRequirementFileItem[];
 };
 
+export type EventOperatorOption = {
+    id: number;
+    satker_id: number | null;
+    full_name: string;
+    nip: string | null;
+};
+
 export type EventItem = {
     id: number;
     satker_id: number;
@@ -486,6 +493,12 @@ export type EventItem = {
     satker?: Pick<SatkerSummary, 'id' | 'code' | 'name'> | null;
     unit?: { id: number; code: string; name: string } | null;
     creator?: { id: number; full_name: string } | null;
+    list_maker_id?: number | null;
+    list_maker?: {
+        id: number;
+        full_name: string;
+        nip: string | null;
+    } | null;
 };
 
 export type InvitationItem = {

@@ -31,6 +31,7 @@ use Illuminate\Support\Carbon;
  * @property list<string>|null $attendance_pdf_columns
  * @property EventStatusEnum $status
  * @property int $created_by
+ * @property int|null $list_maker_id
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  */
@@ -51,6 +52,7 @@ use Illuminate\Support\Carbon;
     'attendance_pdf_columns',
     'status',
     'created_by',
+    'list_maker_id',
 ])]
 class Event extends Model
 {
@@ -119,6 +121,14 @@ class Event extends Model
     public function creator(): BelongsTo
     {
         return $this->belongsTo(User::class, 'created_by');
+    }
+
+    /**
+     * @return BelongsTo<User, $this>
+     */
+    public function listMaker(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'list_maker_id');
     }
 
     /**
