@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Concerns\BelongsToSatker;
 use App\Enums\EventInvitationModeEnum;
 use App\Enums\EventStatusEnum;
+use Carbon\CarbonInterface;
 use Database\Factories\EventFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -32,6 +33,8 @@ use Illuminate\Support\Carbon;
  * @property EventStatusEnum $status
  * @property int $created_by
  * @property int|null $list_maker_id
+ * @property string|null $attendance_pdf_place
+ * @property Carbon|null $attendance_pdf_date
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  */
@@ -53,6 +56,8 @@ use Illuminate\Support\Carbon;
     'status',
     'created_by',
     'list_maker_id',
+    'attendance_pdf_place',
+    'attendance_pdf_date',
 ])]
 class Event extends Model
 {
@@ -98,6 +103,7 @@ class Event extends Model
     {
         return [
             'event_date' => 'date',
+            'attendance_pdf_date' => 'date',
             'max_participants' => 'integer',
             'invitation_mode' => EventInvitationModeEnum::class,
             'lock_institutions' => 'boolean',
@@ -183,5 +189,18 @@ class Event extends Model
             $configured,
             fn (mixed $key): bool => is_string($key) && in_array($key, $allowed, true),
         )));
+    }
+
+    /**
+     * Format the place and date line shown above "Pembuat Daftar," on the attendance PDF
+     * (e.g. "Mataram, 16 Desember 2026").
+     */
+    public function resolvedAttendancePdfDateLine(?CarbonInterface $fallbackDate = null): string
+    {
+        $date = $this->attendance_pdf_date ?? $this->event_date ?? $fallbackDate ?? now();
+        $dateLabel = $date->toImmutable()->locale('id')->translatedFormat('j F Y');
+        $place = is_string($this->attendance_pdf_place) ? trim($this->attendance_pdf_place) : '';
+
+        return $place !== '' ? "{$place}, {$dateLabel}" : $dateLabel;
     }
 }

@@ -499,6 +499,8 @@ export type EventItem = {
         full_name: string;
         nip: string | null;
     } | null;
+    attendance_pdf_place?: string | null;
+    attendance_pdf_date?: string | null;
 };
 
 export type InvitationItem = {

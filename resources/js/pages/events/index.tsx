@@ -115,6 +115,8 @@ type EventFormState = {
     location: string;
     unit_id: string;
     list_maker_id: string;
+    attendance_pdf_place: string;
+    attendance_pdf_date: string;
     max_participants: string;
     invitation_mode: EventInvitationMode;
     lock_institutions: boolean;
@@ -284,6 +286,8 @@ export default function EventsIndex({
             location: '',
             unit_id: 'none',
             list_maker_id: resolveDefaultListMakerId(initialSatkerId),
+            attendance_pdf_place: '',
+            attendance_pdf_date: '',
             max_participants: '',
             invitation_mode: 'DIRECT',
             lock_institutions: true,
@@ -372,6 +376,8 @@ export default function EventsIndex({
             list_maker_id: item.list_maker_id
                 ? String(item.list_maker_id)
                 : 'none',
+            attendance_pdf_place: item.attendance_pdf_place ?? '',
+            attendance_pdf_date: item.attendance_pdf_date ?? '',
             max_participants:
                 item.max_participants !== null &&
                 item.max_participants !== undefined
@@ -497,6 +503,11 @@ export default function EventsIndex({
             'list_maker_id',
             formData.list_maker_id !== 'none' ? formData.list_maker_id : '',
         );
+        fd.append(
+            'attendance_pdf_place',
+            formData.attendance_pdf_place.trim(),
+        );
+        fd.append('attendance_pdf_date', formData.attendance_pdf_date);
         if (formData.max_participants.trim() !== '') {
             fd.append('max_participants', formData.max_participants.trim());
         }
@@ -1254,6 +1265,59 @@ export default function EventsIndex({
                                 <InputError
                                     message={formErrors.list_maker_id}
                                 />
+                            </div>
+
+                            <div className="grid gap-4 sm:grid-cols-2">
+                                <div className="grid gap-2">
+                                    <Label htmlFor="ev-pdf-place">
+                                        Tempat (PDF Daftar Hadir)
+                                    </Label>
+                                    <Input
+                                        id="ev-pdf-place"
+                                        value={formData.attendance_pdf_place}
+                                        onChange={(e) =>
+                                            setFormData((prev) => ({
+                                                ...prev,
+                                                attendance_pdf_place:
+                                                    e.target.value,
+                                            }))
+                                        }
+                                        placeholder="Contoh: Mataram"
+                                        maxLength={120}
+                                        data-test="input-event-pdf-place"
+                                    />
+                                    <InputError
+                                        message={
+                                            formErrors.attendance_pdf_place
+                                        }
+                                    />
+                                </div>
+                                <div className="grid gap-2">
+                                    <Label htmlFor="ev-pdf-date">
+                                        Tanggal (PDF Daftar Hadir)
+                                    </Label>
+                                    <Input
+                                        id="ev-pdf-date"
+                                        type="date"
+                                        value={formData.attendance_pdf_date}
+                                        onChange={(e) =>
+                                            setFormData((prev) => ({
+                                                ...prev,
+                                                attendance_pdf_date:
+                                                    e.target.value,
+                                            }))
+                                        }
+                                        data-test="input-event-pdf-date"
+                                    />
+                                    <p className="text-xs text-muted-foreground">
+                                        Kosongkan untuk mengikuti tanggal
+                                        kegiatan. Contoh tampil: Mataram, 16
+                                        Desember 2026.
+                                    </p>
+                                    <InputError
+                                        message={formErrors.attendance_pdf_date}
+                                    />
+                                </div>
                             </div>
 
                             {/* Pengaturan Kuota Peserta & Tipe Undangan */}

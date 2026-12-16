@@ -622,4 +622,97 @@ class EventQuotaConfirmationSignaturePdfTest extends TestCase
             ->get(route('events.attendance-pdf', $event))
             ->assertOk();
     }
+
+    public function test_attendance_pdf_renders_configured_place_and_date_instead_of_printed_timestamp(): void
+    {
+        $satker = Satker::factory()->create(['code' => '5271', 'slug' => 'mataram']);
+        $operator = User::factory()->withRole(RoleEnum::OPERATOR)->create([
+            'satker_id' => $satker->id,
+            'full_name' => 'I Made Operator',
+            'nip' => '199102032016041001',
+        ]);
+
+        // 1. Create event with attendance_pdf_place and attendance_pdf_date
+        $this->actingAs($operator)
+            ->post(route('events.store'), [
+                'title' => 'Rapat Koordinasi Statistik',
+                'event_date' => '2026-12-10',
+                'start_time' => '09:00',
+                'end_time' => '11:00',
+                'location' => 'Aula BPS Mataram',
+                'status' => EventStatusEnum::ACTIVE->value,
+                'invitation_mode' => EventInvitationModeEnum::DIRECT->value,
+                'attendance_pdf_place' => 'Mataram',
+                'attendance_pdf_date' => '2026-12-16',
+            ])
+            ->assertRedirect();
+
+        $event = Event::withoutGlobalScopes()->where('title', 'Rapat Koordinasi Statistik')->firstOrFail();
+        $this->assertSame('Mataram', $event->attendance_pdf_place);
+        $this->assertSame('2026-12-16', $event->attendance_pdf_date?->format('Y-m-d'));
+
+        // 2. Index and show expose attendance_pdf_place and attendance_pdf_date
+        $this->actingAs($operator)
+            ->get(route('events.index'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('events/index')
+                ->where('events.data.0.attendance_pdf_place', 'Mataram')
+                ->where('events.data.0.attendance_pdf_date', '2026-12-16'),
+            );
+
+        $this->actingAs($operator)
+            ->get(route('events.show', $event))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('events/show')
+                ->where('event.attendance_pdf_place', 'Mataram')
+                ->where('event.attendance_pdf_date', '2026-12-16'),
+            );
+
+        // 3. Render PDF view -> shows "Mataram, 16 Desember 2026" and NOT "Dicetak pada"
+        $event->load(['satker', 'unit', 'listMaker']);
+        $html = view('pdf.event-attendance', [
+            'event' => $event,
+            'satker' => $event->satker,
+            'attended' => collect(),
+            'absent' => collect(),
+            'selectedColumns' => $event->resolvedAttendancePdfColumns(),
+            'columnLabels' => Event::ATTENDANCE_PDF_COLUMN_LABELS,
+            'signatureDataUris' => [],
+            'listMaker' => $event->listMaker,
+            'generatedAt' => now(),
+        ])->render();
+
+        $this->assertStringContainsString('Mataram, 16 Desember 2026', $html);
+        $this->assertStringNotContainsString('Dicetak pada', $html);
+
+        // 4. Update place and date via PDF settings modal endpoint
+        $this->actingAs($operator)
+            ->patch(route('events.pdf-columns.update', $event), [
+                'columns' => ['institution', 'signature'],
+                'list_maker_id' => $operator->id,
+                'attendance_pdf_place' => 'Praya',
+                'attendance_pdf_date' => '2026-08-05',
+            ])
+            ->assertRedirect();
+
+        $event->refresh()->load(['satker', 'unit', 'listMaker']);
+        $this->assertSame('Praya, 5 Agustus 2026', $event->resolvedAttendancePdfDateLine());
+
+        // 5. Fallback when place and date are cleared -> uses event_date without leading comma
+        $this->actingAs($operator)
+            ->patch(route('events.pdf-columns.update', $event), [
+                'columns' => ['institution', 'signature'],
+                'list_maker_id' => $operator->id,
+                'attendance_pdf_place' => '',
+                'attendance_pdf_date' => null,
+            ])
+            ->assertRedirect();
+
+        $event->refresh();
+        $this->assertNull($event->attendance_pdf_place);
+        $this->assertNull($event->attendance_pdf_date);
+        $this->assertSame('10 Desember 2026', $event->resolvedAttendancePdfDateLine());
+    }
 }

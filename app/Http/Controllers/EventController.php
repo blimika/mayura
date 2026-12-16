@@ -144,6 +144,8 @@ class EventController extends Controller
                         'full_name' => $event->listMaker->full_name,
                         'nip' => $event->listMaker->nip,
                     ] : null,
+                    'attendance_pdf_place' => $event->attendance_pdf_place,
+                    'attendance_pdf_date' => $event->attendance_pdf_date?->format('Y-m-d'),
                 ];
             });
 
@@ -375,6 +377,8 @@ class EventController extends Controller
                     'full_name' => $event->listMaker->full_name,
                     'nip' => $event->listMaker->nip,
                 ] : null,
+                'attendance_pdf_place' => $event->attendance_pdf_place,
+                'attendance_pdf_date' => $event->attendance_pdf_date?->format('Y-m-d'),
             ],
             'invitations' => $invitations,
             'summary' => $summary,
@@ -803,6 +807,8 @@ class EventController extends Controller
             'columns' => ['nullable', 'array'],
             'columns.*' => ['string', Rule::in(array_keys(Event::ATTENDANCE_PDF_COLUMN_LABELS))],
             'list_maker_id' => $this->visitHandlerRules($event->satker_id),
+            'attendance_pdf_place' => ['nullable', 'string', 'max:120'],
+            'attendance_pdf_date' => ['nullable', 'date'],
         ]);
 
         $columns = array_values(array_unique($validated['columns'] ?? []));
@@ -811,6 +817,19 @@ class EventController extends Controller
         if ($request->has('list_maker_id')) {
             $updatePayload['list_maker_id'] = isset($validated['list_maker_id']) && is_numeric($validated['list_maker_id'])
                 ? (int) $validated['list_maker_id']
+                : null;
+        }
+
+        if ($request->has('attendance_pdf_place')) {
+            $place = is_string($validated['attendance_pdf_place'] ?? null)
+                ? trim($validated['attendance_pdf_place'])
+                : '';
+            $updatePayload['attendance_pdf_place'] = $place !== '' ? $place : null;
+        }
+
+        if ($request->has('attendance_pdf_date')) {
+            $updatePayload['attendance_pdf_date'] = ! empty($validated['attendance_pdf_date'])
+                ? $validated['attendance_pdf_date']
                 : null;
         }
 

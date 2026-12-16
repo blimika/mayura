@@ -225,6 +225,12 @@ export default function EventShow({
     const [selectedListMakerId, setSelectedListMakerId] = useState<string>(
         resolveInitialListMakerId,
     );
+    const [attendancePdfPlace, setAttendancePdfPlace] = useState<string>(
+        event.attendance_pdf_place ?? '',
+    );
+    const [attendancePdfDate, setAttendancePdfDate] = useState<string>(
+        event.attendance_pdf_date ?? event.event_date ?? '',
+    );
     const [savingPdfCols, setSavingPdfCols] = useState(false);
     const [copiedConfirmLink, setCopiedConfirmLink] = useState(false);
 
@@ -476,6 +482,8 @@ export default function EventShow({
                     selectedListMakerId !== 'none'
                         ? Number(selectedListMakerId)
                         : null,
+                attendance_pdf_place: attendancePdfPlace.trim() || null,
+                attendance_pdf_date: attendancePdfDate || null,
             },
             {
                 preserveScroll: true,
@@ -836,6 +844,14 @@ export default function EventShow({
                                     );
                                     setSelectedListMakerId(
                                         resolveInitialListMakerId(),
+                                    );
+                                    setAttendancePdfPlace(
+                                        event.attendance_pdf_place ?? '',
+                                    );
+                                    setAttendancePdfDate(
+                                        event.attendance_pdf_date ??
+                                            event.event_date ??
+                                            '',
                                     );
                                     setPdfColsOpen(true);
                                 }}
@@ -3024,6 +3040,50 @@ export default function EventShow({
                             </p>
                         </div>
 
+                        <div className="grid grid-cols-2 gap-3">
+                            <div className="space-y-1.5">
+                                <Label
+                                    htmlFor="pdf-place"
+                                    className="text-xs font-semibold text-muted-foreground uppercase"
+                                >
+                                    Tempat
+                                </Label>
+                                <Input
+                                    id="pdf-place"
+                                    value={attendancePdfPlace}
+                                    onChange={(e) =>
+                                        setAttendancePdfPlace(e.target.value)
+                                    }
+                                    placeholder="Contoh: Mataram"
+                                    maxLength={120}
+                                    data-test="input-pdf-place"
+                                />
+                            </div>
+                            <div className="space-y-1.5">
+                                <Label
+                                    htmlFor="pdf-date"
+                                    className="text-xs font-semibold text-muted-foreground uppercase"
+                                >
+                                    Tanggal
+                                </Label>
+                                <Input
+                                    id="pdf-date"
+                                    type="date"
+                                    value={attendancePdfDate}
+                                    onChange={(e) =>
+                                        setAttendancePdfDate(e.target.value)
+                                    }
+                                    data-test="input-pdf-date"
+                                />
+                            </div>
+                            <p className="col-span-2 text-[11px] text-muted-foreground">
+                                Tercantum di atas &ldquo;Pembuat Daftar,&rdquo;
+                                pada PDF Daftar Hadir (contoh: Mataram, 16
+                                Desember 2026). Kosongkan tanggal untuk
+                                mengikuti tanggal kegiatan.
+                            </p>
+                        </div>
+
                         <div className="rounded-lg border bg-muted/40 p-3 text-xs">
                             <div className="mb-1.5 font-semibold text-muted-foreground uppercase">
                                 Kolom Wajib (Kiri)
@@ -3128,45 +3188,6 @@ export default function EventShow({
                         </DialogDescription>
                     </DialogHeader>
                     <form onSubmit={handleImportSubmit} className="space-y-4">
-                        <div className="space-y-2">
-                            <Label
-                                htmlFor="pdf-list-maker"
-                                className="text-xs font-semibold text-muted-foreground uppercase"
-                            >
-                                Pembuat Daftar (Tanda Tangan PDF)
-                            </Label>
-                            <Select
-                                value={selectedListMakerId}
-                                onValueChange={setSelectedListMakerId}
-                            >
-                                <SelectTrigger
-                                    id="pdf-list-maker"
-                                    data-test="select-pdf-list-maker"
-                                >
-                                    <SelectValue placeholder="Pilih Operator Pembuat Daftar" />
-                                </SelectTrigger>
-                                <SelectContent>
-                                    <SelectItem value="none">
-                                        Otomatis (Operator yang mencetak)
-                                    </SelectItem>
-                                    {operators.map((op) => (
-                                        <SelectItem
-                                            key={op.id}
-                                            value={String(op.id)}
-                                        >
-                                            {op.full_name}
-                                            {op.nip ? ` — NIP. ${op.nip}` : ''}
-                                        </SelectItem>
-                                    ))}
-                                </SelectContent>
-                            </Select>
-                            <p className="text-[11px] text-muted-foreground">
-                                Nama dan NIP operator terpilih akan tercantum di
-                                bawah &ldquo;Pembuat Daftar,&rdquo; pada PDF
-                                Daftar Hadir.
-                            </p>
-                        </div>
-
                         <div className="rounded-lg border bg-muted/40 p-3 text-xs">
                             <p className="mb-2 text-muted-foreground">
                                 Unduh template resmi agar format header sesuai:

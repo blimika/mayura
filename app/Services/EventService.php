@@ -61,6 +61,10 @@ class EventService
                     'status' => $data['status'] ?? EventStatusEnum::ACTIVE->value,
                     'created_by' => $actor->id,
                     'list_maker_id' => $data['list_maker_id'] ?? $actor->id,
+                    'attendance_pdf_place' => isset($data['attendance_pdf_place']) && trim((string) $data['attendance_pdf_place']) !== ''
+                        ? trim((string) $data['attendance_pdf_place'])
+                        : null,
+                    'attendance_pdf_date' => $data['attendance_pdf_date'] ?? null,
                 ]);
 
                 if (array_key_exists('requirements', $data) && is_array($data['requirements'])) {
@@ -113,6 +117,8 @@ class EventService
             'requires_signature',
             'status',
             'list_maker_id',
+            'attendance_pdf_place',
+            'attendance_pdf_date',
         ]);
 
         return DB::transaction(function () use ($event, $data, $before, $requirementsPayload, $quotasPayload, $actor, $request): Event {

@@ -268,10 +268,11 @@
 
     @php
         $resolvedListMaker = $listMaker ?? $event->listMaker ?? null;
+        $resolvedPdfDateLine = $event->resolvedAttendancePdfDateLine($generatedAt);
     @endphp
     <div class="signature-block">
         <div class="signature-right">
-            <div>Dicetak pada {{ $generatedAt->format('d/m/Y H:i') }} WITA</div>
+            <div>{{ $resolvedPdfDateLine }}</div>
             <div style="margin-top: 4px;">Pembuat Daftar,</div>
             <div style="height: 52px;"></div>
             @if($resolvedListMaker)
