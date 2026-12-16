@@ -45,8 +45,11 @@ class StoreEventRequirementRequest extends FormRequest
         $isDoc = strtoupper((string) $this->input('category', '')) === 'DOKUMENTASI'
             || str_contains(strtolower((string) $this->input('title', '')), 'dokumentasi')
             || str_contains(strtolower((string) $this->input('title', '')), 'foto');
+        $isMaterial = strtoupper((string) $this->input('category', '')) === 'MATERI'
+            || str_contains(strtolower((string) $this->input('title', '')), 'materi')
+            || str_contains(strtolower((string) $this->input('title', '')), 'paparan');
 
-        $mimes = $isDoc
+        $mimes = $isDoc && ! $isMaterial
             ? 'pdf,jpg,jpeg,png,webp'
             : 'pdf,doc,docx,xls,xlsx,ppt,pptx,jpg,jpeg,png,webp';
 

@@ -1684,6 +1684,16 @@ export default function EventsIndex({
                                             req.title
                                                 .toLowerCase()
                                                 .includes('foto');
+                                        const isMaterialRow =
+                                            req.category === 'MATERI' ||
+                                            req.title
+                                                .toLowerCase()
+                                                .includes('materi') ||
+                                            req.title
+                                                .toLowerCase()
+                                                .includes('paparan');
+                                        const isFlexibleRow =
+                                            isDocRow || isMaterialRow;
 
                                         return (
                                             <div
@@ -1780,7 +1790,7 @@ export default function EventsIndex({
                                                             Diunggah saat event
                                                             dinyatakan Selesai
                                                         </span>
-                                                    ) : isDocRow ? (
+                                                    ) : isFlexibleRow ? (
                                                         <div className="flex flex-1 flex-col gap-1.5 sm:max-w-sm">
                                                             <Input
                                                                 type="url"
@@ -1795,14 +1805,23 @@ export default function EventsIndex({
                                                                             .value,
                                                                     )
                                                                 }
-                                                                placeholder="Link dokumentasi (opsional)"
+                                                                placeholder={
+                                                                    isMaterialRow
+                                                                        ? 'Link Google Drive / cloud materi (opsional)'
+                                                                        : 'Link dokumentasi (opsional)'
+                                                                }
                                                                 className="h-8 text-xs"
                                                             />
                                                             <div className="flex items-center gap-2">
                                                                 <Input
                                                                     type="file"
                                                                     multiple
-                                                                    accept=".pdf,.jpg,.jpeg,.png,.webp"
+                                                                    accept={
+                                                                        isDocRow &&
+                                                                        !isMaterialRow
+                                                                            ? '.pdf,.jpg,.jpeg,.png,.webp'
+                                                                            : '.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.jpg,.jpeg,.png,.webp'
+                                                                    }
                                                                     className="h-8 text-xs"
                                                                     onChange={(
                                                                         e,

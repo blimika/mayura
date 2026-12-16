@@ -413,6 +413,105 @@ class EventRequirementsAndPerEventScanTest extends TestCase
         $this->assertCount(2, $postDocReq->files);
     }
 
+    public function test_material_requirement_supports_multiple_files_and_cloud_link(): void
+    {
+        Storage::fake('local');
+
+        $satker = Satker::factory()->create(['code' => '5271', 'slug' => 'mataram', 'name' => 'BPS Kota Mataram']);
+        $operator = User::factory()->withRole(RoleEnum::OPERATOR)->create(['satker_id' => $satker->id]);
+        $viewer = User::factory()->withRole(RoleEnum::VIEWER)->create(['satker_id' => $satker->id]);
+
+        $event = Event::factory()->create([
+            'satker_id' => $satker->id,
+            'event_code' => 'EVT-5271-2026-030',
+            'title' => 'Sosialisasi Sensus Ekonomi',
+            'event_date' => now()->toDateString(),
+            'status' => EventStatusEnum::ACTIVE,
+            'created_by' => $operator->id,
+        ]);
+
+        // 1. Add Materi / Bahan Paparan requirement
+        $this->actingAs($operator)
+            ->post(route('events.requirements.store', $event), [
+                'title' => 'Materi / Bahan Paparan',
+                'category' => 'MATERI',
+                'stage' => EventRequirementStageEnum::EXECUTION->value,
+                'is_required' => false,
+            ])
+            ->assertRedirect();
+
+        $materialReq = EventRequirement::withoutGlobalScopes()
+            ->where('event_id', $event->id)
+            ->where('category', 'MATERI')
+            ->firstOrFail();
+
+        $this->assertTrue($materialReq->isMaterial());
+        $this->assertFalse($materialReq->isDocumentation());
+        $this->assertFalse($materialReq->isUploaded());
+
+        // 2. Submitting empty payload fails validation with material-specific error
+        $this->actingAs($operator)
+            ->post(route('events.requirements.upload', [$event, $materialReq]), [])
+            ->assertSessionHasErrors('file');
+
+        // 3. Save Google Drive / cloud link only -> marks requirement uploaded
+        $this->actingAs($operator)
+            ->post(route('events.requirements.upload', [$event, $materialReq]), [
+                'external_url' => 'https://drive.google.com/drive/folders/materi-sensus-2026',
+                'notes' => 'Folder paparan narasumber',
+            ])
+            ->assertRedirect();
+
+        $materialReq->refresh();
+        $this->assertTrue($materialReq->isUploaded());
+        $this->assertSame('https://drive.google.com/drive/folders/materi-sensus-2026', $materialReq->external_url);
+
+        // 4. Upload multiple presentation/document files (PPTX, PDF, DOCX) alongside the cloud link
+        $slide1 = UploadedFile::fake()->create('paparan-kepala.pptx', 250, 'application/vnd.openxmlformats-officedocument.presentationml.presentation');
+        $handoutPdf = UploadedFile::fake()->create('modul-peserta.pdf', 180, 'application/pdf');
+        $ringkasanDocx = UploadedFile::fake()->create('ringkasan-materi.docx', 90, 'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
+
+        $this->actingAs($operator)
+            ->post(route('events.requirements.upload', [$event, $materialReq]), [
+                'external_url' => 'https://drive.google.com/drive/folders/materi-sensus-2026',
+                'files' => [$slide1, $handoutPdf, $ringkasanDocx],
+            ])
+            ->assertRedirect();
+
+        $materialReq->refresh()->load('files');
+        $this->assertCount(3, $materialReq->files);
+        foreach ($materialReq->files as $storedFile) {
+            Storage::disk('local')->assertExists($storedFile->file_path);
+        }
+
+        // 5. Inertia props expose is_material, external_url, and attached files
+        $this->actingAs($viewer)
+            ->get(route('events.show', $event))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('events/show')
+                ->where('event.requirements.0.is_material', true)
+                ->where('event.requirements.0.is_documentation', false)
+                ->where('event.requirements.0.external_url', 'https://drive.google.com/drive/folders/materi-sensus-2026')
+                ->has('event.requirements.0.files', 3),
+            );
+
+        // 6. Operator can remove a single file while preserving remaining files and link
+        /** @var EventRequirementFile $firstFile */
+        $firstFile = $materialReq->files->firstOrFail();
+        $removedPath = $firstFile->file_path;
+
+        $this->actingAs($operator)
+            ->delete(route('events.requirements.files.destroy', [$event, $materialReq, $firstFile]))
+            ->assertRedirect();
+
+        Storage::disk('local')->assertMissing($removedPath);
+        $materialReq->refresh()->load('files');
+        $this->assertCount(2, $materialReq->files);
+        $this->assertTrue($materialReq->isUploaded());
+        $this->assertSame('https://drive.google.com/drive/folders/materi-sensus-2026', $materialReq->external_url);
+    }
+
     public function test_force_checkin_bypasses_qr_scan_and_date_warning_and_records_audit_log(): void
     {
         $satker = Satker::factory()->create(['code' => '5271', 'slug' => 'mataram', 'name' => 'BPS Kota Mataram']);

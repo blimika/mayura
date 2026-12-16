@@ -342,6 +342,13 @@ export default function EventShow({
         reqAddForm.data.title.toLowerCase().includes('dokumentasi') ||
         reqAddForm.data.title.toLowerCase().includes('foto');
 
+    const isAddReqMaterial =
+        reqAddForm.data.category === 'MATERI' ||
+        reqAddForm.data.title.toLowerCase().includes('materi') ||
+        reqAddForm.data.title.toLowerCase().includes('paparan');
+
+    const isAddReqFlexible = isAddReqDocumentation || isAddReqMaterial;
+
     const requirements = event.requirements ?? [];
     const officialInvitationReq = requirements.find(
         (req) =>
@@ -549,7 +556,7 @@ export default function EventShow({
         if (!uploadingReq) return;
 
         reqUploadForm.transform((data) => {
-            if (uploadingReq.is_documentation) {
+            if (uploadingReq.is_documentation || uploadingReq.is_material) {
                 return {
                     files: data.files,
                     external_url: data.external_url.trim(),
@@ -1420,7 +1427,9 @@ export default function EventShow({
                                                             ? 'Unggah dibuka otomatis setelah event dinyatakan Selesai.'
                                                             : req.is_documentation
                                                               ? 'Belum ada dokumentasi (bisa link, PDF, atau beberapa foto).'
-                                                              : 'Dokumen belum diunggah.'}
+                                                              : req.is_material
+                                                                ? 'Belum ada materi/paparan (bisa unggah file atau link Google Drive / cloud).'
+                                                                : 'Dokumen belum diunggah.'}
                                                     </p>
                                                 )}
 
@@ -1473,7 +1482,8 @@ export default function EventShow({
                                                                 data-test={`upload-req-btn-${req.id}`}
                                                             >
                                                                 <Upload className="mr-1 size-3" />
-                                                                {req.is_documentation
+                                                                {req.is_documentation ||
+                                                                req.is_material
                                                                     ? req.is_uploaded
                                                                         ? 'Tambah / Ubah'
                                                                         : 'Unggah / Link'
@@ -2297,10 +2307,12 @@ export default function EventShow({
                         {(reqAddForm.data.stage !== 'POST_EVENT' ||
                             event.status === 'COMPLETED') && (
                             <>
-                                {isAddReqDocumentation && (
+                                {isAddReqFlexible && (
                                     <div className="grid gap-2">
                                         <Label htmlFor="req-external-url">
-                                            Link Dokumentasi (Opsional)
+                                            {isAddReqMaterial
+                                                ? 'Link Materi / Paparan — Google Drive / Cloud (Opsional)'
+                                                : 'Link Dokumentasi (Opsional)'}
                                         </Label>
                                         <Input
                                             id="req-external-url"
@@ -2312,7 +2324,11 @@ export default function EventShow({
                                                     e.target.value,
                                                 )
                                             }
-                                            placeholder="https://drive.google.com/drive/folders/..."
+                                            placeholder={
+                                                isAddReqMaterial
+                                                    ? 'https://drive.google.com/... atau link cloud lainnya'
+                                                    : 'https://drive.google.com/drive/folders/...'
+                                            }
                                         />
                                         <InputError
                                             message={
@@ -2323,16 +2339,19 @@ export default function EventShow({
                                 )}
                                 <div className="grid gap-2">
                                     <Label htmlFor="req-file">
-                                        {isAddReqDocumentation
-                                            ? 'Unggah Foto / PDF Sekarang — Bisa Beberapa File (Opsional)'
-                                            : 'Unggah File Sekarang (Opsional)'}
+                                        {isAddReqMaterial
+                                            ? 'Unggah File Materi / Paparan Sekarang — Bisa Beberapa File (Opsional)'
+                                            : isAddReqDocumentation
+                                              ? 'Unggah Foto / PDF Sekarang — Bisa Beberapa File (Opsional)'
+                                              : 'Unggah File Sekarang (Opsional)'}
                                     </Label>
                                     <Input
                                         id="req-file"
                                         type="file"
-                                        multiple={isAddReqDocumentation}
+                                        multiple={isAddReqFlexible}
                                         accept={
-                                            isAddReqDocumentation
+                                            isAddReqDocumentation &&
+                                            !isAddReqMaterial
                                                 ? '.pdf,.jpg,.jpeg,.png,.webp'
                                                 : '.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.jpg,.jpeg,.png,.webp'
                                         }
@@ -2340,25 +2359,22 @@ export default function EventShow({
                                             const selected = Array.from(
                                                 e.target.files ?? [],
                                             );
-                                            if (isAddReqDocumentation) {
-                                                reqAddForm.setData(
-                                                    'files',
-                                                    selected,
-                                                );
-                                                reqAddForm.setData(
-                                                    'file',
-                                                    null,
-                                                );
+                                            if (isAddReqFlexible) {
+                                                reqAddForm.setData((prev) => ({
+                                                    ...prev,
+                                                    files: selected,
+                                                    file: null,
+                                                }));
                                             } else {
-                                                reqAddForm.setData(
-                                                    'file',
-                                                    selected[0] ?? null,
-                                                );
-                                                reqAddForm.setData('files', []);
+                                                reqAddForm.setData((prev) => ({
+                                                    ...prev,
+                                                    file: selected[0] ?? null,
+                                                    files: [],
+                                                }));
                                             }
                                         }}
                                     />
-                                    {isAddReqDocumentation &&
+                                    {isAddReqFlexible &&
                                         reqAddForm.data.files.length > 0 && (
                                             <p className="text-xs text-emerald-700 dark:text-emerald-400">
                                                 {reqAddForm.data.files.length}{' '}
@@ -2420,21 +2436,26 @@ export default function EventShow({
                 <DialogContent className="sm:max-w-lg">
                     <DialogHeader>
                         <DialogTitle>
-                            {uploadingReq?.is_documentation
-                                ? `Dokumentasi — ${uploadingReq.title}`
-                                : `Unggah Dokumen — ${uploadingReq?.title}`}
+                            {uploadingReq?.is_material
+                                ? `Materi / Paparan — ${uploadingReq.title}`
+                                : uploadingReq?.is_documentation
+                                  ? `Dokumentasi — ${uploadingReq.title}`
+                                  : `Unggah Dokumen — ${uploadingReq?.title}`}
                         </DialogTitle>
                         <DialogDescription>
-                            {uploadingReq?.is_documentation
-                                ? 'Bisa berupa link (Google Drive / album), file PDF, atau beberapa file foto (JPG, PNG, WEBP) sekaligus (maks. 20 file, 10 MB per file).'
-                                : 'Format yang didukung: PDF, Word, Excel, PowerPoint, atau gambar (maksimal 10 MB).'}
+                            {uploadingReq?.is_material
+                                ? 'Bisa berupa unggah satu atau beberapa file (PDF, PPT/PPTX, Word, Excel, gambar — maks. 20 file, 10 MB per file) dan/atau link Google Drive / cloud link.'
+                                : uploadingReq?.is_documentation
+                                  ? 'Bisa berupa link (Google Drive / album), file PDF, atau beberapa file foto (JPG, PNG, WEBP) sekaligus (maks. 20 file, 10 MB per file).'
+                                  : 'Format yang didukung: PDF, Word, Excel, PowerPoint, atau gambar (maksimal 10 MB).'}
                         </DialogDescription>
                     </DialogHeader>
                     <form
                         onSubmit={handleUploadRequirementSubmit}
                         className="space-y-4"
                     >
-                        {uploadingReq?.is_documentation ? (
+                        {uploadingReq?.is_documentation ||
+                        uploadingReq?.is_material ? (
                             <>
                                 <div className="grid gap-2">
                                     <Label
@@ -2443,7 +2464,9 @@ export default function EventShow({
                                     >
                                         <Link2 className="size-3.5 text-muted-foreground" />
                                         <span>
-                                            Link Dokumentasi (Opsional)
+                                            {uploadingReq.is_material
+                                                ? 'Link Google Drive / Cloud Materi (Opsional)'
+                                                : 'Link Dokumentasi (Opsional)'}
                                         </span>
                                     </Label>
                                     <Input
@@ -2456,7 +2479,11 @@ export default function EventShow({
                                                 e.target.value,
                                             )
                                         }
-                                        placeholder="https://drive.google.com/drive/folders/..."
+                                        placeholder={
+                                            uploadingReq.is_material
+                                                ? 'https://drive.google.com/... atau link cloud (OneDrive, Canva, dll.)'
+                                                : 'https://drive.google.com/drive/folders/...'
+                                        }
                                         data-test="upload-req-link-input"
                                     />
                                     <InputError
@@ -2471,17 +2498,27 @@ export default function EventShow({
                                         htmlFor="upload-req-files"
                                         className="flex items-center gap-1.5"
                                     >
-                                        <ImageIcon className="size-3.5 text-muted-foreground" />
+                                        {uploadingReq.is_material ? (
+                                            <FileText className="size-3.5 text-muted-foreground" />
+                                        ) : (
+                                            <ImageIcon className="size-3.5 text-muted-foreground" />
+                                        )}
                                         <span>
-                                            Pilih File Foto / PDF — Bisa
-                                            Beberapa File (Opsional)
+                                            {uploadingReq.is_material
+                                                ? 'Pilih File Materi / Paparan — Bisa Beberapa File (Opsional)'
+                                                : 'Pilih File Foto / PDF — Bisa Beberapa File (Opsional)'}
                                         </span>
                                     </Label>
                                     <Input
                                         id="upload-req-files"
                                         type="file"
                                         multiple
-                                        accept=".pdf,.jpg,.jpeg,.png,.webp"
+                                        accept={
+                                            uploadingReq.is_documentation &&
+                                            !uploadingReq.is_material
+                                                ? '.pdf,.jpg,.jpeg,.png,.webp'
+                                                : '.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.jpg,.jpeg,.png,.webp'
+                                        }
                                         onChange={(e) =>
                                             reqUploadForm.setData(
                                                 'files',
@@ -2493,9 +2530,9 @@ export default function EventShow({
                                         data-test="upload-req-files-input"
                                     />
                                     <p className="text-xs text-muted-foreground">
-                                        Format: PDF, JPG, PNG, WEBP. File baru
-                                        akan ditambahkan ke daftar dokumentasi
-                                        yang sudah ada.
+                                        {uploadingReq.is_material
+                                            ? 'Format: PDF, PPT/PPTX, DOC/DOCX, XLS/XLSX, JPG, PNG, WEBP. File baru akan ditambahkan ke daftar materi yang sudah ada.'
+                                            : 'Format: PDF, JPG, PNG, WEBP. File baru akan ditambahkan ke daftar dokumentasi yang sudah ada.'}
                                     </p>
                                     {reqUploadForm.data.files.length > 0 && (
                                         <div className="max-h-36 space-y-1 overflow-y-auto rounded-lg border bg-muted/30 p-2 text-xs">
@@ -2584,9 +2621,11 @@ export default function EventShow({
                                     )
                                 }
                                 placeholder={
-                                    uploadingReq?.is_documentation
-                                        ? 'Contoh: Dokumentasi sesi pembukaan & foto bersama'
-                                        : 'Contoh: Versi final bertanda tangan Kepala BPS'
+                                    uploadingReq?.is_material
+                                        ? 'Contoh: Bahan paparan narasumber sesi 1 & 2'
+                                        : uploadingReq?.is_documentation
+                                          ? 'Contoh: Dokumentasi sesi pembukaan & foto bersama'
+                                          : 'Contoh: Versi final bertanda tangan Kepala BPS'
                                 }
                             />
                             <InputError message={reqUploadForm.errors.notes} />
@@ -2607,9 +2646,11 @@ export default function EventShow({
                                 <Upload className="mr-1.5 size-4" />
                                 {reqUploadForm.processing
                                     ? 'Menyimpan...'
-                                    : uploadingReq?.is_documentation
-                                      ? 'Simpan Dokumentasi'
-                                      : 'Unggah Dokumen'}
+                                    : uploadingReq?.is_material
+                                      ? 'Simpan Materi'
+                                      : uploadingReq?.is_documentation
+                                        ? 'Simpan Dokumentasi'
+                                        : 'Unggah Dokumen'}
                             </Button>
                         </DialogFooter>
                     </form>
@@ -2653,7 +2694,8 @@ export default function EventShow({
                                             {req.title}{' '}
                                             {req.is_required ? '(Wajib)' : ''}
                                         </Label>
-                                        {req.is_documentation ? (
+                                        {req.is_documentation ||
+                                        req.is_material ? (
                                             <div className="space-y-1.5">
                                                 <Input
                                                     id={`complete-link-${req.id}`}
@@ -2673,14 +2715,23 @@ export default function EventShow({
                                                             }),
                                                         )
                                                     }
-                                                    placeholder="Link dokumentasi (opsional, mis. Google Drive)"
+                                                    placeholder={
+                                                        req.is_material
+                                                            ? 'Link materi / paparan (opsional, mis. Google Drive / cloud)'
+                                                            : 'Link dokumentasi (opsional, mis. Google Drive)'
+                                                    }
                                                     className="h-8 text-xs"
                                                 />
                                                 <Input
                                                     id={`complete-file-${req.id}`}
                                                     type="file"
                                                     multiple
-                                                    accept=".pdf,.jpg,.jpeg,.png,.webp"
+                                                    accept={
+                                                        req.is_documentation &&
+                                                        !req.is_material
+                                                            ? '.pdf,.jpg,.jpeg,.png,.webp'
+                                                            : '.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.jpg,.jpeg,.png,.webp'
+                                                    }
                                                     className="h-8 text-xs"
                                                     onChange={(e) =>
                                                         setCompleteMultiFiles(

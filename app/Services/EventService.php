@@ -349,7 +349,7 @@ class EventService
         $cleanUrl = $externalUrl !== null && trim($externalUrl) !== '' ? trim($externalUrl) : null;
         $cleanNotes = $notes !== null ? (trim($notes) !== '' ? trim($notes) : null) : $requirement->notes;
 
-        $useMultiFiles = $requirement->isDocumentation()
+        $useMultiFiles = $requirement->supportsMultiFilesAndLink()
             || count($validFiles) > 1
             || $requirement->files()->exists();
 

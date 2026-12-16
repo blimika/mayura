@@ -441,6 +441,7 @@ export type EventRequirementItem = {
     title: string;
     category: string;
     is_documentation: boolean;
+    is_material: boolean;
     stage: EventRequirementStage;
     stage_label: string;
     is_required: boolean;

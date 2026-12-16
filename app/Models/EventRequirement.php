@@ -100,6 +100,21 @@ class EventRequirement extends Model
             || str_contains($title, 'foto');
     }
 
+    public function isMaterial(): bool
+    {
+        $category = strtoupper(trim($this->category));
+        $title = strtolower(trim($this->title));
+
+        return $category === 'MATERI'
+            || str_contains($title, 'materi')
+            || str_contains($title, 'paparan');
+    }
+
+    public function supportsMultiFilesAndLink(): bool
+    {
+        return $this->isDocumentation() || $this->isMaterial();
+    }
+
     public function isOfficialInvitation(): bool
     {
         $category = strtoupper(trim($this->category));

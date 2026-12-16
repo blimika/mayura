@@ -33,7 +33,7 @@ class UploadEventRequirementRequest extends FormRequest
      */
     public function rules(): array
     {
-        $mimes = $this->isDocumentationRequirement()
+        $mimes = $this->isDocumentationRequirement() && ! $this->isMaterialRequirement()
             ? 'pdf,jpg,jpeg,png,webp'
             : 'pdf,doc,docx,xls,xlsx,ppt,pptx,jpg,jpeg,png,webp';
 
@@ -73,12 +73,14 @@ class UploadEventRequirementRequest extends FormRequest
                     && $requirement->isUploaded();
 
                 if (! $hasSingle && ! $hasMultiple && ! $hasLink && ! $updatingExisting) {
-                    $validator->errors()->add(
-                        'file',
-                        $this->isDocumentationRequirement()
-                            ? 'Pilih minimal satu file (PDF/JPG/PNG/WEBP) atau masukkan link dokumentasi.'
-                            : 'Pilih file dokumen terlebih dahulu.',
-                    );
+                    $message = 'Pilih file dokumen terlebih dahulu.';
+                    if ($this->isMaterialRequirement()) {
+                        $message = 'Pilih minimal satu file materi/paparan atau masukkan link Google Drive / cloud.';
+                    } elseif ($this->isDocumentationRequirement()) {
+                        $message = 'Pilih minimal satu file (PDF/JPG/PNG/WEBP) atau masukkan link dokumentasi.';
+                    }
+
+                    $validator->errors()->add('file', $message);
                 }
             },
         ];
@@ -89,8 +91,8 @@ class UploadEventRequirementRequest extends FormRequest
      */
     public function messages(): array
     {
-        $isDoc = $this->isDocumentationRequirement();
-        $formatMessage = $isDoc
+        $isDocOnly = $this->isDocumentationRequirement() && ! $this->isMaterialRequirement();
+        $formatMessage = $isDocOnly
             ? 'Format file dokumentasi harus PDF atau gambar JPG, PNG, atau WEBP.'
             : 'Format file harus PDF, DOC/DOCX, XLS/XLSX, PPT/PPTX, atau gambar JPG/PNG/WEBP.';
 
@@ -100,7 +102,9 @@ class UploadEventRequirementRequest extends FormRequest
             'files.max' => 'Maksimal 20 file dalam sekali unggah.',
             'files.*.mimes' => $formatMessage,
             'files.*.max' => 'Ukuran setiap file maksimal 10 MB.',
-            'external_url.url' => 'Tautan dokumentasi harus berupa URL HTTP/HTTPS yang valid.',
+            'external_url.url' => $this->isMaterialRequirement()
+                ? 'Tautan materi/paparan harus berupa URL HTTP/HTTPS yang valid.'
+                : 'Tautan dokumentasi harus berupa URL HTTP/HTTPS yang valid.',
         ];
     }
 
@@ -110,5 +114,13 @@ class UploadEventRequirementRequest extends FormRequest
         $requirement = $this->route('requirement');
 
         return $requirement instanceof EventRequirement && $requirement->isDocumentation();
+    }
+
+    private function isMaterialRequirement(): bool
+    {
+        /** @var EventRequirement|null $requirement */
+        $requirement = $this->route('requirement');
+
+        return $requirement instanceof EventRequirement && $requirement->isMaterial();
     }
 }
