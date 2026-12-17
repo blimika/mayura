@@ -38,6 +38,7 @@ import {
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ConfirmDeleteDialog } from '@/components/confirm-delete-dialog';
 import InputError from '@/components/input-error';
+import { ListMakerSignatureModal } from '@/components/ListMakerSignatureModal';
 import { PaginationBar } from '@/components/pagination-bar';
 import { QrScannerModal } from '@/components/QrScannerModal';
 import {
@@ -218,6 +219,7 @@ export default function EventShow({
     );
     const [signingInvitation, setSigningInvitation] =
         useState<SignatureTargetInvitation | null>(null);
+    const [listMakerSigOpen, setListMakerSigOpen] = useState(false);
     const [pdfColsOpen, setPdfColsOpen] = useState(false);
     const [selectedPdfCols, setSelectedPdfCols] = useState<string[]>(
         event.attendance_pdf_columns ?? [
@@ -997,6 +999,20 @@ export default function EventShow({
                             >
                                 <SlidersHorizontal className="mr-1.5 size-4 text-mayura-teal" />
                                 Kolom PDF
+                            </Button>
+                        )}
+                        {canUpdateEvent && (
+                            <Button
+                                type="button"
+                                variant="outline"
+                                onClick={() => setListMakerSigOpen(true)}
+                                data-test="open-list-maker-signature-btn"
+                            >
+                                <PenTool className="mr-1.5 size-4 text-mayura-teal" />
+                                <span>TTD Pembuat Daftar</span>
+                                {event.has_list_maker_signature && (
+                                    <CheckCircle2 className="ml-1.5 size-3.5 text-emerald-600 dark:text-emerald-400" />
+                                )}
                             </Button>
                         )}
                         <Button variant="outline" asChild>
@@ -3358,6 +3374,56 @@ export default function EventShow({
                             </p>
                         </div>
 
+                        <div className="rounded-lg border bg-muted/30 p-3">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div className="space-y-0.5">
+                                    <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+                                        <PenTool className="size-3.5 text-mayura-teal" />
+                                        <span>TTD Pembuat Daftar</span>
+                                        <Badge
+                                            variant="outline"
+                                            className={
+                                                event.has_list_maker_signature
+                                                    ? 'border-emerald-300 bg-emerald-50 text-[10px] text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300'
+                                                    : 'text-[10px] text-muted-foreground'
+                                            }
+                                        >
+                                            {event.has_list_maker_signature
+                                                ? 'Sudah Diatur'
+                                                : 'Kosong'}
+                                        </Badge>
+                                    </div>
+                                    <p className="text-[11px] text-muted-foreground">
+                                        {event.has_list_maker_signature
+                                            ? 'Tanda tangan digital akan dicetak otomatis di PDF.'
+                                            : 'Opsional — biarkan kosong untuk tanda tangan basah.'}
+                                    </p>
+                                </div>
+                                <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="outline"
+                                    onClick={() => setListMakerSigOpen(true)}
+                                    data-test="pdf-dialog-list-maker-sig-btn"
+                                >
+                                    <PenTool className="mr-1.5 size-3.5 text-mayura-teal" />
+                                    {event.has_list_maker_signature
+                                        ? 'Ubah / Hapus TTD'
+                                        : 'Atur TTD'}
+                                </Button>
+                            </div>
+                            {event.has_list_maker_signature &&
+                                event.list_maker_signature_url && (
+                                    <div className="mt-2 flex h-16 items-center justify-center rounded-md border bg-white p-1.5">
+                                        <img
+                                            src={event.list_maker_signature_url}
+                                            alt="Preview TTD Pembuat Daftar"
+                                            className="max-h-12 max-w-full object-contain"
+                                        />
+                                    </div>
+                                )}
+                        </div>
+
                         <div className="grid grid-cols-2 gap-3">
                             <div className="space-y-1.5">
                                 <Label
@@ -3492,6 +3558,20 @@ export default function EventShow({
                     if (!open) setSigningInvitation(null);
                 }}
             />
+
+            {/* Modal Tanda Tangan Pembuat Daftar (PDF Daftar Hadir) */}
+            {canUpdateEvent && (
+                <ListMakerSignatureModal
+                    eventId={event.id}
+                    eventTitle={event.title}
+                    listMakerName={event.list_maker?.full_name ?? null}
+                    listMakerNip={event.list_maker?.nip ?? null}
+                    hasSignature={Boolean(event.has_list_maker_signature)}
+                    signatureUrl={event.list_maker_signature_url ?? null}
+                    open={listMakerSigOpen}
+                    onOpenChange={setListMakerSigOpen}
+                />
+            )}
 
             {/* Modal Impor Excel/CSV Peserta */}
             <Dialog open={importOpen} onOpenChange={setImportOpen}>

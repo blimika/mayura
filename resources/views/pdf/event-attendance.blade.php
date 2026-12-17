@@ -91,6 +91,15 @@
             margin-left: auto;
             text-align: center;
         }
+        .list-maker-sig-box {
+            height: 56px;
+            margin: 4px 0;
+            text-align: center;
+        }
+        .list-maker-sig-img {
+            max-height: 54px;
+            max-width: 170px;
+        }
         .mayura-pdf-footer {
             position: fixed;
             left: 0;
@@ -274,7 +283,11 @@
         <div class="signature-right">
             <div>{{ $resolvedPdfDateLine }}</div>
             <div style="margin-top: 4px;">Pembuat Daftar,</div>
-            <div style="height: 52px;"></div>
+            <div class="list-maker-sig-box">
+                @if(!empty($listMakerSignatureDataUri))
+                    <img src="{{ $listMakerSignatureDataUri }}" alt="TTD Pembuat Daftar" class="list-maker-sig-img" />
+                @endif
+            </div>
             @if($resolvedListMaker)
                 <div><strong>{{ $resolvedListMaker->full_name }}</strong></div>
                 @if(!empty($resolvedListMaker->nip))

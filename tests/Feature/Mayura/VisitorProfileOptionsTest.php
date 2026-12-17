@@ -103,6 +103,38 @@ class VisitorProfileOptionsTest extends TestCase
         $this->assertSame('Jurnalis', $visitor->occupation);
         $this->assertSame('D4 / Sarjana Terapan', $visitor->education);
 
+        // Internal visitors.show and visitors.index expose the updated custom lists
+        $this->actingAs($admin)
+            ->get(route('visitors.show', $visitor))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('visitors/show')
+                ->has('occupations', 4)
+                ->where('occupations.2.value', 'Jurnalis')
+                ->has('educations', 4)
+                ->where('educations.1.value', 'D4 / Sarjana Terapan'),
+            );
+
+        $this->actingAs($admin)
+            ->get(route('visitors.index', [
+                'occupation' => 'Jurnalis',
+                'education' => 'D4 / Sarjana Terapan',
+            ]))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('visitors/index')
+                ->has('visitors.data', 1)
+                ->where('visitors.data.0.id', $visitor->id)
+                ->has('occupations', 4)
+                ->where('occupations.2.value', 'Jurnalis')
+                ->has('educations', 4)
+                ->where('educations.1.value', 'D4 / Sarjana Terapan')
+                ->has("satkerProfileOptions.{$satker->id}.occupations", 4)
+                ->where("satkerProfileOptions.{$satker->id}.occupations.2.value", 'Jurnalis')
+                ->has("satkerProfileOptions.{$satker->id}.educations", 4)
+                ->where("satkerProfileOptions.{$satker->id}.educations.1.value", 'D4 / Sarjana Terapan'),
+            );
+
         // Unlisted occupation is rejected
         $this->post(route('public.guestbook.store', $satker), [
             'phone_wa' => '081234568888',

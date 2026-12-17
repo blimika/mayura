@@ -715,4 +715,142 @@ class EventQuotaConfirmationSignaturePdfTest extends TestCase
         $this->assertNull($event->attendance_pdf_date);
         $this->assertSame('10 Desember 2026', $event->resolvedAttendancePdfDateLine());
     }
+
+    public function test_list_maker_signature_can_be_set_via_canvas_or_upload_embedded_in_pdf_and_cleared(): void
+    {
+        Storage::fake('local');
+
+        $satker = Satker::factory()->create(['code' => '5271', 'slug' => 'mataram']);
+        $operator = User::factory()->withRole(RoleEnum::OPERATOR)->create([
+            'satker_id' => $satker->id,
+            'full_name' => 'Lalu Operator, S.ST',
+            'nip' => '199102032015031001',
+        ]);
+        $viewer = User::factory()->withRole(RoleEnum::VIEWER)->create(['satker_id' => $satker->id]);
+
+        $event = Event::factory()->create([
+            'satker_id' => $satker->id,
+            'title' => 'FGD Data Statistik Sektoral',
+            'status' => EventStatusEnum::ACTIVE,
+            'created_by' => $operator->id,
+            'list_maker_id' => $operator->id,
+        ]);
+
+        // 1. Default state: no list maker signature, PDF renders cleanly with blank space
+        $this->assertFalse($event->hasListMakerSignature());
+
+        $this->actingAs($operator)
+            ->get(route('events.show', $event))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('events/show')
+                ->where('event.has_list_maker_signature', false)
+                ->where('event.list_maker_signature_url', null),
+            );
+
+        $this->actingAs($operator)
+            ->get(route('events.list-maker-signature.show', $event))
+            ->assertNotFound();
+
+        $emptyHtml = view('pdf.event-attendance', [
+            'event' => $event->load(['satker', 'unit', 'listMaker']),
+            'satker' => $event->satker,
+            'attended' => collect(),
+            'absent' => collect(),
+            'selectedColumns' => $event->resolvedAttendancePdfColumns(),
+            'columnLabels' => Event::ATTENDANCE_PDF_COLUMN_LABELS,
+            'signatureDataUris' => [],
+            'listMaker' => $event->listMaker,
+            'listMakerSignatureDataUri' => null,
+            'generatedAt' => now(),
+        ])->render();
+
+        $this->assertStringContainsString('Pembuat Daftar,', $emptyHtml);
+        $this->assertStringNotContainsString('alt="TTD Pembuat Daftar"', $emptyHtml);
+
+        // 2. RBAC: Viewer cannot upload or delete list maker signature
+        $this->actingAs($viewer)
+            ->post(route('events.list-maker-signature.store', $event), [
+                'signature_data' => self::TINY_PNG_DATA_URI,
+            ])
+            ->assertForbidden();
+
+        $this->actingAs($viewer)
+            ->delete(route('events.list-maker-signature.destroy', $event))
+            ->assertForbidden();
+
+        // 3. Save signature via canvas base64 PNG
+        $this->actingAs($operator)
+            ->post(route('events.list-maker-signature.store', $event), [
+                'signature_data' => self::TINY_PNG_DATA_URI,
+            ])
+            ->assertRedirect();
+
+        $event->refresh();
+        $this->assertTrue($event->hasListMakerSignature());
+        Storage::disk('local')->assertExists((string) $event->list_maker_signature_path);
+
+        // Signature endpoint streams PNG image
+        $sigResponse = $this->actingAs($operator)
+            ->get(route('events.list-maker-signature.show', $event));
+        $sigResponse->assertOk();
+        $sigResponse->assertHeader('Content-Type', 'image/png');
+        $this->assertStringStartsWith("\x89PNG", (string) $sigResponse->getContent());
+
+        // Inertia events.show exposes signature flags
+        $this->actingAs($operator)
+            ->get(route('events.show', $event))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('events/show')
+                ->where('event.has_list_maker_signature', true)
+                ->where('event.list_maker_signature_url', fn ($url): bool => is_string($url) && str_contains($url, '/list-maker-signature')),
+            );
+
+        // Attendance PDF renders cleanly with list maker signature embedded
+        $pdfResponse = $this->actingAs($operator)
+            ->get(route('events.attendance-pdf', $event));
+        $pdfResponse->assertOk();
+        $this->assertStringStartsWith('%PDF-', (string) $pdfResponse->getContent());
+
+        $signedHtml = view('pdf.event-attendance', [
+            'event' => $event->load(['satker', 'unit', 'listMaker']),
+            'satker' => $event->satker,
+            'attended' => collect(),
+            'absent' => collect(),
+            'selectedColumns' => $event->resolvedAttendancePdfColumns(),
+            'columnLabels' => Event::ATTENDANCE_PDF_COLUMN_LABELS,
+            'signatureDataUris' => [],
+            'listMaker' => $event->listMaker,
+            'listMakerSignatureDataUri' => self::TINY_PNG_DATA_URI,
+            'generatedAt' => now(),
+        ])->render();
+
+        $this->assertStringContainsString('alt="TTD Pembuat Daftar"', $signedHtml);
+        $this->assertStringContainsString('Lalu Operator, S.ST', $signedHtml);
+
+        // 4. Replace signature via uploaded image file
+        $pngBinary = base64_decode(explode(',', self::TINY_PNG_DATA_URI, 2)[1]);
+        $uploadFile = UploadedFile::fake()->createWithContent('ttd-operator.png', (string) $pngBinary);
+
+        $this->actingAs($operator)
+            ->post(route('events.list-maker-signature.store', $event), [
+                'signature_file' => $uploadFile,
+            ])
+            ->assertRedirect();
+
+        $event->refresh();
+        $this->assertTrue($event->hasListMakerSignature());
+        Storage::disk('local')->assertExists((string) $event->list_maker_signature_path);
+
+        // 5. Clear/delete signature so it can be left blank again
+        $oldPath = (string) $event->list_maker_signature_path;
+        $this->actingAs($operator)
+            ->delete(route('events.list-maker-signature.destroy', $event))
+            ->assertRedirect();
+
+        $event->refresh();
+        $this->assertFalse($event->hasListMakerSignature());
+        Storage::disk('local')->assertMissing($oldPath);
+    }
 }

@@ -29,6 +29,10 @@ class VisitorOptionService
      */
     public function occupationsFor(?Satker $satker): array
     {
+        if ($satker instanceof Satker && ! array_key_exists('occupation_options', $satker->getAttributes())) {
+            $satker = Satker::query()->find($satker->id);
+        }
+
         $custom = $satker?->occupation_options;
         if (is_array($custom) && count($custom) > 0) {
             $sanitized = $this->sanitize($custom);
@@ -45,6 +49,10 @@ class VisitorOptionService
      */
     public function educationsFor(?Satker $satker): array
     {
+        if ($satker instanceof Satker && ! array_key_exists('education_options', $satker->getAttributes())) {
+            $satker = Satker::query()->find($satker->id);
+        }
+
         $custom = $satker?->education_options;
         if (is_array($custom) && count($custom) > 0) {
             $sanitized = $this->sanitize($custom);

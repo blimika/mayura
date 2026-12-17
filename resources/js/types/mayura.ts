@@ -236,8 +236,10 @@ export type VisitorItem = {
     occupation: string | null;
     education?: string | null;
     address?: string | null;
+    latest_photo_url?: string | null;
     visits_count: number;
     service_requests_count: number;
+    created_at?: string | null;
     updated_at: string;
     satker?: Pick<SatkerSummary, 'id' | 'code' | 'name'> | null;
 };
@@ -509,6 +511,8 @@ export type EventItem = {
         full_name: string;
         nip: string | null;
     } | null;
+    has_list_maker_signature?: boolean;
+    list_maker_signature_url?: string | null;
     attendance_pdf_place?: string | null;
     attendance_pdf_date?: string | null;
 };

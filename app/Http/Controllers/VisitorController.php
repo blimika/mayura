@@ -13,6 +13,7 @@ use App\Models\Visitor;
 use App\Services\VisitorOptionService;
 use App\Services\VisitorService;
 use App\Support\AuditLogger;
+use App\Support\SatkerContext;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -59,16 +60,27 @@ class VisitorController extends Controller
         return response()->json($this->formatLookupPayload($visitor));
     }
 
-    public function index(Request $request): Response
+    public function index(Request $request, VisitorOptionService $optionService): Response
     {
         $this->authorize('viewAny', Visitor::class);
 
         $search = trim((string) $request->string('search'));
         $institutionType = $request->string('institution_type')->toString();
+        $occupation = trim((string) $request->string('occupation'));
+        $education = trim((string) $request->string('education'));
 
         $visitors = Visitor::query()
             ->with('satker:id,code,name')
             ->withCount(['visits', 'serviceRequests'])
+            ->addSelect([
+                'latest_photo_url' => Visit::query()
+                    ->select('photo_url')
+                    ->whereColumn('visitor_id', 'visitors.id')
+                    ->whereNotNull('photo_url')
+                    ->where('photo_url', '!=', '')
+                    ->orderByDesc('checkin_at')
+                    ->limit(1),
+            ])
             ->when($search !== '', function (Builder $query) use ($search): void {
                 $query->where(function (Builder $subQuery) use ($search): void {
                     $subQuery->where('full_name', 'like', "%{$search}%")
@@ -81,15 +93,54 @@ class VisitorController extends Controller
                 in_array($institutionType, InstitutionTypeEnum::values(), true),
                 fn (Builder $query) => $query->where('institution_type', $institutionType),
             )
+            ->when($occupation !== '', fn (Builder $query) => $query->where('occupation', $occupation))
+            ->when($education !== '', fn (Builder $query) => $query->where('education', $education))
             ->orderByDesc('updated_at')
             ->paginate(15)
             ->withQueryString();
 
+        $activeSatker = SatkerContext::current() ?? SatkerContext::primarySatker();
+
+        /** @var list<int> $pageSatkerIds */
+        $pageSatkerIds = collect($visitors->items())
+            ->pluck('satker_id')
+            ->filter()
+            ->unique()
+            ->values()
+            ->all();
+
+        $satkersById = count($pageSatkerIds) > 0
+            ? Satker::query()
+                ->whereIn('id', $pageSatkerIds)
+                ->get(['id', 'occupation_options', 'education_options'])
+                ->keyBy('id')
+            : collect();
+
+        $satkerProfileOptions = [];
+        foreach ($satkersById as $satkerId => $satkerModel) {
+            $satkerProfileOptions[(string) $satkerId] = [
+                'occupations' => $optionService->occupationSelectOptions($satkerModel),
+                'educations' => $optionService->educationSelectOptions($satkerModel),
+            ];
+        }
+
+        $stats = [
+            'total' => Visitor::query()->count(),
+            'withVisits' => Visitor::query()->has('visits')->count(),
+            'withRequests' => Visitor::query()->has('serviceRequests')->count(),
+            'newThisMonth' => Visitor::query()
+                ->where('created_at', '>=', now()->startOfMonth())
+                ->count(),
+        ];
+
         return Inertia::render('visitors/index', [
             'visitors' => $visitors,
+            'stats' => $stats,
             'filters' => [
                 'search' => $search,
                 'institution_type' => $institutionType,
+                'occupation' => $occupation,
+                'education' => $education,
             ],
             'institutionTypes' => array_map(
                 fn (InstitutionTypeEnum $type): array => [
@@ -98,6 +149,16 @@ class VisitorController extends Controller
                 ],
                 InstitutionTypeEnum::cases(),
             ),
+            'genders' => array_map(
+                fn (GenderEnum $gender): array => [
+                    'value' => $gender->value,
+                    'label' => $gender->label(),
+                ],
+                GenderEnum::cases(),
+            ),
+            'occupations' => $optionService->occupationSelectOptions($activeSatker),
+            'educations' => $optionService->educationSelectOptions($activeSatker),
+            'satkerProfileOptions' => $satkerProfileOptions,
         ]);
     }
 
@@ -105,7 +166,7 @@ class VisitorController extends Controller
     {
         $this->authorize('view', $visitor);
 
-        $visitor->load('satker:id,code,slug,name');
+        $visitor->load('satker:id,code,slug,name,occupation_options,education_options');
 
         $visits = $visitor->visits()
             ->with([

@@ -33,6 +33,7 @@ use Illuminate\Support\Carbon;
  * @property EventStatusEnum $status
  * @property int $created_by
  * @property int|null $list_maker_id
+ * @property string|null $list_maker_signature_path
  * @property string|null $attendance_pdf_place
  * @property Carbon|null $attendance_pdf_date
  * @property Carbon|null $created_at
@@ -56,6 +57,7 @@ use Illuminate\Support\Carbon;
     'status',
     'created_by',
     'list_maker_id',
+    'list_maker_signature_path',
     'attendance_pdf_place',
     'attendance_pdf_date',
 ])]
@@ -162,6 +164,12 @@ class Event extends Model
     {
         return $this->hasMany(EventInstitutionQuota::class)
             ->orderBy('institution_name');
+    }
+
+    public function hasListMakerSignature(): bool
+    {
+        return is_string($this->list_maker_signature_path)
+            && trim($this->list_maker_signature_path) !== '';
     }
 
     /**

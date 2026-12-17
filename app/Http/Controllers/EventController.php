@@ -36,6 +36,7 @@ use Illuminate\Http\Response as HttpResponse;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -379,6 +380,10 @@ class EventController extends Controller
                     'full_name' => $event->listMaker->full_name,
                     'nip' => $event->listMaker->nip,
                 ] : null,
+                'has_list_maker_signature' => $event->hasListMakerSignature(),
+                'list_maker_signature_url' => $event->hasListMakerSignature()
+                    ? route('events.list-maker-signature.show', $event->id).'?v='.($event->updated_at?->timestamp ?? 1)
+                    : null,
                 'attendance_pdf_place' => $event->attendance_pdf_place,
                 'attendance_pdf_date' => $event->attendance_pdf_date?->format('Y-m-d'),
             ],
@@ -712,6 +717,20 @@ class EventController extends Controller
 
         $listMaker = $event->listMaker ?? $request->user() ?? $event->creator;
 
+        $listMakerSignatureDataUri = null;
+        if ($event->hasListMakerSignature() && $disk->exists((string) $event->list_maker_signature_path)) {
+            $binary = $disk->get((string) $event->list_maker_signature_path);
+            if (is_string($binary) && $binary !== '') {
+                $ext = strtolower(pathinfo((string) $event->list_maker_signature_path, PATHINFO_EXTENSION));
+                $mime = match ($ext) {
+                    'jpg', 'jpeg' => 'image/jpeg',
+                    'webp' => 'image/webp',
+                    default => 'image/png',
+                };
+                $listMakerSignatureDataUri = "data:{$mime};base64,".base64_encode($binary);
+            }
+        }
+
         $pdf = Pdf::loadView('pdf.event-attendance', [
             'event' => $event,
             'satker' => $event->satker,
@@ -721,6 +740,7 @@ class EventController extends Controller
             'columnLabels' => $columnLabels,
             'signatureDataUris' => $signatureDataUris,
             'listMaker' => $listMaker,
+            'listMakerSignatureDataUri' => $listMakerSignatureDataUri,
             'generatedAt' => now(),
         ])->setPaper('a4', $paperOrientation);
 
@@ -860,6 +880,138 @@ class EventController extends Controller
         );
 
         return back()->with('success', 'Pengaturan cetak PDF Daftar Hadir berhasil disimpan.');
+    }
+
+    public function showListMakerSignature(Event $event): HttpResponse
+    {
+        $this->authorize('view', $event);
+        abort_unless($event->hasListMakerSignature(), 404);
+
+        $disk = Storage::disk(InvitationService::QR_STORAGE_DISK);
+        $path = (string) $event->list_maker_signature_path;
+        abort_unless($disk->exists($path), 404);
+
+        $ext = strtolower(pathinfo($path, PATHINFO_EXTENSION));
+        $mime = match ($ext) {
+            'jpg', 'jpeg' => 'image/jpeg',
+            'webp' => 'image/webp',
+            default => 'image/png',
+        };
+
+        return response((string) $disk->get($path), 200, [
+            'Content-Type' => $mime,
+            'Content-Disposition' => "inline; filename=\"ttd-pembuat-daftar-{$event->event_code}.{$ext}\"",
+            'Cache-Control' => 'private, no-cache, must-revalidate',
+        ]);
+    }
+
+    public function storeListMakerSignature(Request $request, Event $event): RedirectResponse
+    {
+        $this->authorize('update', $event);
+
+        $validated = $request->validate([
+            'signature_data' => ['nullable', 'string', 'required_without:signature_file'],
+            'signature_file' => ['nullable', 'file', 'image', 'mimes:png,jpg,jpeg,webp', 'max:2048', 'required_without:signature_data'],
+        ], [
+            'signature_data.required_without' => 'Mohon bubuhkan atau unggah gambar tanda tangan pembuat daftar terlebih dahulu.',
+            'signature_file.required_without' => 'Mohon bubuhkan atau unggah gambar tanda tangan pembuat daftar terlebih dahulu.',
+            'signature_file.image' => 'File tanda tangan harus berupa gambar (PNG, JPG, atau WEBP).',
+            'signature_file.mimes' => 'Format file tanda tangan yang didukung: PNG, JPG, JPEG, atau WEBP.',
+            'signature_file.max' => 'Ukuran file tanda tangan maksimal 2 MB.',
+        ]);
+
+        $disk = Storage::disk(InvitationService::QR_STORAGE_DISK);
+        $previousPath = $event->list_maker_signature_path;
+
+        if ($request->hasFile('signature_file')) {
+            /** @var UploadedFile $file */
+            $file = $request->file('signature_file');
+            $ext = strtolower($file->extension() ?: 'png');
+            if (! in_array($ext, ['png', 'jpg', 'jpeg', 'webp'], true)) {
+                $ext = 'png';
+            }
+
+            $path = "events/list-maker-signatures/event-{$event->id}.{$ext}";
+            $binary = (string) file_get_contents($file->getRealPath());
+            $disk->put($path, $binary);
+        } else {
+            $trimmed = trim((string) ($validated['signature_data'] ?? ''));
+            if (! preg_match('/^data:image\/png;base64,([A-Za-z0-9+\/=\r\n]+)$/', $trimmed, $matches)) {
+                throw ValidationException::withMessages([
+                    'signature_data' => ['Format tanda tangan harus berupa gambar PNG yang valid.'],
+                ]);
+            }
+
+            $binary = base64_decode($matches[1], true);
+            if (! is_string($binary) || strlen($binary) < 64 || ! str_starts_with($binary, "\x89PNG")) {
+                throw ValidationException::withMessages([
+                    'signature_data' => ['Data tanda tangan PNG tidak valid atau kosong.'],
+                ]);
+            }
+
+            if (strlen($binary) > 2 * 1024 * 1024) {
+                throw ValidationException::withMessages([
+                    'signature_data' => ['Ukuran file tanda tangan melebihi batas maksimal 2 MB.'],
+                ]);
+            }
+
+            $path = "events/list-maker-signatures/event-{$event->id}.png";
+            $disk->put($path, $binary);
+        }
+
+        if (is_string($previousPath) && $previousPath !== '' && $previousPath !== $path && $disk->exists($previousPath)) {
+            $disk->delete($previousPath);
+        }
+
+        $event->forceFill([
+            'list_maker_signature_path' => $path,
+        ])->save();
+        $event->touch();
+
+        AuditLogger::record(
+            $request,
+            $request->user(),
+            'UPDATE_LIST_MAKER_SIGNATURE',
+            'events',
+            $event->id,
+            $event->satker_id,
+            [
+                'event_code' => $event->event_code,
+                'source' => $request->hasFile('signature_file') ? 'upload' : 'canvas',
+            ],
+        );
+
+        return back()->with('success', 'Tanda tangan Pembuat Daftar berhasil disimpan.');
+    }
+
+    public function destroyListMakerSignature(Request $request, Event $event): RedirectResponse
+    {
+        $this->authorize('update', $event);
+
+        $disk = Storage::disk(InvitationService::QR_STORAGE_DISK);
+        $previousPath = $event->list_maker_signature_path;
+
+        if (is_string($previousPath) && $previousPath !== '' && $disk->exists($previousPath)) {
+            $disk->delete($previousPath);
+        }
+
+        $event->forceFill([
+            'list_maker_signature_path' => null,
+        ])->save();
+
+        AuditLogger::record(
+            $request,
+            $request->user(),
+            'DELETE_LIST_MAKER_SIGNATURE',
+            'events',
+            $event->id,
+            $event->satker_id,
+            [
+                'event_code' => $event->event_code,
+            ],
+        );
+
+        return back()->with('success', 'Tanda tangan Pembuat Daftar berhasil dikosongkan.');
     }
 
     /**

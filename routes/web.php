@@ -207,6 +207,15 @@ Route::middleware(['auth', 'verified', 'password.changed', 'satker.context'])->g
         Route::patch('events/{event}/pdf-columns', [EventController::class, 'updateAttendancePdfColumns'])
             ->whereNumber('event')
             ->name('events.pdf-columns.update');
+        Route::get('events/{event}/list-maker-signature', [EventController::class, 'showListMakerSignature'])
+            ->whereNumber('event')
+            ->name('events.list-maker-signature.show');
+        Route::post('events/{event}/list-maker-signature', [EventController::class, 'storeListMakerSignature'])
+            ->whereNumber('event')
+            ->name('events.list-maker-signature.store');
+        Route::delete('events/{event}/list-maker-signature', [EventController::class, 'destroyListMakerSignature'])
+            ->whereNumber('event')
+            ->name('events.list-maker-signature.destroy');
 
         Route::post('events/{event}/requirements', [EventController::class, 'storeRequirement'])
             ->whereNumber('event')

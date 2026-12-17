@@ -1,4 +1,4 @@
-import { Head, Link, useForm, usePage } from '@inertiajs/react';
+import { Head, Link, usePage } from '@inertiajs/react';
 import {
     ArrowLeft,
     BookOpenCheck,
@@ -25,7 +25,7 @@ import {
 } from 'lucide-react';
 import { useState } from 'react';
 import { ConfirmDeleteDialog } from '@/components/confirm-delete-dialog';
-import InputError from '@/components/input-error';
+import { EditVisitorDialog } from '@/components/edit-visitor-dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -35,31 +35,10 @@ import {
     CardHeader,
     CardTitle,
 } from '@/components/ui/card';
-import {
-    Dialog,
-    DialogContent,
-    DialogDescription,
-    DialogFooter,
-    DialogHeader,
-    DialogTitle,
-} from '@/components/ui/dialog';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import {
-    Select,
-    SelectContent,
-    SelectItem,
-    SelectTrigger,
-    SelectValue,
-} from '@/components/ui/select';
+import { Dialog, DialogContent } from '@/components/ui/dialog';
 import { dashboard } from '@/routes';
 import { show as showRequest } from '@/routes/requests';
-import {
-    destroy as destroyVisitor,
-    index,
-    show,
-    update,
-} from '@/routes/visitors';
+import { destroy as destroyVisitor, index, show } from '@/routes/visitors';
 import type {
     SatkerSummary,
     SelectOption,
@@ -178,39 +157,6 @@ export default function VisitorShow({
     const showNextPhoto = () => {
         if (lightboxIndex === null || photoVisits.length <= 1) return;
         setLightboxIndex((lightboxIndex + 1) % photoVisits.length);
-    };
-
-    const currentYear = new Date().getFullYear();
-
-    const form = useForm({
-        full_name: visitor.full_name,
-        phone_wa: visitor.phone_wa,
-        email: visitor.email ?? '',
-        gender: visitor.gender ?? '',
-        birth_year:
-            visitor.birth_year !== null ? String(visitor.birth_year) : '',
-        institution_name: visitor.institution_name ?? '',
-        occupation: visitor.occupation ?? '',
-        education: visitor.education ?? '',
-        address: visitor.address ?? '',
-    });
-
-    const handleSubmit = (e: React.FormEvent) => {
-        e.preventDefault();
-
-        form.transform((data) => ({
-            ...data,
-            gender: data.gender || null,
-            birth_year: data.birth_year ? Number(data.birth_year) : null,
-            occupation: data.occupation || null,
-            education: data.education || null,
-            address: data.address || null,
-        }));
-
-        form.put(update.url(visitor.id), {
-            preserveScroll: true,
-            onSuccess: () => setEditOpen(false),
-        });
     };
 
     return (
@@ -847,246 +793,14 @@ export default function VisitorShow({
             </div>
 
             {canUpdate && (
-                <Dialog open={editOpen} onOpenChange={setEditOpen}>
-                    <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
-                        <DialogHeader>
-                            <DialogTitle>Edit Profil Pengunjung</DialogTitle>
-                            <DialogDescription>
-                                Perbarui data identitas atau kontak WhatsApp
-                                pengunjung.
-                            </DialogDescription>
-                        </DialogHeader>
-                        <form onSubmit={handleSubmit} className="space-y-4">
-                            <div className="grid gap-4 sm:grid-cols-2">
-                                <div className="grid gap-2">
-                                    <Label htmlFor="edit-v-name">
-                                        Nama Lengkap
-                                    </Label>
-                                    <Input
-                                        id="edit-v-name"
-                                        value={form.data.full_name}
-                                        onChange={(e) =>
-                                            form.setData(
-                                                'full_name',
-                                                e.target.value,
-                                            )
-                                        }
-                                        required
-                                    />
-                                    <InputError
-                                        message={form.errors.full_name}
-                                    />
-                                </div>
-                                <div className="grid gap-2">
-                                    <Label htmlFor="edit-v-wa">
-                                        Nomor WhatsApp
-                                    </Label>
-                                    <Input
-                                        id="edit-v-wa"
-                                        value={form.data.phone_wa}
-                                        onChange={(e) =>
-                                            form.setData(
-                                                'phone_wa',
-                                                e.target.value,
-                                            )
-                                        }
-                                        placeholder="081234567890 atau +6591234567"
-                                        required
-                                    />
-                                    <p className="text-xs text-muted-foreground">
-                                        Mendukung nomor Indonesia (08...) atau
-                                        internasional (+kode negara).
-                                    </p>
-                                    <InputError
-                                        message={form.errors.phone_wa}
-                                    />
-                                </div>
-                            </div>
-
-                            <div className="grid gap-4 sm:grid-cols-2">
-                                <div className="grid min-w-0 gap-2">
-                                    <Label htmlFor="edit-v-email">Email</Label>
-                                    <Input
-                                        id="edit-v-email"
-                                        type="email"
-                                        value={form.data.email}
-                                        onChange={(e) =>
-                                            form.setData(
-                                                'email',
-                                                e.target.value,
-                                            )
-                                        }
-                                    />
-                                    <InputError message={form.errors.email} />
-                                </div>
-                                <div className="grid min-w-0 gap-2">
-                                    <Label htmlFor="edit-v-gender">
-                                        Jenis Kelamin
-                                    </Label>
-                                    <Select
-                                        value={form.data.gender || undefined}
-                                        onValueChange={(value) =>
-                                            form.setData('gender', value)
-                                        }
-                                    >
-                                        <SelectTrigger id="edit-v-gender">
-                                            <SelectValue placeholder="Pilih jenis kelamin" />
-                                        </SelectTrigger>
-                                        <SelectContent>
-                                            {genders.map((g) => (
-                                                <SelectItem
-                                                    key={g.value}
-                                                    value={g.value}
-                                                >
-                                                    {g.label}
-                                                </SelectItem>
-                                            ))}
-                                        </SelectContent>
-                                    </Select>
-                                    <InputError message={form.errors.gender} />
-                                </div>
-                            </div>
-
-                            <div className="grid gap-4 sm:grid-cols-2">
-                                <div className="grid min-w-0 gap-2">
-                                    <Label htmlFor="edit-v-inst-name">
-                                        Nama Instansi / Universitas
-                                    </Label>
-                                    <Input
-                                        id="edit-v-inst-name"
-                                        value={form.data.institution_name}
-                                        onChange={(e) =>
-                                            form.setData(
-                                                'institution_name',
-                                                e.target.value,
-                                            )
-                                        }
-                                        placeholder="Contoh: Bappeda / Universitas Mataram"
-                                    />
-                                    <InputError
-                                        message={form.errors.institution_name}
-                                    />
-                                </div>
-                                <div className="grid min-w-0 gap-2">
-                                    <Label htmlFor="edit-v-birth-year">
-                                        Tahun Lahir
-                                    </Label>
-                                    <Input
-                                        id="edit-v-birth-year"
-                                        type="number"
-                                        min={1920}
-                                        max={currentYear}
-                                        value={form.data.birth_year}
-                                        onChange={(e) =>
-                                            form.setData(
-                                                'birth_year',
-                                                e.target.value,
-                                            )
-                                        }
-                                        placeholder="1995"
-                                        className="font-mono"
-                                    />
-                                    <InputError
-                                        message={form.errors.birth_year}
-                                    />
-                                </div>
-                            </div>
-
-                            <div className="grid gap-4 sm:grid-cols-2">
-                                <div className="grid min-w-0 gap-2">
-                                    <Label htmlFor="edit-v-occ">
-                                        Pekerjaan
-                                    </Label>
-                                    <Select
-                                        value={
-                                            form.data.occupation || undefined
-                                        }
-                                        onValueChange={(value) =>
-                                            form.setData('occupation', value)
-                                        }
-                                    >
-                                        <SelectTrigger id="edit-v-occ">
-                                            <SelectValue placeholder="Pilih pekerjaan" />
-                                        </SelectTrigger>
-                                        <SelectContent>
-                                            {occupations.map((occ) => (
-                                                <SelectItem
-                                                    key={occ.value}
-                                                    value={occ.value}
-                                                >
-                                                    {occ.label}
-                                                </SelectItem>
-                                            ))}
-                                        </SelectContent>
-                                    </Select>
-                                    <InputError
-                                        message={form.errors.occupation}
-                                    />
-                                </div>
-
-                                <div className="grid min-w-0 gap-2">
-                                    <Label htmlFor="edit-v-edu">
-                                        Pendidikan Terakhir
-                                    </Label>
-                                    <Select
-                                        value={form.data.education || undefined}
-                                        onValueChange={(value) =>
-                                            form.setData('education', value)
-                                        }
-                                    >
-                                        <SelectTrigger id="edit-v-edu">
-                                            <SelectValue placeholder="Pilih pendidikan" />
-                                        </SelectTrigger>
-                                        <SelectContent>
-                                            {educations.map((ed) => (
-                                                <SelectItem
-                                                    key={ed.value}
-                                                    value={ed.value}
-                                                >
-                                                    {ed.label}
-                                                </SelectItem>
-                                            ))}
-                                        </SelectContent>
-                                    </Select>
-                                    <InputError
-                                        message={form.errors.education}
-                                    />
-                                </div>
-                            </div>
-
-                            <div className="grid min-w-0 gap-2">
-                                <Label htmlFor="edit-v-address">Alamat</Label>
-                                <Input
-                                    id="edit-v-address"
-                                    value={form.data.address}
-                                    onChange={(e) =>
-                                        form.setData('address', e.target.value)
-                                    }
-                                    placeholder="Alamat lengkap pengunjung"
-                                />
-                                <InputError message={form.errors.address} />
-                            </div>
-
-                            <DialogFooter>
-                                <Button
-                                    type="button"
-                                    variant="outline"
-                                    onClick={() => setEditOpen(false)}
-                                >
-                                    Batal
-                                </Button>
-                                <Button
-                                    type="submit"
-                                    disabled={form.processing}
-                                >
-                                    {form.processing
-                                        ? 'Menyimpan...'
-                                        : 'Simpan Perubahan'}
-                                </Button>
-                            </DialogFooter>
-                        </form>
-                    </DialogContent>
-                </Dialog>
+                <EditVisitorDialog
+                    visitor={visitor}
+                    open={editOpen}
+                    onOpenChange={setEditOpen}
+                    genders={genders}
+                    occupations={occupations}
+                    educations={educations}
+                />
             )}
 
             {/* Lightbox Preview Foto Kunjungan */}
