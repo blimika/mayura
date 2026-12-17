@@ -352,6 +352,8 @@ class EventController extends Controller
                 'requires_signature' => $event->requires_signature,
                 'attendance_pdf_columns' => $event->resolvedAttendancePdfColumns(),
                 'confirmation_url' => route('public.event-confirmation.show', ['eventCode' => $event->event_code]),
+                'self_checkin_url' => route('public.event-checkin.show', ['eventCode' => $event->event_code]),
+                'self_checkin_qr_url' => route('public.event-checkin.qr', ['eventCode' => $event->event_code]),
                 'institution_quotas' => $institutionQuotas,
                 'status' => $event->status->value,
                 'requirements_total' => count($requirements),
@@ -388,6 +390,18 @@ class EventController extends Controller
                 $event->satker_id,
                 SatkerContext::isMultiSatkerEnabled(),
             ),
+            'statuses' => array_map(
+                fn (EventStatusEnum $item): array => [
+                    'value' => $item->value,
+                    'label' => $item->label(),
+                ],
+                EventStatusEnum::cases(),
+            ),
+            'units' => Unit::withoutGlobalScope(SatkerScope::class)
+                ->where('satker_id', $event->satker_id)
+                ->where('is_active', true)
+                ->orderBy('code')
+                ->get(['id', 'satker_id', 'code', 'name']),
             'requirementStages' => array_map(
                 fn (EventRequirementStageEnum $item): array => [
                     'value' => $item->value,

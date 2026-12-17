@@ -373,6 +373,9 @@ export type InvitationVisitItem = {
     purpose_detail: string | null;
     status: 'MENUNGGU' | 'DILAYANI' | 'SELESAI' | 'BATAL';
     checkin_at: string;
+    feedback_reminded_at?: string | null;
+    has_feedback?: boolean;
+    feedback?: VisitFeedbackSummary | null;
     satker: Pick<SatkerSummary, 'id' | 'code' | 'name'> | null;
     visitor: {
         id: number;
@@ -398,6 +401,8 @@ export type InvitationVisitItem = {
         title: string;
         event_date: string;
         location: string;
+        status?: EventStatus;
+        status_label?: string;
     } | null;
     target_unit: { id: number; code: string; name: string } | null;
     handler: { id: number; full_name: string } | null;
@@ -408,6 +413,8 @@ export type InvitationVisitStats = {
     todayTotal: number;
     thisMonth: number;
     eventsCount: number;
+    feedbackSubmitted?: number;
+    feedbackPending?: number;
 };
 
 export type EventStatus = 'DRAFT' | 'ACTIVE' | 'COMPLETED' | 'CANCELLED';
@@ -483,6 +490,8 @@ export type EventItem = {
     requires_signature?: boolean;
     attendance_pdf_columns?: string[];
     confirmation_url?: string;
+    self_checkin_url?: string;
+    self_checkin_qr_url?: string;
     institution_quotas?: EventInstitutionQuotaItem[];
     status: EventStatus;
     invitations_count?: number;

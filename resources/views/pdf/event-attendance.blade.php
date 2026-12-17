@@ -196,7 +196,7 @@
                         @elseif($colKey === 'checkin_at')
                             <td>{{ $item->checkin_at?->format('d/m/Y H:i') ?? '-' }}</td>
                         @elseif($colKey === 'verifier')
-                            <td>{{ $item->verifier?->full_name ?? '-' }}</td>
+                            <td>{{ $item->verifier?->full_name ?? 'Presensi Mandiri' }}</td>
                         @elseif($colKey === 'signature')
                             <td class="sig-cell">
                                 @if(isset($signatureDataUris[$item->id]))

@@ -2,8 +2,10 @@
 
 namespace App\Http\Controllers;
 
+use App\Enums\EventStatusEnum;
 use App\Enums\VisitCategoryEnum;
 use App\Models\Event;
+use App\Models\Feedback;
 use App\Models\Invitation;
 use App\Models\Visit;
 use Illuminate\Database\Eloquent\Builder;
@@ -19,6 +21,7 @@ class InvitationVisitController extends Controller
 
         $search = trim((string) $request->string('search'));
         $eventId = $request->string('event_id')->toString();
+        $feedbackStatus = $request->string('feedback_status')->toString();
         $dateFrom = $request->string('date_from')->toString();
         $dateTo = $request->string('date_to')->toString();
 
@@ -28,9 +31,12 @@ class InvitationVisitController extends Controller
                 'satker:id,code,name',
                 'visitor:id,full_name,phone_wa,email,institution_type,institution_name',
                 'invitation:id,event_id,invite_code,invitee_name,invitee_institution,invitee_position,invitee_phone_wa,checkin_at,signed_at',
-                'invitation.event:id,event_code,title,event_date,start_time,location',
+                'invitation.event:id,event_code,title,event_date,start_time,location,status',
                 'targetUnit:id,code,name',
                 'handler:id,full_name',
+                'feedbacks' => fn ($query) => $query
+                    ->select(['id', 'visit_id', 'rating', 'staff_rating', 'facility_rating', 'comment', 'created_at'])
+                    ->latest('id'),
             ])
             ->when($search !== '', function (Builder $query) use ($search): void {
                 $query->where(function (Builder $subQuery) use ($search): void {
@@ -59,6 +65,19 @@ class InvitationVisitController extends Controller
                     fn (Builder $invQuery) => $invQuery->where('event_id', (int) $eventId),
                 ),
             )
+            ->when(
+                $feedbackStatus === 'SUBMITTED',
+                fn (Builder $query) => $query->whereHas('feedbacks'),
+            )
+            ->when(
+                $feedbackStatus === 'PENDING_COMPLETED',
+                fn (Builder $query) => $query
+                    ->whereDoesntHave('feedbacks')
+                    ->whereHas(
+                        'invitation.event',
+                        fn (Builder $eventQuery) => $eventQuery->where('status', EventStatusEnum::COMPLETED->value),
+                    ),
+            )
             ->when($dateFrom !== '', fn (Builder $query) => $query->whereDate('checkin_at', '>=', $dateFrom))
             ->when($dateTo !== '', fn (Builder $query) => $query->whereDate('checkin_at', '<=', $dateTo))
             ->orderByDesc('checkin_at')
@@ -67,6 +86,8 @@ class InvitationVisitController extends Controller
             ->through(function (Visit $visit): array {
                 $invitation = $visit->invitation;
                 $event = $invitation?->event;
+                /** @var Feedback|null $latestFeedback */
+                $latestFeedback = $visit->feedbacks->first();
 
                 return [
                     'id' => $visit->id,
@@ -75,6 +96,16 @@ class InvitationVisitController extends Controller
                     'purpose_detail' => $visit->purpose_detail,
                     'status' => $visit->status->value,
                     'checkin_at' => $visit->checkin_at->toIso8601String(),
+                    'feedback_reminded_at' => $visit->feedback_reminded_at?->toIso8601String(),
+                    'has_feedback' => $latestFeedback instanceof Feedback,
+                    'feedback' => $latestFeedback instanceof Feedback ? [
+                        'id' => $latestFeedback->id,
+                        'rating' => $latestFeedback->rating,
+                        'staff_rating' => $latestFeedback->staff_rating,
+                        'facility_rating' => $latestFeedback->facility_rating,
+                        'comment' => $latestFeedback->comment,
+                        'created_at' => $latestFeedback->created_at?->toIso8601String(),
+                    ] : null,
                     'satker' => $visit->satker ? [
                         'id' => $visit->satker->id,
                         'code' => $visit->satker->code,
@@ -104,6 +135,8 @@ class InvitationVisitController extends Controller
                         'title' => $event->title,
                         'event_date' => $event->event_date->format('Y-m-d'),
                         'location' => $event->location,
+                        'status' => $event->status->value,
+                        'status_label' => $event->status->label(),
                     ] : null,
                     'target_unit' => $visit->targetUnit ? [
                         'id' => $visit->targetUnit->id,
@@ -139,17 +172,31 @@ class InvitationVisitController extends Controller
                 )
                 ->distinct('event_id')
                 ->count('event_id'),
+            'feedbackSubmitted' => Visit::query()
+                ->where('visit_category', VisitCategoryEnum::UNDANGAN->value)
+                ->whereHas('feedbacks')
+                ->count(),
+            'feedbackPending' => Visit::query()
+                ->where('visit_category', VisitCategoryEnum::UNDANGAN->value)
+                ->whereDoesntHave('feedbacks')
+                ->whereHas(
+                    'invitation.event',
+                    fn (Builder $eventQuery) => $eventQuery->where('status', EventStatusEnum::COMPLETED->value),
+                )
+                ->count(),
         ];
 
         $events = Event::query()
             ->orderByDesc('event_date')
             ->orderByDesc('id')
-            ->get(['id', 'event_code', 'title', 'event_date'])
+            ->get(['id', 'event_code', 'title', 'event_date', 'status'])
             ->map(fn (Event $event): array => [
                 'id' => $event->id,
                 'event_code' => $event->event_code,
                 'title' => $event->title,
                 'event_date' => $event->event_date->format('Y-m-d'),
+                'status' => $event->status->value,
+                'status_label' => $event->status->label(),
             ])
             ->values()
             ->all();
@@ -161,6 +208,7 @@ class InvitationVisitController extends Controller
             'filters' => [
                 'search' => $search,
                 'event_id' => ctype_digit($eventId) ? $eventId : '',
+                'feedback_status' => in_array($feedbackStatus, ['SUBMITTED', 'PENDING_COMPLETED'], true) ? $feedbackStatus : '',
                 'date_from' => $dateFrom,
                 'date_to' => $dateTo,
             ],

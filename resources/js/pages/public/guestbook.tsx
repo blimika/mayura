@@ -239,9 +239,9 @@ export default function PublicGuestbook({
         const name = form.data.full_name.trim();
         const birthYearTrimmed = form.data.birth_year.trim();
 
-        if (phoneDigits.length < 8) {
+        if (phoneDigits.length < 7) {
             setStepOneError(
-                'Nomor WhatsApp minimal 8 digit (nomor Indonesia atau internasional dengan kode negara).',
+                'Nomor WhatsApp minimal 7 digit (nomor Indonesia 08.../628... atau nomor internasional dengan kode negara, misal +65..., +60..., +1...).',
             );
             return;
         }

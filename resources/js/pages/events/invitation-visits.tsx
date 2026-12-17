@@ -1,14 +1,18 @@
 import { Head, Link, router, usePage } from '@inertiajs/react';
 import {
+    BellRing,
     CalendarDays,
     CheckCircle2,
+    Clock,
     ExternalLink,
     QrCode,
     Search,
+    Star,
     Trash2,
     UserCheck,
 } from 'lucide-react';
 import { useState } from 'react';
+import { toast } from 'sonner';
 import { ConfirmDeleteDialog } from '@/components/confirm-delete-dialog';
 import { PaginationBar } from '@/components/pagination-bar';
 import { Badge } from '@/components/ui/badge';
@@ -31,8 +35,9 @@ import {
 } from '@/routes/events';
 import { verify as invitationsVerify } from '@/routes/invitations';
 import { show as showVisitor } from '@/routes/visitors';
-import { destroy as destroyVisit } from '@/routes/visits';
+import { destroy as destroyVisit, remindFeedback } from '@/routes/visits';
 import type {
+    EventStatus,
     InvitationVisitItem,
     InvitationVisitStats,
     PaginatedData,
@@ -43,6 +48,8 @@ type EventOption = {
     event_code: string;
     title: string;
     event_date: string;
+    status?: EventStatus;
+    status_label?: string;
 };
 
 type Props = {
@@ -52,9 +59,23 @@ type Props = {
     filters: {
         search: string;
         event_id: string;
+        feedback_status?: string;
         date_from: string;
         date_to: string;
     };
+};
+
+const eventStatusBadgeClass = (status?: EventStatus): string => {
+    switch (status) {
+        case 'COMPLETED':
+            return 'border-emerald-300 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300';
+        case 'ACTIVE':
+            return 'border-blue-300 bg-blue-50 text-blue-700 dark:border-blue-800 dark:bg-blue-950/40 dark:text-blue-300';
+        case 'CANCELLED':
+            return 'border-red-300 bg-red-50 text-red-700 dark:border-red-800 dark:bg-red-950/40 dark:text-red-300';
+        default:
+            return 'border-slate-300 bg-slate-50 text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300';
+    }
 };
 
 export default function InvitationVisitsIndex({
@@ -71,30 +92,40 @@ export default function InvitationVisitsIndex({
     const showSatkerColumn = isMultiSatker && isSuperAdmin;
     const canVerify = permissions.includes('invitations.verify');
     const canViewVisitors = permissions.includes('visitors.view');
+    const canRemindFeedback = permissions.includes('visits.update');
     const canDelete = roles.includes('super_admin') || roles.includes('admin');
 
     const [search, setSearch] = useState(filters.search);
     const [eventId, setEventId] = useState(filters.event_id || 'all');
+    const [feedbackStatus, setFeedbackStatus] = useState(
+        filters.feedback_status || 'all',
+    );
     const [dateFrom, setDateFrom] = useState(filters.date_from);
     const [dateTo, setDateTo] = useState(filters.date_to);
     const [deletingVisit, setDeletingVisit] =
         useState<InvitationVisitItem | null>(null);
+    const [remindingVisitId, setRemindingVisitId] = useState<number | null>(
+        null,
+    );
 
     const hasActiveFilters =
         filters.search !== '' ||
         filters.event_id !== '' ||
+        (filters.feedback_status ?? '') !== '' ||
         filters.date_from !== '' ||
         filters.date_to !== '';
 
     const applyFilters = (overrides?: {
         search?: string;
         event_id?: string;
+        feedback_status?: string;
         date_from?: string;
         date_to?: string;
     }) => {
         const next = {
             search: overrides?.search ?? search,
             event_id: overrides?.event_id ?? eventId,
+            feedback_status: overrides?.feedback_status ?? feedbackStatus,
             date_from: overrides?.date_from ?? dateFrom,
             date_to: overrides?.date_to ?? dateTo,
         };
@@ -105,6 +136,10 @@ export default function InvitationVisitsIndex({
                     search: next.search || undefined,
                     event_id:
                         next.event_id !== 'all' ? next.event_id : undefined,
+                    feedback_status:
+                        next.feedback_status !== 'all'
+                            ? next.feedback_status
+                            : undefined,
                     date_from: next.date_from || undefined,
                     date_to: next.date_to || undefined,
                 },
@@ -117,15 +152,36 @@ export default function InvitationVisitsIndex({
     const resetFilters = () => {
         setSearch('');
         setEventId('all');
+        setFeedbackStatus('all');
         setDateFrom('');
         setDateTo('');
         applyFilters({
             search: '',
             event_id: 'all',
+            feedback_status: 'all',
             date_from: '',
             date_to: '',
         });
     };
+
+    const handleRemindFeedback = (visit: InvitationVisitItem) => {
+        setRemindingVisitId(visit.id);
+        router.post(
+            remindFeedback.url(visit.id),
+            {},
+            {
+                preserveScroll: true,
+                onError: (errors) => {
+                    const first = Object.values(errors)[0];
+                    if (first) toast.error(first);
+                },
+                onFinish: () => setRemindingVisitId(null),
+            },
+        );
+    };
+
+    const feedbackSubmitted = stats.feedbackSubmitted ?? 0;
+    const feedbackPending = stats.feedbackPending ?? 0;
 
     return (
         <>
@@ -138,10 +194,9 @@ export default function InvitationVisitsIndex({
                             <span>Daftar Kunjungan Undangan</span>
                         </h1>
                         <p className="text-sm text-muted-foreground">
-                            Riwayat kehadiran tamu undangan event &amp; kegiatan
-                            yang terverifikasi check-in, terpisah dari
-                            operasional kunjungan langsung PST &amp; urusan
-                            kantor.
+                            Riwayat kehadiran tamu undangan kegiatan beserta
+                            status pengisian feedback/SKM untuk kegiatan yang
+                            telah selesai.
                         </p>
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
@@ -162,6 +217,7 @@ export default function InvitationVisitsIndex({
                     </div>
                 </div>
 
+                {/* KPI Ringkasan */}
                 <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
                     <Card>
                         <CardHeader className="pb-2">
@@ -169,28 +225,14 @@ export default function InvitationVisitsIndex({
                                 Total Kehadiran Undangan
                             </CardTitle>
                         </CardHeader>
-                        <CardContent className="text-2xl font-bold">
-                            {stats.total}
-                        </CardContent>
-                    </Card>
-                    <Card>
-                        <CardHeader className="pb-2">
-                            <CardTitle className="text-xs font-medium text-muted-foreground uppercase">
-                                Check-In Hari Ini
-                            </CardTitle>
-                        </CardHeader>
-                        <CardContent className="text-2xl font-bold text-emerald-600 dark:text-emerald-400">
-                            {stats.todayTotal}
-                        </CardContent>
-                    </Card>
-                    <Card>
-                        <CardHeader className="pb-2">
-                            <CardTitle className="text-xs font-medium text-muted-foreground uppercase">
-                                Bulan Ini
-                            </CardTitle>
-                        </CardHeader>
-                        <CardContent className="text-2xl font-bold text-primary">
-                            {stats.thisMonth}
+                        <CardContent>
+                            <div className="text-2xl font-bold">
+                                {stats.total}
+                            </div>
+                            <p className="mt-0.5 text-xs text-muted-foreground">
+                                Hari ini: {stats.todayTotal} · Bulan ini:{' '}
+                                {stats.thisMonth}
+                            </p>
                         </CardContent>
                     </Card>
                     <Card>
@@ -199,12 +241,80 @@ export default function InvitationVisitsIndex({
                                 Event Dihadiri
                             </CardTitle>
                         </CardHeader>
-                        <CardContent className="text-2xl font-bold text-mayura-gold">
-                            {stats.eventsCount}
+                        <CardContent>
+                            <div className="text-2xl font-bold text-mayura-gold">
+                                {stats.eventsCount}
+                            </div>
+                            <p className="mt-0.5 text-xs text-muted-foreground">
+                                Total kegiatan tercatat
+                            </p>
+                        </CardContent>
+                    </Card>
+                    <Card
+                        className="cursor-pointer border-emerald-200/80 transition hover:border-emerald-400 dark:border-emerald-900/60"
+                        onClick={() => {
+                            const next =
+                                feedbackStatus === 'SUBMITTED'
+                                    ? 'all'
+                                    : 'SUBMITTED';
+                            setFeedbackStatus(next);
+                            applyFilters({ feedback_status: next });
+                        }}
+                        data-test="stat-feedback-submitted-card"
+                    >
+                        <CardHeader className="pb-2">
+                            <CardTitle className="text-xs font-medium text-muted-foreground uppercase">
+                                Sudah Isi SKM / Feedback
+                            </CardTitle>
+                        </CardHeader>
+                        <CardContent>
+                            <div className="text-2xl font-bold text-emerald-600 dark:text-emerald-400">
+                                {feedbackSubmitted}
+                            </div>
+                            <p className="mt-0.5 text-xs text-muted-foreground">
+                                Klik untuk filter peserta sudah isi
+                            </p>
+                        </CardContent>
+                    </Card>
+                    <Card
+                        className={`cursor-pointer transition ${
+                            feedbackPending > 0
+                                ? 'border-amber-300 bg-amber-50/40 hover:border-amber-500 dark:border-amber-800 dark:bg-amber-950/20'
+                                : 'hover:border-muted-foreground/40'
+                        }`}
+                        onClick={() => {
+                            const next =
+                                feedbackStatus === 'PENDING_COMPLETED'
+                                    ? 'all'
+                                    : 'PENDING_COMPLETED';
+                            setFeedbackStatus(next);
+                            applyFilters({ feedback_status: next });
+                        }}
+                        data-test="stat-feedback-pending-card"
+                    >
+                        <CardHeader className="pb-2">
+                            <CardTitle className="text-xs font-medium text-muted-foreground uppercase">
+                                Belum Isi SKM (Event Selesai)
+                            </CardTitle>
+                        </CardHeader>
+                        <CardContent>
+                            <div
+                                className={`text-2xl font-bold ${
+                                    feedbackPending > 0
+                                        ? 'text-amber-600 dark:text-amber-400'
+                                        : 'text-emerald-600 dark:text-emerald-400'
+                                }`}
+                            >
+                                {feedbackPending}
+                            </div>
+                            <p className="mt-0.5 text-xs text-muted-foreground">
+                                Klik untuk filter &amp; kirim pengingat
+                            </p>
                         </CardContent>
                     </Card>
                 </div>
 
+                {/* Filter Bar */}
                 <Card>
                     <CardContent className="p-4">
                         <form
@@ -214,12 +324,12 @@ export default function InvitationVisitsIndex({
                             }}
                             className="grid gap-3 md:grid-cols-12"
                         >
-                            <div className="relative md:col-span-4">
+                            <div className="relative md:col-span-3">
                                 <Search className="absolute top-2.5 left-3 size-4 text-muted-foreground" />
                                 <Input
                                     value={search}
                                     onChange={(e) => setSearch(e.target.value)}
-                                    placeholder="Cari kode, nama tamu, instansi, WA, atau event..."
+                                    placeholder="Cari kode, nama tamu, instansi, WA, event..."
                                     className="pl-9"
                                 />
                             </div>
@@ -245,6 +355,9 @@ export default function InvitationVisitsIndex({
                                                 value={String(ev.id)}
                                             >
                                                 {ev.event_code} — {ev.title}
+                                                {ev.status === 'COMPLETED'
+                                                    ? ' (Selesai)'
+                                                    : ''}
                                             </SelectItem>
                                         ))}
                                     </SelectContent>
@@ -252,31 +365,57 @@ export default function InvitationVisitsIndex({
                             </div>
 
                             <div className="md:col-span-2">
-                                <Input
-                                    type="date"
-                                    value={dateFrom}
-                                    onChange={(e) => {
-                                        setDateFrom(e.target.value);
+                                <Select
+                                    value={feedbackStatus}
+                                    onValueChange={(value) => {
+                                        setFeedbackStatus(value);
                                         applyFilters({
-                                            date_from: e.target.value,
+                                            feedback_status: value,
                                         });
                                     }}
-                                    title="Tanggal mulai check-in"
-                                />
+                                >
+                                    <SelectTrigger data-test="filter-feedback-status">
+                                        <SelectValue placeholder="Status SKM" />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        <SelectItem value="all">
+                                            Semua Status SKM
+                                        </SelectItem>
+                                        <SelectItem value="SUBMITTED">
+                                            Sudah Isi SKM
+                                        </SelectItem>
+                                        <SelectItem value="PENDING_COMPLETED">
+                                            Belum Isi (Event Selesai)
+                                        </SelectItem>
+                                    </SelectContent>
+                                </Select>
                             </div>
 
-                            <div className="md:col-span-2">
-                                <Input
-                                    type="date"
-                                    value={dateTo}
-                                    onChange={(e) => {
-                                        setDateTo(e.target.value);
-                                        applyFilters({
-                                            date_to: e.target.value,
-                                        });
-                                    }}
-                                    title="Tanggal akhir check-in"
-                                />
+                            <div className="md:col-span-3">
+                                <div className="grid grid-cols-2 gap-2">
+                                    <Input
+                                        type="date"
+                                        value={dateFrom}
+                                        onChange={(e) => {
+                                            setDateFrom(e.target.value);
+                                            applyFilters({
+                                                date_from: e.target.value,
+                                            });
+                                        }}
+                                        title="Tanggal mulai check-in"
+                                    />
+                                    <Input
+                                        type="date"
+                                        value={dateTo}
+                                        onChange={(e) => {
+                                            setDateTo(e.target.value);
+                                            applyFilters({
+                                                date_to: e.target.value,
+                                            });
+                                        }}
+                                        title="Tanggal akhir check-in"
+                                    />
+                                </div>
                             </div>
 
                             <div className="flex gap-1.5 md:col-span-1">
@@ -305,6 +444,7 @@ export default function InvitationVisitsIndex({
                     </CardContent>
                 </Card>
 
+                {/* Tabel Daftar Kunjungan Undangan */}
                 <Card>
                     <div className="overflow-x-auto">
                         <table className="w-full text-left text-sm">
@@ -324,6 +464,9 @@ export default function InvitationVisitsIndex({
                                         Waktu Check-In
                                     </th>
                                     <th className="px-4 py-3">Verifikator</th>
+                                    <th className="px-4 py-3">
+                                        Feedback / SKM
+                                    </th>
                                     <th className="px-4 py-3 text-right">
                                         Aksi
                                     </th>
@@ -333,7 +476,7 @@ export default function InvitationVisitsIndex({
                                 {visits.data.length === 0 ? (
                                     <tr>
                                         <td
-                                            colSpan={showSatkerColumn ? 7 : 6}
+                                            colSpan={showSatkerColumn ? 8 : 7}
                                             className="px-4 py-10 text-center text-muted-foreground"
                                         >
                                             Belum ada data kunjungan tamu
@@ -353,6 +496,11 @@ export default function InvitationVisitsIndex({
                                         const guestPhone =
                                             item.invitation?.invitee_phone_wa ??
                                             item.visitor?.phone_wa;
+                                        const isEventCompleted =
+                                            item.event?.status === 'COMPLETED';
+                                        const hasFeedback = Boolean(
+                                            item.has_feedback && item.feedback,
+                                        );
 
                                         return (
                                             <tr
@@ -418,19 +566,37 @@ export default function InvitationVisitsIndex({
                                                 <td className="px-4 py-3 align-top text-xs">
                                                     {item.event ? (
                                                         <>
-                                                            <Link
-                                                                href={showEvent(
-                                                                    item.event
-                                                                        .id,
+                                                            <div className="flex flex-wrap items-center gap-1.5">
+                                                                <Link
+                                                                    href={showEvent(
+                                                                        item
+                                                                            .event
+                                                                            .id,
+                                                                    )}
+                                                                    className="font-medium text-mayura-navy hover:underline dark:text-white"
+                                                                >
+                                                                    {
+                                                                        item
+                                                                            .event
+                                                                            .title
+                                                                    }
+                                                                </Link>
+                                                                {item.event
+                                                                    .status && (
+                                                                    <Badge
+                                                                        variant="outline"
+                                                                        className={`px-1.5 py-0 text-[10px] ${eventStatusBadgeClass(item.event.status)}`}
+                                                                    >
+                                                                        {item
+                                                                            .event
+                                                                            .status_label ??
+                                                                            item
+                                                                                .event
+                                                                                .status}
+                                                                    </Badge>
                                                                 )}
-                                                                className="font-medium text-mayura-navy hover:underline dark:text-white"
-                                                            >
-                                                                {
-                                                                    item.event
-                                                                        .title
-                                                                }
-                                                            </Link>
-                                                            <div className="font-mono text-[11px] text-muted-foreground">
+                                                            </div>
+                                                            <div className="mt-0.5 font-mono text-[11px] text-muted-foreground">
                                                                 {
                                                                     item.event
                                                                         .event_code
@@ -469,10 +635,121 @@ export default function InvitationVisitsIndex({
                                                 </td>
                                                 <td className="px-4 py-3 align-top text-xs text-muted-foreground">
                                                     {item.handler?.full_name ??
-                                                        '—'}
+                                                        'Presensi Mandiri'}
+                                                </td>
+                                                <td
+                                                    className="px-4 py-3 align-top text-xs"
+                                                    data-test={`feedback-cell-${item.id}`}
+                                                >
+                                                    {hasFeedback &&
+                                                    item.feedback ? (
+                                                        <div className="space-y-1">
+                                                            <div className="flex flex-wrap items-center gap-1.5">
+                                                                <Badge
+                                                                    variant="outline"
+                                                                    className="border-emerald-300 bg-emerald-50 text-[10px] text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300"
+                                                                >
+                                                                    <CheckCircle2 className="mr-1 size-3" />
+                                                                    Sudah Isi SKM
+                                                                </Badge>
+                                                                <span className="inline-flex items-center gap-0.5 font-semibold text-amber-600 dark:text-amber-400">
+                                                                    <Star className="size-3 fill-amber-500 text-amber-500" />
+                                                                    {
+                                                                        item
+                                                                            .feedback
+                                                                            .rating
+                                                                    }
+                                                                    /5
+                                                                </span>
+                                                            </div>
+                                                            {item.feedback
+                                                                .created_at && (
+                                                                <div className="text-[11px] text-muted-foreground">
+                                                                    {formatRequestDateTime(
+                                                                        item
+                                                                            .feedback
+                                                                            .created_at,
+                                                                    )}
+                                                                </div>
+                                                            )}
+                                                            {item.feedback
+                                                                .comment && (
+                                                                <p
+                                                                    className="max-w-48 truncate text-[11px] text-muted-foreground italic"
+                                                                    title={
+                                                                        item
+                                                                            .feedback
+                                                                            .comment
+                                                                    }
+                                                                >
+                                                                    &ldquo;
+                                                                    {
+                                                                        item
+                                                                            .feedback
+                                                                            .comment
+                                                                    }
+                                                                    &rdquo;
+                                                                </p>
+                                                            )}
+                                                        </div>
+                                                    ) : isEventCompleted ? (
+                                                        <div className="space-y-1">
+                                                            <Badge
+                                                                variant="outline"
+                                                                className="border-amber-300 bg-amber-50 text-[10px] text-amber-800 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300"
+                                                            >
+                                                                <Clock className="mr-1 size-3" />
+                                                                Belum Isi SKM
+                                                            </Badge>
+                                                            {item.feedback_reminded_at && (
+                                                                <div className="text-[11px] text-muted-foreground">
+                                                                    Diingatkan:{' '}
+                                                                    {formatRequestDateTime(
+                                                                        item.feedback_reminded_at,
+                                                                    )}
+                                                                </div>
+                                                            )}
+                                                        </div>
+                                                    ) : (
+                                                        <Badge
+                                                            variant="outline"
+                                                            className="text-[10px] text-muted-foreground"
+                                                        >
+                                                            Menunggu Event
+                                                            Selesai
+                                                        </Badge>
+                                                    )}
                                                 </td>
                                                 <td className="px-4 py-3 align-top text-right">
-                                                    <div className="flex justify-end gap-1">
+                                                    <div className="flex flex-wrap items-center justify-end gap-1">
+                                                        {canRemindFeedback &&
+                                                            isEventCompleted &&
+                                                            !hasFeedback && (
+                                                                <Button
+                                                                    type="button"
+                                                                    variant="outline"
+                                                                    size="sm"
+                                                                    disabled={
+                                                                        remindingVisitId ===
+                                                                        item.id
+                                                                    }
+                                                                    className="h-7 border-amber-400/70 bg-amber-50/80 px-2 text-xs text-amber-900 hover:bg-amber-100 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-200"
+                                                                    onClick={() =>
+                                                                        handleRemindFeedback(
+                                                                            item,
+                                                                        )
+                                                                    }
+                                                                    data-test={`remind-feedback-${item.id}`}
+                                                                >
+                                                                    <BellRing className="mr-1 size-3.5 text-amber-600" />
+                                                                    {remindingVisitId ===
+                                                                    item.id
+                                                                        ? 'Mengirim...'
+                                                                        : item.feedback_reminded_at
+                                                                          ? 'Ingatkan Lagi'
+                                                                          : 'Ingatkan SKM'}
+                                                                </Button>
+                                                            )}
                                                         {item.event && (
                                                             <Button
                                                                 variant="ghost"

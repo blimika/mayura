@@ -94,7 +94,6 @@ export function VisitorBiodataFields({
                         onChange={(val) => onChange('phone_wa', val)}
                         autoFocus={autoFocusPhone}
                         required
-                        selectClassName="min-h-[50px]"
                         inputClassName="min-h-[50px] text-base tracking-wide sm:text-lg"
                         dataTest={phoneTestId}
                     />

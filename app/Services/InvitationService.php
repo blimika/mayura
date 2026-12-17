@@ -1059,6 +1059,206 @@ class InvitationService
         });
     }
 
+    /**
+     * Public self-check-in by participant using their reservation/invite code on their own device.
+     * When the event requires a signature, the visitor is prompted to sign on their device right after check-in.
+     *
+     * @return array<string, mixed>
+     */
+    public function selfCheckIn(
+        Event $event,
+        string $codeInput,
+        ?Request $request = null,
+    ): array {
+        $trimmed = trim($codeInput);
+
+        if ($trimmed === '') {
+            return [
+                'outcome' => 'NOT_FOUND',
+                'http_status' => 422,
+                'message' => 'Kode reservasi / undangan wajib diisi.',
+            ];
+        }
+
+        if ($event->status !== EventStatusEnum::ACTIVE) {
+            return [
+                'outcome' => 'EVENT_INACTIVE',
+                'http_status' => 422,
+                'message' => "Presensi mandiri untuk kegiatan \"{$event->title}\" sedang tidak aktif (status: {$event->status->label()}).",
+            ];
+        }
+
+        $normalizedCode = strtoupper($trimmed);
+
+        /** @var Invitation|null $invitation */
+        $invitation = Invitation::withoutGlobalScope(SatkerScope::class)
+            ->with(['event', 'satker', 'verifier'])
+            ->where(function ($query) use ($trimmed, $normalizedCode): void {
+                $query->where('qr_token', $trimmed)
+                    ->orWhere('invite_code', $normalizedCode);
+            })
+            ->first();
+
+        if (! $invitation instanceof Invitation) {
+            return [
+                'outcome' => 'NOT_FOUND',
+                'http_status' => 404,
+                'message' => 'Kode reservasi tidak ditemukan. Periksa kembali kode undangan Anda.',
+            ];
+        }
+
+        if ($invitation->event_id !== $event->id) {
+            return [
+                'outcome' => 'WRONG_EVENT',
+                'http_status' => 422,
+                'message' => 'Kode reservasi tersebut terdaftar untuk kegiatan lain, bukan kegiatan ini.',
+            ];
+        }
+
+        if ($invitation->checkin_status === CheckinStatusEnum::HADIR) {
+            $previousTime = $invitation->checkin_at?->format('d/m/Y H:i') ?? '-';
+            $needsSignature = $event->requires_signature && ! $invitation->hasSignature();
+
+            return [
+                'outcome' => 'ALREADY_CHECKED_IN',
+                'http_status' => 409,
+                'needs_signature' => $needsSignature,
+                'signature_token' => $needsSignature ? $invitation->qr_token : null,
+                'message' => $needsSignature
+                    ? "Kehadiran atas nama {$invitation->invitee_name} ({$invitation->invite_code}) sudah tercatat pada {$previousTime}, namun tanda tangan belum dibubuhkan. Silakan lengkapi tanda tangan di bawah ini."
+                    : "Kehadiran atas nama {$invitation->invitee_name} ({$invitation->invite_code}) sudah tercatat sebelumnya pada {$previousTime}.",
+                'invitation' => $this->formatPublicInvitationSummary($invitation, $event),
+            ];
+        }
+
+        $event->loadMissing('satker');
+        /** @var Satker $satker */
+        $satker = $event->satker;
+
+        return SatkerContext::forSatker($satker->id, function () use ($invitation, $event, $satker, $request): array {
+            return DB::transaction(function () use ($invitation, $event, $satker, $request): array {
+                /** @var Invitation $locked */
+                $locked = Invitation::withoutGlobalScope(SatkerScope::class)
+                    ->lockForUpdate()
+                    ->findOrFail($invitation->id);
+
+                if ($locked->checkin_status === CheckinStatusEnum::HADIR) {
+                    $previousTime = $locked->checkin_at?->format('d/m/Y H:i') ?? '-';
+                    $needsSignature = $event->requires_signature && ! $locked->hasSignature();
+
+                    return [
+                        'outcome' => 'ALREADY_CHECKED_IN',
+                        'http_status' => 409,
+                        'needs_signature' => $needsSignature,
+                        'signature_token' => $needsSignature ? $locked->qr_token : null,
+                        'message' => $needsSignature
+                            ? "Kehadiran atas nama {$locked->invitee_name} ({$locked->invite_code}) sudah tercatat pada {$previousTime}, namun tanda tangan belum dibubuhkan. Silakan lengkapi tanda tangan di bawah ini."
+                            : "Kehadiran atas nama {$locked->invitee_name} ({$locked->invite_code}) sudah tercatat sebelumnya pada {$previousTime}.",
+                        'invitation' => $this->formatPublicInvitationSummary($locked, $event),
+                    ];
+                }
+
+                $existingVisitor = $this->visitorService->lookupByPhone($satker, $locked->invitee_phone_wa);
+
+                $institutionType = $existingVisitor instanceof Visitor
+                    ? $existingVisitor->institution_type->value
+                    : ($locked->invitee_institution ? InstitutionTypeEnum::OPD_PEMERINTAH->value : InstitutionTypeEnum::UMUM->value);
+
+                $visitor = $this->visitorService->upsert($satker, [
+                    'phone_wa' => $locked->invitee_phone_wa,
+                    'full_name' => $locked->invitee_name,
+                    'email' => $locked->invitee_email ?? $existingVisitor?->email,
+                    'gender' => $locked->invitee_gender ?? $existingVisitor?->gender?->value,
+                    'birth_year' => $existingVisitor?->birth_year,
+                    'institution_type' => $institutionType,
+                    'institution_name' => $locked->invitee_institution ?? $existingVisitor?->institution_name,
+                    'occupation' => $existingVisitor?->occupation,
+                    'education' => $existingVisitor?->education,
+                    'address' => $existingVisitor?->address,
+                ]);
+
+                $checkedInAt = now();
+
+                $locked->update([
+                    'visitor_id' => $visitor->id,
+                    'checkin_status' => CheckinStatusEnum::HADIR,
+                    'checkin_at' => $checkedInAt,
+                    'verified_by' => null,
+                ]);
+
+                $visit = Visit::query()->create([
+                    'satker_id' => $satker->id,
+                    'visit_code' => $this->visitService->nextDailyVisitCode($satker),
+                    'visitor_id' => $visitor->id,
+                    'visit_category' => VisitCategoryEnum::UNDANGAN,
+                    'invitation_id' => $locked->id,
+                    'target_unit_id' => $event->unit_id,
+                    'purpose_detail' => "Kehadiran Undangan (Presensi Mandiri): {$event->title} ({$event->event_code})",
+                    'status' => VisitStatusEnum::SELESAI,
+                    'checkin_at' => $checkedInAt,
+                    'checkout_at' => $checkedInAt,
+                    'handled_by' => null,
+                ]);
+
+                AuditLogger::record(
+                    $request,
+                    null,
+                    'SELF_CHECKIN',
+                    'invitations',
+                    $locked->id,
+                    $satker->id,
+                    [
+                        'invite_code' => $locked->invite_code,
+                        'event_code' => $event->event_code,
+                        'visit_code' => $visit->visit_code,
+                    ],
+                );
+
+                $locked->refresh();
+                $needsSignature = $event->requires_signature && ! $locked->hasSignature();
+
+                return [
+                    'outcome' => 'VERIFIED',
+                    'http_status' => 200,
+                    'needs_signature' => $needsSignature,
+                    'signature_token' => $needsSignature ? $locked->qr_token : null,
+                    'message' => $needsSignature
+                        ? "Presensi berhasil atas nama {$locked->invitee_name}. Silakan bubuhkan tanda tangan Anda di bawah ini untuk melengkapi daftar hadir."
+                        : "Presensi berhasil atas nama {$locked->invitee_name}. Selamat mengikuti kegiatan!",
+                    'invitation' => $this->formatPublicInvitationSummary($locked, $event),
+                    'visit' => [
+                        'visit_code' => $visit->visit_code,
+                        'checkin_at' => $visit->checkin_at->toIso8601String(),
+                    ],
+                ];
+            });
+        });
+    }
+
+    /**
+     * Minimal, privacy-safe summary for public self-check-in feedback.
+     *
+     * @return array<string, mixed>
+     */
+    private function formatPublicInvitationSummary(Invitation $invitation, Event $event): array
+    {
+        return [
+            'invitee_name' => $invitation->invitee_name,
+            'invitee_institution' => $invitation->invitee_institution,
+            'invitee_position' => $invitation->invitee_position,
+            'invite_code' => $invitation->invite_code,
+            'checkin_status' => $invitation->checkin_status->value,
+            'checkin_at' => $invitation->checkin_at?->toIso8601String(),
+            'has_signature' => $invitation->hasSignature(),
+            'signed_at' => $invitation->signed_at?->toIso8601String(),
+            'event' => [
+                'event_code' => $event->event_code,
+                'title' => $event->title,
+                'requires_signature' => $event->requires_signature,
+            ],
+        ];
+    }
+
     private function generateUniqueInviteCode(Satker $satker): string
     {
         $prefix = $this->satkerPrefix($satker);

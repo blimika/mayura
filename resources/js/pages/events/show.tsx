@@ -19,6 +19,7 @@ import {
     Lock,
     Mail,
     MapPin,
+    Pencil,
     PenTool,
     Plus,
     QrCode,
@@ -26,6 +27,7 @@ import {
     Search,
     Send,
     SlidersHorizontal,
+    Smartphone,
     Trash2,
     Unlock,
     Upload,
@@ -76,6 +78,7 @@ import {
     complete as completeEvent,
     index as eventsIndex,
     show,
+    update as updateEvent,
     verify as verifyEventInvitation,
 } from '@/routes/events';
 import { toggle as toggleInstitutionLock } from '@/routes/events/institution-lock';
@@ -103,14 +106,17 @@ import {
     queueWa,
 } from '@/routes/invitations';
 import type {
+    EventInvitationMode,
     EventItem,
     EventOperatorOption,
     EventRequirementFileItem,
     EventRequirementItem,
     EventRequirementStage,
+    EventStatus,
     InvitationItem,
     PaginatedData,
     SelectOption,
+    UnitSummary,
     VerificationResult,
 } from '@/types';
 
@@ -133,6 +139,8 @@ type Props = {
     };
     pdfColumnOptions?: PdfColumnOption[];
     operators?: EventOperatorOption[];
+    statuses?: SelectOption[];
+    units?: UnitSummary[];
     requirementStages?: SelectOption[];
     verificationResult?: VerificationResult | null;
     filters: {
@@ -141,6 +149,13 @@ type Props = {
         wa_sent_status: string;
     };
 };
+
+const DEFAULT_STATUS_OPTIONS: SelectOption[] = [
+    { value: 'DRAFT', label: 'Draft' },
+    { value: 'ACTIVE', label: 'Aktif' },
+    { value: 'COMPLETED', label: 'Selesai' },
+    { value: 'CANCELLED', label: 'Dibatalkan' },
+];
 
 const DEFAULT_STAGE_OPTIONS: SelectOption[] = [
     { value: 'PRE_EVENT', label: 'Persiapan Event' },
@@ -172,6 +187,8 @@ export default function EventShow({
     summary,
     pdfColumnOptions = [],
     operators = [],
+    statuses = DEFAULT_STATUS_OPTIONS,
+    units = [],
     requirementStages = DEFAULT_STAGE_OPTIONS,
     verificationResult,
     filters,
@@ -233,6 +250,89 @@ export default function EventShow({
     );
     const [savingPdfCols, setSavingPdfCols] = useState(false);
     const [copiedConfirmLink, setCopiedConfirmLink] = useState(false);
+    const [copiedSelfCheckinLink, setCopiedSelfCheckinLink] = useState(false);
+    const [selfCheckinQrOpen, setSelfCheckinQrOpen] = useState(false);
+
+    // Edit Event modal state
+    const [editEventOpen, setEditEventOpen] = useState(false);
+    const editEventForm = useForm({
+        title: event.title,
+        description: event.description ?? '',
+        event_date: event.event_date,
+        start_time: event.start_time,
+        end_time: event.end_time ?? '',
+        location: event.location,
+        unit_id: event.unit_id ? String(event.unit_id) : 'none',
+        list_maker_id: event.list_maker_id
+            ? String(event.list_maker_id)
+            : 'none',
+        attendance_pdf_place: event.attendance_pdf_place ?? '',
+        attendance_pdf_date: event.attendance_pdf_date ?? '',
+        max_participants:
+            event.max_participants !== null &&
+            event.max_participants !== undefined
+                ? String(event.max_participants)
+                : '',
+        invitation_mode: (event.invitation_mode ??
+            'DIRECT') as EventInvitationMode,
+        lock_institutions: event.lock_institutions ?? true,
+        requires_signature: event.requires_signature ?? true,
+        status: event.status as EventStatus,
+    });
+
+    const openEditEventModal = () => {
+        editEventForm.setData({
+            title: event.title,
+            description: event.description ?? '',
+            event_date: event.event_date,
+            start_time: event.start_time,
+            end_time: event.end_time ?? '',
+            location: event.location,
+            unit_id: event.unit_id ? String(event.unit_id) : 'none',
+            list_maker_id: event.list_maker_id
+                ? String(event.list_maker_id)
+                : 'none',
+            attendance_pdf_place: event.attendance_pdf_place ?? '',
+            attendance_pdf_date: event.attendance_pdf_date ?? '',
+            max_participants:
+                event.max_participants !== null &&
+                event.max_participants !== undefined
+                    ? String(event.max_participants)
+                    : '',
+            invitation_mode: (event.invitation_mode ??
+                'DIRECT') as EventInvitationMode,
+            lock_institutions: event.lock_institutions ?? true,
+            requires_signature: event.requires_signature ?? true,
+            status: event.status as EventStatus,
+        });
+        editEventForm.clearErrors();
+        setEditEventOpen(true);
+    };
+
+    const handleEditEventSubmit = (e: React.FormEvent) => {
+        e.preventDefault();
+        editEventForm.transform((data) => ({
+            ...data,
+            unit_id: data.unit_id !== 'none' ? Number(data.unit_id) : null,
+            list_maker_id:
+                data.list_maker_id !== 'none'
+                    ? Number(data.list_maker_id)
+                    : null,
+            end_time: data.end_time.trim() !== '' ? data.end_time.trim() : null,
+            attendance_pdf_place: data.attendance_pdf_place.trim() || null,
+            attendance_pdf_date: data.attendance_pdf_date || null,
+            max_participants:
+                data.max_participants.trim() !== ''
+                    ? Number(data.max_participants.trim())
+                    : null,
+        }));
+        editEventForm.put(updateEvent.url(event.id), {
+            preserveScroll: true,
+            onSuccess: () => {
+                setEditEventOpen(false);
+            },
+        });
+    };
 
     // Confirm WA queue dialog state
     const [waConfirmTarget, setWaConfirmTarget] = useState<
@@ -516,6 +616,13 @@ export default function EventShow({
         window.setTimeout(() => setCopiedConfirmLink(false), 2000);
     };
 
+    const handleCopySelfCheckinLink = () => {
+        if (!event.self_checkin_url) return;
+        navigator.clipboard?.writeText(event.self_checkin_url);
+        setCopiedSelfCheckinLink(true);
+        window.setTimeout(() => setCopiedSelfCheckinLink(false), 2000);
+    };
+
     const handleImportSubmit = (e: React.FormEvent) => {
         e.preventDefault();
         importForm.post(importInvitations.url(event.id), {
@@ -741,6 +848,19 @@ export default function EventShow({
                                     {event.invitation_mode_label}
                                 </Badge>
                             )}
+                            <Badge
+                                variant="outline"
+                                className={
+                                    event.requires_signature !== false
+                                        ? 'border-mayura-teal/50 text-mayura-teal'
+                                        : 'text-muted-foreground'
+                                }
+                            >
+                                <PenTool className="mr-1 size-3" />
+                                {event.requires_signature !== false
+                                    ? 'Wajib TTD'
+                                    : 'Tanpa TTD'}
+                            </Badge>
                             {summary.maxParticipants !== null &&
                                 summary.maxParticipants !== undefined && (
                                     <Badge
@@ -783,6 +903,17 @@ export default function EventShow({
                     </div>
 
                     <div className="flex flex-wrap gap-2">
+                        {canUpdateEvent && (
+                            <Button
+                                type="button"
+                                variant="outline"
+                                onClick={openEditEventModal}
+                                data-test="edit-event-btn"
+                            >
+                                <Pencil className="mr-1.5 size-4 text-mayura-navy dark:text-teal-300" />
+                                Edit Kegiatan
+                            </Button>
+                        )}
                         {canUpdateEvent &&
                             event.status !== 'COMPLETED' &&
                             event.status !== 'CANCELLED' && (
@@ -923,6 +1054,765 @@ export default function EventShow({
                             </AlertDescription>
                         </Alert>
                     )}
+
+                {/* Ringkasan KPI Kehadiran */}
+                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                    <Card>
+                        <CardHeader className="pb-2">
+                            <CardTitle className="text-xs text-muted-foreground uppercase">
+                                Total Undangan
+                            </CardTitle>
+                        </CardHeader>
+                        <CardContent className="text-2xl font-bold">
+                            {summary.total}
+                            {summary.maxParticipants ? (
+                                <span className="ml-1 text-sm font-normal text-muted-foreground">
+                                    / {summary.maxParticipants}
+                                </span>
+                            ) : null}
+                        </CardContent>
+                    </Card>
+                    <Card className="border-emerald-200/80 dark:border-emerald-900/60">
+                        <CardHeader className="pb-2">
+                            <CardTitle className="text-xs text-muted-foreground uppercase">
+                                Hadir ({attendancePercent}%)
+                            </CardTitle>
+                        </CardHeader>
+                        <CardContent className="text-2xl font-bold text-emerald-600 dark:text-emerald-400">
+                            {summary.hadir}
+                        </CardContent>
+                    </Card>
+                    <Card>
+                        <CardHeader className="pb-2">
+                            <CardTitle className="text-xs text-muted-foreground uppercase">
+                                Belum Hadir
+                            </CardTitle>
+                        </CardHeader>
+                        <CardContent className="text-2xl font-bold text-amber-600 dark:text-amber-400">
+                            {summary.belumHadir}
+                        </CardContent>
+                    </Card>
+                    <Card>
+                        <CardHeader className="pb-2">
+                            <CardTitle className="text-xs text-muted-foreground uppercase">
+                                {event.requires_signature !== false
+                                    ? 'Sudah TTD / Belum Antre WA'
+                                    : 'Belum Antre WA'}
+                            </CardTitle>
+                        </CardHeader>
+                        <CardContent className="text-2xl font-bold">
+                            {event.requires_signature !== false ? (
+                                <span className="flex items-baseline gap-2">
+                                    <span className="text-mayura-teal">
+                                        {summary.signed ?? 0}
+                                    </span>
+                                    <span className="text-sm font-normal text-muted-foreground">
+                                        TTD · {summary.waPending} WA pending
+                                    </span>
+                                </span>
+                            ) : (
+                                summary.waPending
+                            )}
+                        </CardContent>
+                    </Card>
+                </div>
+
+                {/* Grid Ringkasan + Panel Scan Barcode/QR Khusus Event (Tepat di Atas List Undangan) */}
+                <div className="grid gap-6 lg:grid-cols-12">
+                    {/* Panel Scan Barcode/QR Per Event */}
+                    {canVerifyInvitation && (
+                        <Card
+                            className="overflow-hidden border-2 border-mayura-gold/60 lg:col-span-7"
+                            data-test="event-inline-scanner-card"
+                        >
+                            <div className="h-1.5 w-full bg-gradient-to-r from-mayura-navy via-mayura-teal to-mayura-gold" />
+                            <CardHeader className="pb-3">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <div>
+                                        <CardTitle className="flex items-center gap-2 text-base">
+                                            <ScanBarcode className="size-5 text-mayura-gold" />
+                                            <span>
+                                                Scan Barcode / QR Check-In Event
+                                                Ini
+                                            </span>
+                                        </CardTitle>
+                                        <CardDescription>
+                                            Khusus memverifikasi peserta pada{' '}
+                                            <strong>{event.event_code}</strong>.
+                                            Undangan dari event lain otomatis
+                                            ditolak.
+                                        </CardDescription>
+                                    </div>
+                                    <Button
+                                        type="button"
+                                        size="sm"
+                                        className="bg-mayura-gold text-white hover:bg-amber-600"
+                                        disabled={event.status !== 'ACTIVE'}
+                                        onClick={() => setScannerOpen(true)}
+                                        data-test="event-open-camera-scan-btn"
+                                    >
+                                        <Camera className="mr-1.5 size-4" />
+                                        Buka Kamera Scan
+                                    </Button>
+                                </div>
+                            </CardHeader>
+                            <CardContent className="space-y-3">
+                                {event.status !== 'ACTIVE' ? (
+                                    <Alert>
+                                        <Lock className="size-4" />
+                                        <AlertTitle className="text-xs font-semibold">
+                                            Check-In Tidak Aktif ({event.status}
+                                            )
+                                        </AlertTitle>
+                                        <AlertDescription className="text-xs">
+                                            Pemindaian QR/barcode hanya aktif
+                                            ketika status event adalah{' '}
+                                            <strong>ACTIVE</strong>.
+                                        </AlertDescription>
+                                    </Alert>
+                                ) : (
+                                    <form
+                                        onSubmit={(e) => {
+                                            e.preventDefault();
+                                            submitEventScan(scanCode, false);
+                                        }}
+                                        className="flex flex-col gap-2 sm:flex-row"
+                                    >
+                                        <div className="relative flex-1">
+                                            <QrCode className="absolute top-2.5 left-3 size-4 text-muted-foreground" />
+                                            <Input
+                                                ref={scanInputRef}
+                                                value={scanCode}
+                                                onChange={(e) =>
+                                                    setScanCode(e.target.value)
+                                                }
+                                                placeholder="Arahkan scanner barcode USB atau ketik Kode Undangan / Token QR..."
+                                                className="pl-9 font-mono"
+                                                disabled={scanSubmitting}
+                                                data-test="event-scan-input"
+                                            />
+                                        </div>
+                                        <Button
+                                            type="submit"
+                                            disabled={
+                                                scanSubmitting ||
+                                                scanCode.trim() === ''
+                                            }
+                                            data-test="event-scan-submit-btn"
+                                        >
+                                            {scanSubmitting
+                                                ? 'Memverifikasi...'
+                                                : 'Verifikasi Hadir'}
+                                        </Button>
+                                    </form>
+                                )}
+
+                                {/* Hasil Scan Real-Time */}
+                                {scanResult && (
+                                    <div
+                                        className={`rounded-xl border p-3 text-xs ${
+                                            scanResult.outcome === 'VERIFIED'
+                                                ? 'border-emerald-300 bg-emerald-50 text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-200'
+                                                : scanResult.outcome ===
+                                                        'ALREADY_CHECKED_IN' ||
+                                                    scanResult.outcome ===
+                                                        'DATE_WARNING'
+                                                  ? 'border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200'
+                                                  : 'border-red-300 bg-red-50 text-red-900 dark:border-red-800 dark:bg-red-950/40 dark:text-red-200'
+                                        }`}
+                                        data-test="event-scan-result"
+                                    >
+                                        <div className="flex items-start gap-2.5">
+                                            {scanResult.outcome ===
+                                            'VERIFIED' ? (
+                                                <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-emerald-600" />
+                                            ) : scanResult.outcome ===
+                                                  'ALREADY_CHECKED_IN' ||
+                                              scanResult.outcome ===
+                                                  'DATE_WARNING' ? (
+                                                <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-600" />
+                                            ) : (
+                                                <XCircle className="mt-0.5 size-4 shrink-0 text-red-600" />
+                                            )}
+                                            <div className="flex-1 space-y-1.5">
+                                                <p className="font-semibold">
+                                                    {scanResult.message}
+                                                </p>
+                                                {scanResult.invitation && (
+                                                    <p className="opacity-85">
+                                                        Peserta:{' '}
+                                                        <strong>
+                                                            {
+                                                                scanResult
+                                                                    .invitation
+                                                                    .invitee_name
+                                                            }
+                                                        </strong>
+                                                        {scanResult.invitation
+                                                            .invitee_institution
+                                                            ? ` (${scanResult.invitation.invitee_institution})`
+                                                            : ''}{' '}
+                                                        · Kode:{' '}
+                                                        <span className="font-mono">
+                                                            {
+                                                                scanResult
+                                                                    .invitation
+                                                                    .invite_code
+                                                            }
+                                                        </span>
+                                                    </p>
+                                                )}
+                                                {scanResult.invitation &&
+                                                    event.requires_signature !==
+                                                        false &&
+                                                    (scanResult.outcome ===
+                                                        'VERIFIED' ||
+                                                        scanResult.outcome ===
+                                                            'ALREADY_CHECKED_IN') &&
+                                                    !scanResult.invitation
+                                                        .has_signature && (
+                                                        <Button
+                                                            type="button"
+                                                            size="sm"
+                                                            className="mt-1 h-7 bg-mayura-teal text-xs text-white hover:bg-teal-600"
+                                                            onClick={() => {
+                                                                const inv =
+                                                                    scanResult.invitation;
+                                                                if (!inv)
+                                                                    return;
+                                                                setSigningInvitation(
+                                                                    {
+                                                                        id: inv.id,
+                                                                        invitee_name:
+                                                                            inv.invitee_name,
+                                                                        invitee_institution:
+                                                                            inv.invitee_institution,
+                                                                        invitee_position:
+                                                                            inv.invitee_position,
+                                                                        invite_code:
+                                                                            inv.invite_code,
+                                                                    },
+                                                                );
+                                                            }}
+                                                            data-test="event-scan-sign-btn"
+                                                        >
+                                                            <PenTool className="mr-1 size-3" />
+                                                            Bubuhkan Tanda
+                                                            Tangan (TTD)
+                                                        </Button>
+                                                    )}
+                                                {scanResult.requires_confirmation &&
+                                                    scanResult.submitted_code && (
+                                                        <Button
+                                                            type="button"
+                                                            size="sm"
+                                                            className="mt-1 h-7 bg-amber-600 text-xs text-white hover:bg-amber-700"
+                                                            onClick={() =>
+                                                                submitEventScan(
+                                                                    scanResult.submitted_code ??
+                                                                        '',
+                                                                    true,
+                                                                )
+                                                            }
+                                                            data-test="event-scan-confirm-date-btn"
+                                                        >
+                                                            Konfirmasi Tetap
+                                                            Check-In
+                                                        </Button>
+                                                    )}
+                                            </div>
+                                        </div>
+                                    </div>
+                                )}
+                            </CardContent>
+                        </Card>
+                    )}
+
+                    {/* Panel Presensi Mandiri Pengunjung (Self Check-In) */}
+                    <Card
+                        className={`overflow-hidden border-2 border-mayura-teal/50 ${
+                            canVerifyInvitation
+                                ? 'lg:col-span-5'
+                                : 'lg:col-span-12'
+                        }`}
+                        data-test="event-self-checkin-card"
+                    >
+                        <div className="h-1.5 w-full bg-gradient-to-r from-mayura-teal to-mayura-navy" />
+                        <CardHeader className="pb-3">
+                            <div className="flex flex-wrap items-start justify-between gap-2">
+                                <div>
+                                    <CardTitle className="flex items-center gap-2 text-base">
+                                        <Smartphone className="size-5 text-mayura-teal" />
+                                        <span>
+                                            Presensi Mandiri Pengunjung
+                                        </span>
+                                    </CardTitle>
+                                    <CardDescription className="mt-1">
+                                        Bagikan link atau tampilkan QR agar
+                                        peserta dapat check-in sendiri di gadget
+                                        masing-masing dengan kode reservasi saat
+                                        antrean ramai.
+                                    </CardDescription>
+                                </div>
+                                <Badge
+                                    variant={
+                                        event.status === 'ACTIVE'
+                                            ? 'default'
+                                            : 'secondary'
+                                    }
+                                    className={
+                                        event.status === 'ACTIVE'
+                                            ? 'bg-emerald-600 text-white'
+                                            : ''
+                                    }
+                                >
+                                    {event.status === 'ACTIVE'
+                                        ? 'Aktif'
+                                        : 'Nonaktif'}
+                                </Badge>
+                            </div>
+                        </CardHeader>
+                        <CardContent className="space-y-3">
+                            {event.self_checkin_url && (
+                                <div className="rounded-lg border bg-muted/40 px-3 py-2 font-mono text-xs break-all text-foreground">
+                                    {event.self_checkin_url}
+                                </div>
+                            )}
+
+                            <div className="flex flex-wrap gap-2">
+                                {event.self_checkin_url && (
+                                    <>
+                                        <Button
+                                            type="button"
+                                            size="sm"
+                                            variant="default"
+                                            className="bg-mayura-teal text-white hover:bg-teal-600"
+                                            onClick={handleCopySelfCheckinLink}
+                                            data-test="copy-self-checkin-link-btn"
+                                        >
+                                            <Copy className="mr-1.5 size-3.5" />
+                                            {copiedSelfCheckinLink
+                                                ? 'Link Disalin!'
+                                                : 'Salin Link Presensi'}
+                                        </Button>
+                                        <Button
+                                            size="sm"
+                                            variant="outline"
+                                            asChild
+                                        >
+                                            <a
+                                                href={event.self_checkin_url}
+                                                target="_blank"
+                                                rel="noopener noreferrer"
+                                                data-test="open-self-checkin-link-btn"
+                                            >
+                                                <ExternalLink className="mr-1.5 size-3.5" />
+                                                Buka Halaman
+                                            </a>
+                                        </Button>
+                                    </>
+                                )}
+                                {event.self_checkin_qr_url && (
+                                    <Button
+                                        type="button"
+                                        size="sm"
+                                        variant="outline"
+                                        onClick={() =>
+                                            setSelfCheckinQrOpen(true)
+                                        }
+                                        data-test="show-self-checkin-qr-btn"
+                                    >
+                                        <QrCode className="mr-1.5 size-3.5 text-mayura-teal" />
+                                        QR Meja Registrasi
+                                    </Button>
+                                )}
+                            </div>
+
+                            <div className="rounded-lg border border-mayura-teal/25 bg-teal-50/40 px-3 py-2 text-xs text-muted-foreground dark:bg-teal-950/20">
+                                {event.requires_signature !== false ? (
+                                    <span className="flex items-start gap-1.5">
+                                        <PenTool className="mt-0.5 size-3.5 shrink-0 text-mayura-teal" />
+                                        <span>
+                                            <strong>Wajib TTD Pengunjung:</strong>{' '}
+                                            Setelah memasukkan kode reservasi,
+                                            peserta akan diminta membubuhkan
+                                            tanda tangan langsung di layar
+                                            gadget masing-masing.
+                                        </span>
+                                    </span>
+                                ) : (
+                                    <span>
+                                        Kegiatan ini tidak mewajibkan tanda
+                                        tangan. Kehadiran peserta langsung
+                                        tercatat otomatis.
+                                    </span>
+                                )}
+                            </div>
+                        </CardContent>
+                    </Card>
+                </div>
+
+                {/* Filter Daftar Undangan */}
+                <Card>
+                    <CardContent className="p-4">
+                        <form
+                            onSubmit={(e) => {
+                                e.preventDefault();
+                                applyFilters();
+                            }}
+                            className="flex flex-col gap-3 sm:flex-row sm:items-center"
+                        >
+                            <div className="relative flex-1">
+                                <Search className="absolute top-2.5 left-3 size-4 text-muted-foreground" />
+                                <Input
+                                    value={search}
+                                    onChange={(e) => setSearch(e.target.value)}
+                                    placeholder="Cari nama, instansi, WA, atau kode undangan..."
+                                    className="pl-9"
+                                />
+                            </div>
+                            <Select
+                                value={checkinFilter}
+                                onValueChange={(value) => {
+                                    setCheckinFilter(value);
+                                    applyFilters({ checkin_status: value });
+                                }}
+                            >
+                                <SelectTrigger className="w-full sm:w-44">
+                                    <SelectValue />
+                                </SelectTrigger>
+                                <SelectContent>
+                                    <SelectItem value="all">
+                                        Semua Kehadiran
+                                    </SelectItem>
+                                    <SelectItem value="HADIR">Hadir</SelectItem>
+                                    <SelectItem value="BELUM_HADIR">
+                                        Belum Hadir
+                                    </SelectItem>
+                                </SelectContent>
+                            </Select>
+                            <Select
+                                value={waFilter}
+                                onValueChange={(value) => {
+                                    setWaFilter(value);
+                                    applyFilters({ wa_sent_status: value });
+                                }}
+                            >
+                                <SelectTrigger className="w-full sm:w-44">
+                                    <SelectValue />
+                                </SelectTrigger>
+                                <SelectContent>
+                                    <SelectItem value="all">
+                                        Semua Status WA
+                                    </SelectItem>
+                                    <SelectItem value="PENDING">
+                                        PENDING
+                                    </SelectItem>
+                                    <SelectItem value="SENT">SENT</SelectItem>
+                                    <SelectItem value="FAILED">
+                                        FAILED
+                                    </SelectItem>
+                                </SelectContent>
+                            </Select>
+                            <Button type="submit" variant="secondary">
+                                Cari
+                            </Button>
+                        </form>
+                    </CardContent>
+                </Card>
+
+                {/* Tabel Daftar Undangan */}
+                <Card>
+                    <div className="overflow-x-auto">
+                        <table className="w-full text-left text-sm">
+                            <thead className="border-b bg-muted/50 text-xs text-muted-foreground uppercase">
+                                <tr>
+                                    <th className="px-4 py-3">
+                                        Peserta &amp; Instansi
+                                    </th>
+                                    <th className="px-4 py-3">No. WhatsApp</th>
+                                    <th className="px-4 py-3">
+                                        Kode &amp; Token QR
+                                    </th>
+                                    <th className="px-4 py-3">Status WA</th>
+                                    <th className="px-4 py-3">Kehadiran</th>
+                                    <th className="px-4 py-3 text-right">
+                                        Aksi
+                                    </th>
+                                </tr>
+                            </thead>
+                            <tbody className="divide-y">
+                                {invitations.data.length === 0 ? (
+                                    <tr>
+                                        <td
+                                            colSpan={6}
+                                            className="px-4 py-8 text-center text-muted-foreground"
+                                        >
+                                            Belum ada peserta undangan. Tambah
+                                            satuan atau impor Excel/CSV.
+                                        </td>
+                                    </tr>
+                                ) : (
+                                    invitations.data.map((item) => (
+                                        <tr
+                                            key={item.id}
+                                            className="hover:bg-muted/30"
+                                        >
+                                            <td className="px-4 py-3">
+                                                <div className="flex flex-wrap items-center gap-1.5 font-medium">
+                                                    <span>
+                                                        {item.invitee_name}
+                                                    </span>
+                                                    {item.invitee_gender && (
+                                                        <Badge
+                                                            variant="outline"
+                                                            className="px-1.5 py-0 text-[10px]"
+                                                        >
+                                                            {
+                                                                item.invitee_gender
+                                                            }
+                                                        </Badge>
+                                                    )}
+                                                </div>
+                                                <div className="text-xs text-muted-foreground">
+                                                    {[
+                                                        item.invitee_position,
+                                                        item.invitee_institution,
+                                                    ]
+                                                        .filter(Boolean)
+                                                        .join(' · ') || '—'}
+                                                </div>
+                                            </td>
+                                            <td className="px-4 py-3 text-xs">
+                                                <div className="font-mono">
+                                                    {item.invitee_phone_wa}
+                                                </div>
+                                                {item.invitee_email && (
+                                                    <div className="mt-0.5 flex items-center gap-1 text-[11px] text-muted-foreground">
+                                                        <Mail className="size-3 shrink-0" />
+                                                        <span className="truncate">
+                                                            {item.invitee_email}
+                                                        </span>
+                                                    </div>
+                                                )}
+                                            </td>
+                                            <td className="px-4 py-3">
+                                                <Badge
+                                                    variant="outline"
+                                                    className="font-mono font-semibold"
+                                                >
+                                                    {item.invite_code}
+                                                </Badge>
+                                                <div className="mt-1 font-mono text-[10px] text-muted-foreground">
+                                                    {item.qr_token.slice(0, 14)}
+                                                    …
+                                                </div>
+                                            </td>
+                                            <td className="px-4 py-3">
+                                                <div className="flex flex-col gap-1">
+                                                    <Badge
+                                                        variant={
+                                                            item.wa_sent_status ===
+                                                            'SENT'
+                                                                ? 'default'
+                                                                : 'secondary'
+                                                        }
+                                                        className="w-fit"
+                                                    >
+                                                        WA: {item.wa_sent_status}
+                                                    </Badge>
+                                                    {item.email_sent_at && (
+                                                        <Badge
+                                                            variant="outline"
+                                                            className="w-fit border-emerald-400/60 text-[10px] text-emerald-700 dark:text-emerald-300"
+                                                        >
+                                                            Email Terkirim
+                                                        </Badge>
+                                                    )}
+                                                </div>
+                                            </td>
+                                            <td className="px-4 py-3 text-xs">
+                                                <div className="flex flex-wrap items-center gap-1.5">
+                                                    <Badge
+                                                        variant={
+                                                            item.checkin_status ===
+                                                            'HADIR'
+                                                                ? 'default'
+                                                                : 'outline'
+                                                        }
+                                                        className={
+                                                            item.checkin_status ===
+                                                            'HADIR'
+                                                                ? 'bg-emerald-600 text-white'
+                                                                : ''
+                                                        }
+                                                    >
+                                                        {item.checkin_status}
+                                                    </Badge>
+                                                    {item.checkin_status ===
+                                                        'HADIR' &&
+                                                        (item.has_signature ? (
+                                                            <Badge
+                                                                variant="outline"
+                                                                className="border-mayura-teal/60 text-[10px] text-mayura-teal"
+                                                            >
+                                                                Sudah TTD
+                                                            </Badge>
+                                                        ) : event.requires_signature !==
+                                                          false ? (
+                                                            <Badge
+                                                                variant="outline"
+                                                                className="border-amber-400 bg-amber-50 text-[10px] text-amber-800 dark:bg-amber-950/30 dark:text-amber-300"
+                                                            >
+                                                                Belum TTD
+                                                            </Badge>
+                                                        ) : null)}
+                                                </div>
+                                                {item.has_signature &&
+                                                    item.signature_url && (
+                                                        <img
+                                                            src={
+                                                                item.signature_url
+                                                            }
+                                                            alt={`TTD ${item.invitee_name}`}
+                                                            className="mt-1.5 h-8 rounded border bg-white px-1 py-0.5 object-contain"
+                                                        />
+                                                    )}
+                                                {item.checkin_at && (
+                                                    <div className="mt-1 text-muted-foreground">
+                                                        {new Date(
+                                                            item.checkin_at,
+                                                        ).toLocaleString(
+                                                            'id-ID',
+                                                            {
+                                                                dateStyle:
+                                                                    'short',
+                                                                timeStyle:
+                                                                    'short',
+                                                            },
+                                                        )}
+                                                        {item.verifier
+                                                            ? ` · ${item.verifier.full_name}`
+                                                            : ' · Presensi Mandiri'}
+                                                    </div>
+                                                )}
+                                            </td>
+                                            <td className="px-4 py-3 text-right">
+                                                <div className="flex flex-wrap justify-end gap-1">
+                                                    {canVerifyInvitation &&
+                                                        event.status ===
+                                                            'ACTIVE' &&
+                                                        item.checkin_status !==
+                                                            'HADIR' && (
+                                                            <Button
+                                                                variant="outline"
+                                                                size="sm"
+                                                                className="border-amber-500/70 text-amber-700 hover:bg-amber-50 hover:text-amber-800 dark:border-amber-500/60 dark:text-amber-300 dark:hover:bg-amber-950/40"
+                                                                onClick={() =>
+                                                                    setForceCheckinTarget(
+                                                                        item,
+                                                                    )
+                                                                }
+                                                                title="Check-in paksa tanpa scan QR/barcode"
+                                                                data-test={`force-checkin-invitation-${item.id}`}
+                                                            >
+                                                                <UserCheck className="mr-1 size-3.5" />
+                                                                Check-In Paksa
+                                                            </Button>
+                                                        )}
+                                                    {canVerifyInvitation &&
+                                                        event.requires_signature !==
+                                                            false &&
+                                                        item.checkin_status ===
+                                                            'HADIR' && (
+                                                            <Button
+                                                                variant={
+                                                                    item.has_signature
+                                                                        ? 'outline'
+                                                                        : 'default'
+                                                                }
+                                                                size="sm"
+                                                                className={
+                                                                    !item.has_signature
+                                                                        ? 'bg-mayura-teal text-white hover:bg-teal-600'
+                                                                        : undefined
+                                                                }
+                                                                onClick={() =>
+                                                                    setSigningInvitation(
+                                                                        {
+                                                                            id: item.id,
+                                                                            invitee_name:
+                                                                                item.invitee_name,
+                                                                            invitee_institution:
+                                                                                item.invitee_institution,
+                                                                            invitee_position:
+                                                                                item.invitee_position,
+                                                                            invite_code:
+                                                                                item.invite_code,
+                                                                        },
+                                                                    )
+                                                                }
+                                                                data-test={`sign-invitation-${item.id}`}
+                                                            >
+                                                                <PenTool className="mr-1 size-3.5" />
+                                                                {item.has_signature
+                                                                    ? 'Ubah TTD'
+                                                                    : 'TTD'}
+                                                            </Button>
+                                                        )}
+                                                    <Button
+                                                        variant="outline"
+                                                        size="sm"
+                                                        onClick={() =>
+                                                            setQrInvitation(
+                                                                item,
+                                                            )
+                                                        }
+                                                        title="Lihat / Unduh QR Code"
+                                                    >
+                                                        <QrCode className="mr-1 size-3.5" />
+                                                        QR
+                                                    </Button>
+                                                    {canSendWa && (
+                                                        <Button
+                                                            variant="secondary"
+                                                            size="sm"
+                                                            onClick={() =>
+                                                                handleQueueSingleWa(
+                                                                    item,
+                                                                )
+                                                            }
+                                                            title="Kirim Undangan WA (& Email jika diisi)"
+                                                        >
+                                                            <Send className="mr-1 size-3.5" />
+                                                            Kirim
+                                                        </Button>
+                                                    )}
+                                                    {canDeleteInvitation && (
+                                                        <Button
+                                                            variant="ghost"
+                                                            size="icon"
+                                                            onClick={() =>
+                                                                setDeletingItem(
+                                                                    item,
+                                                                )
+                                                            }
+                                                            title="Hapus Peserta"
+                                                            data-test={`delete-invitation-${item.id}`}
+                                                        >
+                                                            <Trash2 className="size-4 text-destructive" />
+                                                        </Button>
+                                                    )}
+                                                </div>
+                                            </td>
+                                        </tr>
+                                    ))
+                                )}
+                            </tbody>
+                        </table>
+                    </div>
+                    <PaginationBar data={invitations} />
+                </Card>
 
                 {/* Panel Konfirmasi Kehadiran & Kuota Instansi (Mode CONFIRMATION) */}
                 {event.invitation_mode === 'CONFIRMATION' && (
@@ -1551,629 +2441,6 @@ export default function EventShow({
                     </CardContent>
                 </Card>
 
-                {/* Grid Ringkasan + Panel Scan Barcode/QR Khusus Event (Tepat di Atas List Undangan) */}
-                <div className="grid gap-6 lg:grid-cols-12">
-                    {/* Panel Scan Barcode/QR Per Event */}
-                    {canVerifyInvitation && (
-                        <Card
-                            className="overflow-hidden border-2 border-mayura-gold/60 lg:col-span-7"
-                            data-test="event-inline-scanner-card"
-                        >
-                            <div className="h-1.5 w-full bg-gradient-to-r from-mayura-navy via-mayura-teal to-mayura-gold" />
-                            <CardHeader className="pb-3">
-                                <div className="flex flex-wrap items-center justify-between gap-2">
-                                    <div>
-                                        <CardTitle className="flex items-center gap-2 text-base">
-                                            <ScanBarcode className="size-5 text-mayura-gold" />
-                                            <span>
-                                                Scan Barcode / QR Check-In Event
-                                                Ini
-                                            </span>
-                                        </CardTitle>
-                                        <CardDescription>
-                                            Khusus memverifikasi peserta pada{' '}
-                                            <strong>{event.event_code}</strong>.
-                                            Undangan dari event lain otomatis
-                                            ditolak.
-                                        </CardDescription>
-                                    </div>
-                                    <Button
-                                        type="button"
-                                        size="sm"
-                                        className="bg-mayura-gold text-white hover:bg-amber-600"
-                                        disabled={event.status !== 'ACTIVE'}
-                                        onClick={() => setScannerOpen(true)}
-                                        data-test="event-open-camera-scan-btn"
-                                    >
-                                        <Camera className="mr-1.5 size-4" />
-                                        Buka Kamera Scan
-                                    </Button>
-                                </div>
-                            </CardHeader>
-                            <CardContent className="space-y-3">
-                                {event.status !== 'ACTIVE' ? (
-                                    <Alert>
-                                        <Lock className="size-4" />
-                                        <AlertTitle className="text-xs font-semibold">
-                                            Check-In Tidak Aktif ({event.status}
-                                            )
-                                        </AlertTitle>
-                                        <AlertDescription className="text-xs">
-                                            Pemindaian QR/barcode hanya aktif
-                                            ketika status event adalah{' '}
-                                            <strong>ACTIVE</strong>.
-                                        </AlertDescription>
-                                    </Alert>
-                                ) : (
-                                    <form
-                                        onSubmit={(e) => {
-                                            e.preventDefault();
-                                            submitEventScan(scanCode, false);
-                                        }}
-                                        className="flex flex-col gap-2 sm:flex-row"
-                                    >
-                                        <div className="relative flex-1">
-                                            <QrCode className="absolute top-2.5 left-3 size-4 text-muted-foreground" />
-                                            <Input
-                                                ref={scanInputRef}
-                                                value={scanCode}
-                                                onChange={(e) =>
-                                                    setScanCode(e.target.value)
-                                                }
-                                                placeholder="Arahkan scanner barcode USB atau ketik Kode Undangan / Token QR..."
-                                                className="pl-9 font-mono"
-                                                disabled={scanSubmitting}
-                                                data-test="event-scan-input"
-                                            />
-                                        </div>
-                                        <Button
-                                            type="submit"
-                                            disabled={
-                                                scanSubmitting ||
-                                                scanCode.trim() === ''
-                                            }
-                                            data-test="event-scan-submit-btn"
-                                        >
-                                            {scanSubmitting
-                                                ? 'Memverifikasi...'
-                                                : 'Verifikasi Hadir'}
-                                        </Button>
-                                    </form>
-                                )}
-
-                                {/* Hasil Scan Real-Time */}
-                                {scanResult && (
-                                    <div
-                                        className={`rounded-xl border p-3 text-xs ${
-                                            scanResult.outcome === 'VERIFIED'
-                                                ? 'border-emerald-300 bg-emerald-50 text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-200'
-                                                : scanResult.outcome ===
-                                                        'ALREADY_CHECKED_IN' ||
-                                                    scanResult.outcome ===
-                                                        'DATE_WARNING'
-                                                  ? 'border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200'
-                                                  : 'border-red-300 bg-red-50 text-red-900 dark:border-red-800 dark:bg-red-950/40 dark:text-red-200'
-                                        }`}
-                                        data-test="event-scan-result"
-                                    >
-                                        <div className="flex items-start gap-2.5">
-                                            {scanResult.outcome ===
-                                            'VERIFIED' ? (
-                                                <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-emerald-600" />
-                                            ) : scanResult.outcome ===
-                                                  'ALREADY_CHECKED_IN' ||
-                                              scanResult.outcome ===
-                                                  'DATE_WARNING' ? (
-                                                <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-600" />
-                                            ) : (
-                                                <XCircle className="mt-0.5 size-4 shrink-0 text-red-600" />
-                                            )}
-                                            <div className="flex-1 space-y-1.5">
-                                                <p className="font-semibold">
-                                                    {scanResult.message}
-                                                </p>
-                                                {scanResult.invitation && (
-                                                    <p className="opacity-85">
-                                                        Peserta:{' '}
-                                                        <strong>
-                                                            {
-                                                                scanResult
-                                                                    .invitation
-                                                                    .invitee_name
-                                                            }
-                                                        </strong>
-                                                        {scanResult.invitation
-                                                            .invitee_institution
-                                                            ? ` (${scanResult.invitation.invitee_institution})`
-                                                            : ''}{' '}
-                                                        · Kode:{' '}
-                                                        <span className="font-mono">
-                                                            {
-                                                                scanResult
-                                                                    .invitation
-                                                                    .invite_code
-                                                            }
-                                                        </span>
-                                                    </p>
-                                                )}
-                                                {scanResult.invitation &&
-                                                    event.requires_signature !==
-                                                        false &&
-                                                    (scanResult.outcome ===
-                                                        'VERIFIED' ||
-                                                        scanResult.outcome ===
-                                                            'ALREADY_CHECKED_IN') &&
-                                                    !scanResult.invitation
-                                                        .has_signature && (
-                                                        <Button
-                                                            type="button"
-                                                            size="sm"
-                                                            className="mt-1 h-7 bg-mayura-teal text-xs text-white hover:bg-teal-600"
-                                                            onClick={() => {
-                                                                const inv =
-                                                                    scanResult.invitation;
-                                                                if (!inv)
-                                                                    return;
-                                                                setSigningInvitation(
-                                                                    {
-                                                                        id: inv.id,
-                                                                        invitee_name:
-                                                                            inv.invitee_name,
-                                                                        invitee_institution:
-                                                                            inv.invitee_institution,
-                                                                        invitee_position:
-                                                                            inv.invitee_position,
-                                                                        invite_code:
-                                                                            inv.invite_code,
-                                                                    },
-                                                                );
-                                                            }}
-                                                            data-test="event-scan-sign-btn"
-                                                        >
-                                                            <PenTool className="mr-1 size-3" />
-                                                            Bubuhkan Tanda
-                                                            Tangan (TTD)
-                                                        </Button>
-                                                    )}
-                                                {scanResult.requires_confirmation &&
-                                                    scanResult.submitted_code && (
-                                                        <Button
-                                                            type="button"
-                                                            size="sm"
-                                                            className="mt-1 h-7 bg-amber-600 text-xs text-white hover:bg-amber-700"
-                                                            onClick={() =>
-                                                                submitEventScan(
-                                                                    scanResult.submitted_code ??
-                                                                        '',
-                                                                    true,
-                                                                )
-                                                            }
-                                                            data-test="event-scan-confirm-date-btn"
-                                                        >
-                                                            Konfirmasi Tetap
-                                                            Check-In
-                                                        </Button>
-                                                    )}
-                                            </div>
-                                        </div>
-                                    </div>
-                                )}
-                            </CardContent>
-                        </Card>
-                    )}
-
-                    {/* Ringkasan Kehadiran */}
-                    <div
-                        className={`grid gap-4 sm:grid-cols-2 ${
-                            canVerifyInvitation
-                                ? 'lg:col-span-5'
-                                : 'lg:col-span-12 lg:grid-cols-4'
-                        }`}
-                    >
-                        <Card>
-                            <CardHeader className="pb-2">
-                                <CardTitle className="text-xs text-muted-foreground uppercase">
-                                    Total Undangan
-                                </CardTitle>
-                            </CardHeader>
-                            <CardContent className="text-2xl font-bold">
-                                {summary.total}
-                            </CardContent>
-                        </Card>
-                        <Card>
-                            <CardHeader className="pb-2">
-                                <CardTitle className="text-xs text-muted-foreground uppercase">
-                                    Hadir ({attendancePercent}%)
-                                </CardTitle>
-                            </CardHeader>
-                            <CardContent className="text-2xl font-bold text-emerald-600 dark:text-emerald-400">
-                                {summary.hadir}
-                            </CardContent>
-                        </Card>
-                        <Card>
-                            <CardHeader className="pb-2">
-                                <CardTitle className="text-xs text-muted-foreground uppercase">
-                                    Belum Hadir
-                                </CardTitle>
-                            </CardHeader>
-                            <CardContent className="text-2xl font-bold text-amber-600 dark:text-amber-400">
-                                {summary.belumHadir}
-                            </CardContent>
-                        </Card>
-                        <Card>
-                            <CardHeader className="pb-2">
-                                <CardTitle className="text-xs text-muted-foreground uppercase">
-                                    Belum Antre WA
-                                </CardTitle>
-                            </CardHeader>
-                            <CardContent className="text-2xl font-bold">
-                                {summary.waPending}
-                            </CardContent>
-                        </Card>
-                    </div>
-                </div>
-
-                {/* Filter Daftar Undangan */}
-                <Card>
-                    <CardContent className="p-4">
-                        <form
-                            onSubmit={(e) => {
-                                e.preventDefault();
-                                applyFilters();
-                            }}
-                            className="flex flex-col gap-3 sm:flex-row sm:items-center"
-                        >
-                            <div className="relative flex-1">
-                                <Search className="absolute top-2.5 left-3 size-4 text-muted-foreground" />
-                                <Input
-                                    value={search}
-                                    onChange={(e) => setSearch(e.target.value)}
-                                    placeholder="Cari nama, instansi, WA, atau kode undangan..."
-                                    className="pl-9"
-                                />
-                            </div>
-                            <Select
-                                value={checkinFilter}
-                                onValueChange={(value) => {
-                                    setCheckinFilter(value);
-                                    applyFilters({ checkin_status: value });
-                                }}
-                            >
-                                <SelectTrigger className="w-full sm:w-44">
-                                    <SelectValue />
-                                </SelectTrigger>
-                                <SelectContent>
-                                    <SelectItem value="all">
-                                        Semua Kehadiran
-                                    </SelectItem>
-                                    <SelectItem value="HADIR">Hadir</SelectItem>
-                                    <SelectItem value="BELUM_HADIR">
-                                        Belum Hadir
-                                    </SelectItem>
-                                </SelectContent>
-                            </Select>
-                            <Select
-                                value={waFilter}
-                                onValueChange={(value) => {
-                                    setWaFilter(value);
-                                    applyFilters({ wa_sent_status: value });
-                                }}
-                            >
-                                <SelectTrigger className="w-full sm:w-44">
-                                    <SelectValue />
-                                </SelectTrigger>
-                                <SelectContent>
-                                    <SelectItem value="all">
-                                        Semua Status WA
-                                    </SelectItem>
-                                    <SelectItem value="PENDING">
-                                        PENDING
-                                    </SelectItem>
-                                    <SelectItem value="SENT">SENT</SelectItem>
-                                    <SelectItem value="FAILED">
-                                        FAILED
-                                    </SelectItem>
-                                </SelectContent>
-                            </Select>
-                            <Button type="submit" variant="secondary">
-                                Cari
-                            </Button>
-                        </form>
-                    </CardContent>
-                </Card>
-
-                {/* Tabel Daftar Undangan */}
-                <Card>
-                    <div className="overflow-x-auto">
-                        <table className="w-full text-left text-sm">
-                            <thead className="border-b bg-muted/50 text-xs text-muted-foreground uppercase">
-                                <tr>
-                                    <th className="px-4 py-3">
-                                        Peserta &amp; Instansi
-                                    </th>
-                                    <th className="px-4 py-3">No. WhatsApp</th>
-                                    <th className="px-4 py-3">
-                                        Kode &amp; Token QR
-                                    </th>
-                                    <th className="px-4 py-3">Status WA</th>
-                                    <th className="px-4 py-3">Kehadiran</th>
-                                    <th className="px-4 py-3 text-right">
-                                        Aksi
-                                    </th>
-                                </tr>
-                            </thead>
-                            <tbody className="divide-y">
-                                {invitations.data.length === 0 ? (
-                                    <tr>
-                                        <td
-                                            colSpan={6}
-                                            className="px-4 py-8 text-center text-muted-foreground"
-                                        >
-                                            Belum ada peserta undangan. Tambah
-                                            satuan atau impor Excel/CSV.
-                                        </td>
-                                    </tr>
-                                ) : (
-                                    invitations.data.map((item) => (
-                                        <tr
-                                            key={item.id}
-                                            className="hover:bg-muted/30"
-                                        >
-                                            <td className="px-4 py-3">
-                                                <div className="flex flex-wrap items-center gap-1.5 font-medium">
-                                                    <span>
-                                                        {item.invitee_name}
-                                                    </span>
-                                                    {item.invitee_gender && (
-                                                        <Badge
-                                                            variant="outline"
-                                                            className="px-1.5 py-0 text-[10px]"
-                                                        >
-                                                            {
-                                                                item.invitee_gender
-                                                            }
-                                                        </Badge>
-                                                    )}
-                                                </div>
-                                                <div className="text-xs text-muted-foreground">
-                                                    {[
-                                                        item.invitee_position,
-                                                        item.invitee_institution,
-                                                    ]
-                                                        .filter(Boolean)
-                                                        .join(' · ') || '—'}
-                                                </div>
-                                            </td>
-                                            <td className="px-4 py-3 text-xs">
-                                                <div className="font-mono">
-                                                    {item.invitee_phone_wa}
-                                                </div>
-                                                {item.invitee_email && (
-                                                    <div className="mt-0.5 flex items-center gap-1 text-[11px] text-muted-foreground">
-                                                        <Mail className="size-3 shrink-0" />
-                                                        <span className="truncate">
-                                                            {item.invitee_email}
-                                                        </span>
-                                                    </div>
-                                                )}
-                                            </td>
-                                            <td className="px-4 py-3">
-                                                <Badge
-                                                    variant="outline"
-                                                    className="font-mono font-semibold"
-                                                >
-                                                    {item.invite_code}
-                                                </Badge>
-                                                <div className="mt-1 font-mono text-[10px] text-muted-foreground">
-                                                    {item.qr_token.slice(0, 14)}
-                                                    …
-                                                </div>
-                                            </td>
-                                            <td className="px-4 py-3">
-                                                <div className="flex flex-col gap-1">
-                                                    <Badge
-                                                        variant={
-                                                            item.wa_sent_status ===
-                                                            'SENT'
-                                                                ? 'default'
-                                                                : 'secondary'
-                                                        }
-                                                        className="w-fit"
-                                                    >
-                                                        WA: {item.wa_sent_status}
-                                                    </Badge>
-                                                    {item.email_sent_at && (
-                                                        <Badge
-                                                            variant="outline"
-                                                            className="w-fit border-emerald-400/60 text-[10px] text-emerald-700 dark:text-emerald-300"
-                                                        >
-                                                            Email Terkirim
-                                                        </Badge>
-                                                    )}
-                                                </div>
-                                            </td>
-                                            <td className="px-4 py-3 text-xs">
-                                                <div className="flex flex-wrap items-center gap-1.5">
-                                                    <Badge
-                                                        variant={
-                                                            item.checkin_status ===
-                                                            'HADIR'
-                                                                ? 'default'
-                                                                : 'outline'
-                                                        }
-                                                        className={
-                                                            item.checkin_status ===
-                                                            'HADIR'
-                                                                ? 'bg-emerald-600 text-white'
-                                                                : ''
-                                                        }
-                                                    >
-                                                        {item.checkin_status}
-                                                    </Badge>
-                                                    {item.checkin_status ===
-                                                        'HADIR' &&
-                                                        (item.has_signature ? (
-                                                            <Badge
-                                                                variant="outline"
-                                                                className="border-mayura-teal/60 text-[10px] text-mayura-teal"
-                                                            >
-                                                                Sudah TTD
-                                                            </Badge>
-                                                        ) : event.requires_signature !==
-                                                          false ? (
-                                                            <Badge
-                                                                variant="outline"
-                                                                className="border-amber-400 bg-amber-50 text-[10px] text-amber-800 dark:bg-amber-950/30 dark:text-amber-300"
-                                                            >
-                                                                Belum TTD
-                                                            </Badge>
-                                                        ) : null)}
-                                                </div>
-                                                {item.has_signature &&
-                                                    item.signature_url && (
-                                                        <img
-                                                            src={
-                                                                item.signature_url
-                                                            }
-                                                            alt={`TTD ${item.invitee_name}`}
-                                                            className="mt-1.5 h-8 rounded border bg-white px-1 py-0.5 object-contain"
-                                                        />
-                                                    )}
-                                                {item.checkin_at && (
-                                                    <div className="mt-1 text-muted-foreground">
-                                                        {new Date(
-                                                            item.checkin_at,
-                                                        ).toLocaleString(
-                                                            'id-ID',
-                                                            {
-                                                                dateStyle:
-                                                                    'short',
-                                                                timeStyle:
-                                                                    'short',
-                                                            },
-                                                        )}
-                                                        {item.verifier
-                                                            ? ` · ${item.verifier.full_name}`
-                                                            : ''}
-                                                    </div>
-                                                )}
-                                            </td>
-                                            <td className="px-4 py-3 text-right">
-                                                <div className="flex flex-wrap justify-end gap-1">
-                                                    {canVerifyInvitation &&
-                                                        event.status ===
-                                                            'ACTIVE' &&
-                                                        item.checkin_status !==
-                                                            'HADIR' && (
-                                                            <Button
-                                                                variant="outline"
-                                                                size="sm"
-                                                                className="border-amber-500/70 text-amber-700 hover:bg-amber-50 hover:text-amber-800 dark:border-amber-500/60 dark:text-amber-300 dark:hover:bg-amber-950/40"
-                                                                onClick={() =>
-                                                                    setForceCheckinTarget(
-                                                                        item,
-                                                                    )
-                                                                }
-                                                                title="Check-in paksa tanpa scan QR/barcode"
-                                                                data-test={`force-checkin-invitation-${item.id}`}
-                                                            >
-                                                                <UserCheck className="mr-1 size-3.5" />
-                                                                Check-In Paksa
-                                                            </Button>
-                                                        )}
-                                                    {canVerifyInvitation &&
-                                                        event.requires_signature !==
-                                                            false &&
-                                                        item.checkin_status ===
-                                                            'HADIR' && (
-                                                            <Button
-                                                                variant={
-                                                                    item.has_signature
-                                                                        ? 'outline'
-                                                                        : 'default'
-                                                                }
-                                                                size="sm"
-                                                                className={
-                                                                    !item.has_signature
-                                                                        ? 'bg-mayura-teal text-white hover:bg-teal-600'
-                                                                        : undefined
-                                                                }
-                                                                onClick={() =>
-                                                                    setSigningInvitation(
-                                                                        {
-                                                                            id: item.id,
-                                                                            invitee_name:
-                                                                                item.invitee_name,
-                                                                            invitee_institution:
-                                                                                item.invitee_institution,
-                                                                            invitee_position:
-                                                                                item.invitee_position,
-                                                                            invite_code:
-                                                                                item.invite_code,
-                                                                        },
-                                                                    )
-                                                                }
-                                                                data-test={`sign-invitation-${item.id}`}
-                                                            >
-                                                                <PenTool className="mr-1 size-3.5" />
-                                                                {item.has_signature
-                                                                    ? 'Ubah TTD'
-                                                                    : 'TTD'}
-                                                            </Button>
-                                                        )}
-                                                    <Button
-                                                        variant="outline"
-                                                        size="sm"
-                                                        onClick={() =>
-                                                            setQrInvitation(
-                                                                item,
-                                                            )
-                                                        }
-                                                        title="Lihat / Unduh QR Code"
-                                                    >
-                                                        <QrCode className="mr-1 size-3.5" />
-                                                        QR
-                                                    </Button>
-                                                    {canSendWa && (
-                                                        <Button
-                                                            variant="secondary"
-                                                            size="sm"
-                                                            onClick={() =>
-                                                                handleQueueSingleWa(
-                                                                    item,
-                                                                )
-                                                            }
-                                                            title="Kirim Undangan WA (& Email jika diisi)"
-                                                        >
-                                                            <Send className="mr-1 size-3.5" />
-                                                            Kirim
-                                                        </Button>
-                                                    )}
-                                                    {canDeleteInvitation && (
-                                                        <Button
-                                                            variant="ghost"
-                                                            size="icon"
-                                                            onClick={() =>
-                                                                setDeletingItem(
-                                                                    item,
-                                                                )
-                                                            }
-                                                            title="Hapus Peserta"
-                                                            data-test={`delete-invitation-${item.id}`}
-                                                        >
-                                                            <Trash2 className="size-4 text-destructive" />
-                                                        </Button>
-                                                    )}
-                                                </div>
-                                            </td>
-                                        </tr>
-                                    ))
-                                )}
-                            </tbody>
-                        </table>
-                    </div>
-                    <PaginationBar data={invitations} />
-                </Card>
             </div>
 
             {/* Kamera QR / Barcode Scanner Modal khusus Event */}
@@ -3544,6 +3811,526 @@ export default function EventShow({
                     deletingItem ? destroyInvitation.url(deletingItem.id) : null
                 }
             />
+
+            {/* Modal Edit Kegiatan */}
+            <Dialog open={editEventOpen} onOpenChange={setEditEventOpen}>
+                <DialogContent
+                    className="max-h-[90vh] overflow-y-auto sm:max-w-2xl"
+                    data-test="edit-event-dialog"
+                >
+                    <DialogHeader>
+                        <DialogTitle className="flex items-center gap-2">
+                            <Pencil className="size-5 text-mayura-teal" />
+                            <span>Edit Kegiatan — {event.event_code}</span>
+                        </DialogTitle>
+                        <DialogDescription>
+                            Perbarui informasi kegiatan, jadwal, status, kuota,
+                            atau pengaturan tanda tangan daftar hadir. Dokumen
+                            kelengkapan &amp; daftar peserta tetap terjaga.
+                        </DialogDescription>
+                    </DialogHeader>
+
+                    <form
+                        onSubmit={handleEditEventSubmit}
+                        className="space-y-4"
+                    >
+                        <div className="grid gap-2">
+                            <Label htmlFor="edit-ev-title">
+                                Judul Kegiatan *
+                            </Label>
+                            <Input
+                                id="edit-ev-title"
+                                value={editEventForm.data.title}
+                                onChange={(e) =>
+                                    editEventForm.setData(
+                                        'title',
+                                        e.target.value,
+                                    )
+                                }
+                                maxLength={200}
+                                required
+                                data-test="edit-event-title-input"
+                            />
+                            <InputError message={editEventForm.errors.title} />
+                        </div>
+
+                        <div className="grid gap-2">
+                            <Label htmlFor="edit-ev-description">
+                                Deskripsi / Ringkasan Kegiatan (Opsional)
+                            </Label>
+                            <textarea
+                                id="edit-ev-description"
+                                rows={2}
+                                value={editEventForm.data.description}
+                                onChange={(e) =>
+                                    editEventForm.setData(
+                                        'description',
+                                        e.target.value,
+                                    )
+                                }
+                                maxLength={2000}
+                                className="flex min-h-[68px] w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm shadow-xs transition-[color,box-shadow] outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50"
+                            />
+                            <InputError
+                                message={editEventForm.errors.description}
+                            />
+                        </div>
+
+                        <div className="grid gap-4 sm:grid-cols-3">
+                            <div className="grid gap-2">
+                                <Label htmlFor="edit-ev-date">Tanggal *</Label>
+                                <Input
+                                    id="edit-ev-date"
+                                    type="date"
+                                    value={editEventForm.data.event_date}
+                                    onChange={(e) =>
+                                        editEventForm.setData(
+                                            'event_date',
+                                            e.target.value,
+                                        )
+                                    }
+                                    required
+                                />
+                                <InputError
+                                    message={editEventForm.errors.event_date}
+                                />
+                            </div>
+                            <div className="grid gap-2">
+                                <Label htmlFor="edit-ev-start">
+                                    Jam Mulai *
+                                </Label>
+                                <Input
+                                    id="edit-ev-start"
+                                    type="time"
+                                    value={editEventForm.data.start_time}
+                                    onChange={(e) =>
+                                        editEventForm.setData(
+                                            'start_time',
+                                            e.target.value,
+                                        )
+                                    }
+                                    required
+                                />
+                                <InputError
+                                    message={editEventForm.errors.start_time}
+                                />
+                            </div>
+                            <div className="grid gap-2">
+                                <Label htmlFor="edit-ev-end">Jam Selesai</Label>
+                                <Input
+                                    id="edit-ev-end"
+                                    type="time"
+                                    value={editEventForm.data.end_time}
+                                    onChange={(e) =>
+                                        editEventForm.setData(
+                                            'end_time',
+                                            e.target.value,
+                                        )
+                                    }
+                                />
+                                <InputError
+                                    message={editEventForm.errors.end_time}
+                                />
+                            </div>
+                        </div>
+
+                        <div className="grid gap-2">
+                            <Label htmlFor="edit-ev-location">Lokasi *</Label>
+                            <Input
+                                id="edit-ev-location"
+                                value={editEventForm.data.location}
+                                onChange={(e) =>
+                                    editEventForm.setData(
+                                        'location',
+                                        e.target.value,
+                                    )
+                                }
+                                maxLength={150}
+                                required
+                                data-test="edit-event-location-input"
+                            />
+                            <InputError
+                                message={editEventForm.errors.location}
+                            />
+                        </div>
+
+                        <div className="grid gap-4 sm:grid-cols-2">
+                            <div className="grid gap-2">
+                                <Label htmlFor="edit-ev-unit">
+                                    Unit Penyelenggara
+                                </Label>
+                                <Select
+                                    value={editEventForm.data.unit_id}
+                                    onValueChange={(value) =>
+                                        editEventForm.setData('unit_id', value)
+                                    }
+                                >
+                                    <SelectTrigger id="edit-ev-unit">
+                                        <SelectValue />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        <SelectItem value="none">
+                                            Lintas Unit / Kantor
+                                        </SelectItem>
+                                        {units.map((unit) => (
+                                            <SelectItem
+                                                key={unit.id}
+                                                value={String(unit.id)}
+                                            >
+                                                {unit.code} — {unit.name}
+                                            </SelectItem>
+                                        ))}
+                                    </SelectContent>
+                                </Select>
+                                <InputError
+                                    message={editEventForm.errors.unit_id}
+                                />
+                            </div>
+
+                            <div className="grid gap-2">
+                                <Label htmlFor="edit-ev-status">
+                                    Status Event
+                                </Label>
+                                <Select
+                                    value={editEventForm.data.status}
+                                    onValueChange={(value) =>
+                                        editEventForm.setData(
+                                            'status',
+                                            value as EventStatus,
+                                        )
+                                    }
+                                >
+                                    <SelectTrigger
+                                        id="edit-ev-status"
+                                        data-test="edit-event-status-select"
+                                    >
+                                        <SelectValue />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        {statuses.map((st) => (
+                                            <SelectItem
+                                                key={st.value}
+                                                value={st.value}
+                                            >
+                                                {st.label}
+                                            </SelectItem>
+                                        ))}
+                                    </SelectContent>
+                                </Select>
+                                <InputError
+                                    message={editEventForm.errors.status}
+                                />
+                            </div>
+                        </div>
+
+                        <div className="grid gap-4 sm:grid-cols-2">
+                            <div className="grid gap-2">
+                                <Label htmlFor="edit-ev-mode">
+                                    Mode Undangan
+                                </Label>
+                                <Select
+                                    value={editEventForm.data.invitation_mode}
+                                    onValueChange={(value) =>
+                                        editEventForm.setData(
+                                            'invitation_mode',
+                                            value as EventInvitationMode,
+                                        )
+                                    }
+                                >
+                                    <SelectTrigger id="edit-ev-mode">
+                                        <SelectValue />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        <SelectItem value="DIRECT">
+                                            Langsung (Input / Impor Operator)
+                                        </SelectItem>
+                                        <SelectItem value="CONFIRMATION">
+                                            Konfirmasi Mandiri (Link Instansi)
+                                        </SelectItem>
+                                    </SelectContent>
+                                </Select>
+                                <InputError
+                                    message={
+                                        editEventForm.errors.invitation_mode
+                                    }
+                                />
+                            </div>
+
+                            <div className="grid gap-2">
+                                <Label htmlFor="edit-ev-max">
+                                    Kuota Maksimal Peserta (Opsional)
+                                </Label>
+                                <Input
+                                    id="edit-ev-max"
+                                    type="number"
+                                    min={1}
+                                    max={100000}
+                                    value={editEventForm.data.max_participants}
+                                    onChange={(e) =>
+                                        editEventForm.setData(
+                                            'max_participants',
+                                            e.target.value,
+                                        )
+                                    }
+                                    placeholder="Kosongkan jika tanpa batas"
+                                />
+                                <InputError
+                                    message={
+                                        editEventForm.errors.max_participants
+                                    }
+                                />
+                            </div>
+                        </div>
+
+                        <div className="grid gap-2">
+                            <Label htmlFor="edit-ev-list-maker">
+                                Pembuat Daftar (PDF Daftar Hadir)
+                            </Label>
+                            <Select
+                                value={editEventForm.data.list_maker_id}
+                                onValueChange={(value) =>
+                                    editEventForm.setData(
+                                        'list_maker_id',
+                                        value,
+                                    )
+                                }
+                            >
+                                <SelectTrigger id="edit-ev-list-maker">
+                                    <SelectValue placeholder="Pilih Operator Pembuat Daftar" />
+                                </SelectTrigger>
+                                <SelectContent>
+                                    <SelectItem value="none">
+                                        Otomatis (Operator yang mencetak)
+                                    </SelectItem>
+                                    {operators.map((op) => (
+                                        <SelectItem
+                                            key={op.id}
+                                            value={String(op.id)}
+                                        >
+                                            {op.full_name}
+                                            {op.nip
+                                                ? ` — NIP. ${op.nip}`
+                                                : ''}
+                                        </SelectItem>
+                                    ))}
+                                </SelectContent>
+                            </Select>
+                            <InputError
+                                message={editEventForm.errors.list_maker_id}
+                            />
+                        </div>
+
+                        <div className="grid gap-4 sm:grid-cols-2">
+                            <div className="grid gap-2">
+                                <Label htmlFor="edit-ev-pdf-place">
+                                    Tempat (PDF Daftar Hadir)
+                                </Label>
+                                <Input
+                                    id="edit-ev-pdf-place"
+                                    value={
+                                        editEventForm.data.attendance_pdf_place
+                                    }
+                                    onChange={(e) =>
+                                        editEventForm.setData(
+                                            'attendance_pdf_place',
+                                            e.target.value,
+                                        )
+                                    }
+                                    placeholder="Contoh: Mataram"
+                                    maxLength={120}
+                                />
+                                <InputError
+                                    message={
+                                        editEventForm.errors
+                                            .attendance_pdf_place
+                                    }
+                                />
+                            </div>
+                            <div className="grid gap-2">
+                                <Label htmlFor="edit-ev-pdf-date">
+                                    Tanggal (PDF Daftar Hadir)
+                                </Label>
+                                <Input
+                                    id="edit-ev-pdf-date"
+                                    type="date"
+                                    value={
+                                        editEventForm.data.attendance_pdf_date
+                                    }
+                                    onChange={(e) =>
+                                        editEventForm.setData(
+                                            'attendance_pdf_date',
+                                            e.target.value,
+                                        )
+                                    }
+                                />
+                                <InputError
+                                    message={
+                                        editEventForm.errors.attendance_pdf_date
+                                    }
+                                />
+                            </div>
+                        </div>
+
+                        <div className="space-y-2.5 rounded-lg border bg-muted/30 p-3">
+                            <div className="flex items-start gap-2.5">
+                                <Checkbox
+                                    id="edit-ev-req-sig"
+                                    checked={
+                                        editEventForm.data.requires_signature
+                                    }
+                                    onCheckedChange={(checked) =>
+                                        editEventForm.setData(
+                                            'requires_signature',
+                                            Boolean(checked),
+                                        )
+                                    }
+                                />
+                                <div className="grid gap-0.5 leading-tight">
+                                    <Label
+                                        htmlFor="edit-ev-req-sig"
+                                        className="cursor-pointer text-sm font-medium"
+                                    >
+                                        Wajib Tanda Tangan Daftar Hadir (TTD)
+                                    </Label>
+                                    <p className="text-xs text-muted-foreground">
+                                        Saat diaktifkan, peserta wajib
+                                        membubuhkan tanda tangan saat check-in
+                                        operator maupun saat presensi mandiri di
+                                        gadget masing-masing.
+                                    </p>
+                                </div>
+                            </div>
+
+                            {editEventForm.data.invitation_mode ===
+                                'CONFIRMATION' && (
+                                <div className="flex items-start gap-2.5 border-t pt-2.5">
+                                    <Checkbox
+                                        id="edit-ev-lock-inst"
+                                        checked={
+                                            editEventForm.data.lock_institutions
+                                        }
+                                        onCheckedChange={(checked) =>
+                                            editEventForm.setData(
+                                                'lock_institutions',
+                                                Boolean(checked),
+                                            )
+                                        }
+                                    />
+                                    <div className="grid gap-0.5 leading-tight">
+                                        <Label
+                                            htmlFor="edit-ev-lock-inst"
+                                            className="cursor-pointer text-sm font-medium"
+                                        >
+                                            Kunci Daftar Instansi
+                                        </Label>
+                                        <p className="text-xs text-muted-foreground">
+                                            Peserta konfirmasi hanya boleh
+                                            memilih instansi yang terdaftar.
+                                        </p>
+                                    </div>
+                                </div>
+                            )}
+                        </div>
+
+                        <DialogFooter>
+                            <Button
+                                type="button"
+                                variant="outline"
+                                onClick={() => setEditEventOpen(false)}
+                                disabled={editEventForm.processing}
+                            >
+                                Batal
+                            </Button>
+                            <Button
+                                type="submit"
+                                disabled={editEventForm.processing}
+                                className="bg-mayura-navy text-white hover:bg-mayura-navy/90 dark:bg-mayura-teal dark:hover:bg-teal-600"
+                                data-test="save-edit-event-btn"
+                            >
+                                {editEventForm.processing
+                                    ? 'Menyimpan...'
+                                    : 'Simpan Perubahan'}
+                            </Button>
+                        </DialogFooter>
+                    </form>
+                </DialogContent>
+            </Dialog>
+
+            {/* Modal QR Presensi Mandiri (Meja Registrasi) */}
+            <Dialog
+                open={selfCheckinQrOpen}
+                onOpenChange={setSelfCheckinQrOpen}
+            >
+                <DialogContent
+                    className="sm:max-w-md"
+                    data-test="self-checkin-qr-dialog"
+                >
+                    <DialogHeader>
+                        <DialogTitle className="flex items-center gap-2">
+                            <QrCode className="size-5 text-mayura-teal" />
+                            <span>QR Presensi Mandiri Pengunjung</span>
+                        </DialogTitle>
+                        <DialogDescription>
+                            Tampilkan atau cetak QR Code ini di meja registrasi.
+                            Peserta cukup memindai QR dengan kamera HP lalu
+                            memasukkan kode reservasi masing-masing.
+                        </DialogDescription>
+                    </DialogHeader>
+
+                    <div className="flex flex-col items-center gap-4 py-2">
+                        {event.self_checkin_qr_url && (
+                            <div className="rounded-2xl border bg-white p-4 shadow-xs">
+                                <img
+                                    src={event.self_checkin_qr_url}
+                                    alt={`QR Presensi Mandiri ${event.event_code}`}
+                                    className="size-56 object-contain"
+                                />
+                            </div>
+                        )}
+                        <div className="w-full space-y-1 text-center">
+                            <p className="text-sm font-semibold text-mayura-navy dark:text-white">
+                                {event.title}
+                            </p>
+                            {event.self_checkin_url && (
+                                <p className="rounded-md border bg-muted/40 px-2.5 py-1.5 font-mono text-xs break-all text-muted-foreground">
+                                    {event.self_checkin_url}
+                                </p>
+                            )}
+                        </div>
+                    </div>
+
+                    <DialogFooter className="flex-wrap gap-2 sm:justify-between">
+                        {event.self_checkin_qr_url && (
+                            <Button variant="outline" asChild>
+                                <a
+                                    href={`${event.self_checkin_qr_url}?format=png&download=1`}
+                                >
+                                    <Download className="mr-1.5 size-4" />
+                                    Unduh PNG
+                                </a>
+                            </Button>
+                        )}
+                        <div className="flex gap-2">
+                            <Button
+                                type="button"
+                                variant="secondary"
+                                onClick={handleCopySelfCheckinLink}
+                            >
+                                <Copy className="mr-1.5 size-4" />
+                                {copiedSelfCheckinLink
+                                    ? 'Disalin!'
+                                    : 'Salin Link'}
+                            </Button>
+                            <Button
+                                type="button"
+                                onClick={() => setSelfCheckinQrOpen(false)}
+                            >
+                                Tutup
+                            </Button>
+                        </div>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
 
             {/* Konfirmasi Hapus Kebutuhan Dokumen */}
             <ConfirmDeleteDialog

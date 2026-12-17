@@ -17,6 +17,7 @@ use App\Http\Controllers\MasterSettingsController;
 use App\Http\Controllers\MessageTemplateController;
 use App\Http\Controllers\NotificationLogController;
 use App\Http\Controllers\PublicAboutController;
+use App\Http\Controllers\PublicEventCheckinController;
 use App\Http\Controllers\PublicEventConfirmationController;
 use App\Http\Controllers\PublicGuestbookController;
 use App\Http\Controllers\PublicQueueDisplayController;
@@ -338,6 +339,16 @@ Route::get('undangan/konfirmasi/{eventCode}', [PublicEventConfirmationController
 Route::post('undangan/konfirmasi/{eventCode}', [PublicEventConfirmationController::class, 'store'])
     ->middleware('throttle:20,1')
     ->name('public.event-confirmation.store');
+Route::get('undangan/presensi/{eventCode}', [PublicEventCheckinController::class, 'show'])
+    ->name('public.event-checkin.show');
+Route::post('undangan/presensi/{eventCode}', [PublicEventCheckinController::class, 'store'])
+    ->middleware('throttle:30,1')
+    ->name('public.event-checkin.store');
+Route::post('undangan/presensi/{eventCode}/signature', [PublicEventCheckinController::class, 'storeSignature'])
+    ->middleware('throttle:30,1')
+    ->name('public.event-checkin.signature');
+Route::get('undangan/presensi/{eventCode}/qr', [PublicEventCheckinController::class, 'qr'])
+    ->name('public.event-checkin.qr');
 
 Route::get('display-antrian', [PublicShortcutController::class, 'queueDisplay'])
     ->name('public.shortcut.queue-display');
